@@ -86,7 +86,7 @@ Put it on Render and test with friends after stage 2, before weapons.
 - **Port 5757, not 3000.** On the owner's PC localhost:3000 gave an empty response. The suspected cause, not confirmed, is Docker or WSL using that port. The game skips to the next free port.
 
 ## Hosting
-Try Render first: free plan, Singapore, already set in `render.yaml`. It sleeps after 15 quiet minutes and takes about a minute to wake. If it lags too much, use the owner's PC with a Cloudflare Quick Tunnel. Steps are in `README.md`.
+Live since 30 December 2026: https://zombie-crush.onrender.com (Render, free plan, Singapore, set in `render.yaml`). From the owner's PC the delay is about 77 ms there and back, and six simulated players ran without gaps or corrections. Code: https://github.com/RazanTandan/ZombieCrush (public). A push to `main` normally makes Render rebuild and restart, which ends every running round, so don't push while people play. It sleeps after 15 quiet minutes and takes about a minute to wake. If it lags too much, use the owner's PC with a Cloudflare Quick Tunnel. Steps are in `README.md`.
 
 ## Not tested yet
-Real internet delay (only simulated, up to 150 ms each way), Render, and a round with real people.
+A round with real people, and players joining Render from other homes.
