@@ -48,6 +48,29 @@ export class Shape {
   }
   /** A point that is already in its final place. */
   private raw(p: Vec3, n: Vec3, u: number, v: number) { const xf = this.xf, unit = this.unit, o = xf([0, 0, 0]), m = sub(xf(n), o); this.xf = (q) => q; this.unit = 1; const i = this.vert(p, m, u, v); this.xf = xf; this.unit = unit; return i; }
+  /**
+   * A skin over rows of points. Gentle bends look smooth, bends sharper than crease (a cosine) stay sharp edges.
+   * inside: a point behind the skin, so it knows which side is out. Narrow strips on a bend are edges, where paint wears off first.
+   */
+  skin(g: Vec3[][], inside: Vec3 | ((p: Vec3) => Vec3) = [0, 0, 0], crease = 0.78) {
+    const R = g.length - 1, C = g[0].length - 1, N: Vec3[][] = [], core = typeof inside === "function" ? inside : () => inside; let sign = 0;
+    for (let i = 0; i < R; i++) { N.push([]); for (let j = 0; j < C; j++) { const n = cross(sub(g[i + 1][j + 1], g[i][j]), sub(g[i + 1][j], g[i][j + 1])), mid = mul(add(add(g[i][j], g[i + 1][j + 1]), add(g[i + 1][j], g[i][j + 1])), 0.25); N[i].push(n); sign += dot(n, sub(mid, core(mid))); } }
+    const loop = len(sub(g[0][0], g[R][0])) < 1e-5 && len(sub(g[0][C], g[R][C])) < 1e-5; // the rows close into a ring
+    for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) {
+      const f = N[i][j], l = len(f); if (l < 1e-9) continue;
+      const turns = (a?: Vec3, b?: Vec3) => !!a && !!b && dot(a, b) < 0.93 * len(a) * len(b), w = len(sub(g[i][j + 1], g[i][j])) + len(sub(g[i + 1][j + 1], g[i + 1][j])), h = len(sub(g[i + 1][j], g[i][j])) + len(sub(g[i + 1][j + 1], g[i][j + 1]));
+      const worn = (w < 0.08 && turns(N[i][j - 1], N[i][j + 1])) || (h < 0.08 && turns(N[i - 1]?.[j], N[i + 1]?.[j])) ? 1 : 0;
+      const id = [[i, j], [i, j + 1], [i + 1, j + 1], [i + 1, j]].map(([a, b]) => {
+        let n: Vec3 = [0, 0, 0]; for (const x of [a - 1, a]) for (const y of [b - 1, b]) { const q = N[loop ? (x + R) % R : x]?.[y]; if (q && dot(q, f) > crease * len(q) * l) n = add(n, q); }
+        return this.vert(g[a][b], mul(n, sign < 0 ? -1 : 1), b / C, a / R, worn);
+      });
+      this.tri(id[0], id[1], id[2]); this.tri(id[0], id[2], id[3]);
+    }
+  }
+  /** A round shape turned about the x axis. profile: [x, radius]. */
+  lathe(profile: [number, number][], sides: number, inside: Vec3 | ((p: Vec3) => Vec3) = [0, 0, 0], crease = 0.78) {
+    this.skin(Array.from({ length: sides + 1 }, (_, i) => { const a = (i / sides) * Math.PI * 2; return profile.map(([x, r]): Vec3 => [x, Math.cos(a) * r, Math.sin(a) * r]); }), inside, crease);
+  }
   /** Box with rounded edges. top = [half x, half z, z shift] as in Mesh.box. extra is 1 on the edges, for worn paint. */
   box(x: number, y: number, z: number, hx: number, hy: number, hz: number, round = 0.03, top?: [number, number, number]) {
     const [tx, tz, sh] = top ?? [hx, hz, 0], b = y - hy, t = y + hy;

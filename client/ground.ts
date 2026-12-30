@@ -66,8 +66,9 @@ void main(){
   }
   bump *= 1. - smoothstep(22., 95., dist) * .85;
   vec3 n = normalize(N - vec3(bump.x, 0., bump.y));
-  float open = texture(uOpen, P / 512. + .5).r, ao = occlusion(), sun = max(dot(n, SUN), 0.) * sunlight(vW, flatN, n, dist);
+  BACK = -2.; // slopes get dark gradually, along the smooth ground
+  float open = texture(uOpen, P / 512. + .5).r, ao = occlusion(), sun = max(dot(n, SUN), 0.) * smoothstep(-.24, .02, dot(N, SUN)) * sunlight(vW, flatN, n, dist);
   ao = min(ao, open * mix(1., ao, .5)) * underCars(vW) * mix(.72, 1.06, smoothstep(.05, .5, hollow));
-  vec3 col = lit(base, n, -d, rough, vec3(.035), sun * mix(.8, 1.05, smoothstep(0., .4, hollow)), ao, 1.);
+  vec3 col = lit(base, n, -d, rough, vec3(.035), sun * mix(.8, 1.05, smoothstep(0., .4, hollow)), ao, 1.) + base * lamps(vW, n);
   o = vec4(squeeze(haze(col, d, dist)), 1.);
 }`;

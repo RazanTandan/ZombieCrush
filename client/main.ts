@@ -20,7 +20,7 @@ try { R = new Renderer(canvas, world); } catch (e) {
   throw e;
 }
 const T = terrainMesh(world), ground: Draw = { geo: R.geo(T.pos, T.col, T.idx), m: IDENT };
-const props: Draw = { geo: R.fromMesh(propsMesh(world)), m: IDENT, nature: true };
+const props: Draw = { geo: R.fromMesh(propsMesh(world)), m: IDENT };
 const models = MODELS.map((c) => ({ body: R.fromMesh(c.body()), wheel: R.fromMesh(c.wheel()), r: c.r }));
 R.setCrowd(zombieMesh());
 
@@ -87,7 +87,7 @@ function toStart() { const s = world.spawn(net.players.find((p) => p.id === net.
 net.onRound = (was) => {
   const { phase } = net.round;
   if (phase === was) return ui.players(); // only the host changed
-  if (phase === "countdown") toStart();
+  if (phase === "countdown") { toStart(); wear.clear(); } // everyone starts with a clean car
   if (phase !== "play") { crowd.clear(); escapeAt = 0; }
   ui.changed();
 };
@@ -183,17 +183,29 @@ function hitZombies(seen: ReturnType<typeof crowd.sample>, now: number) {
   }
 }
 
+/** Dirt and brake lights of a car. Only for the picture: every screen works them out for itself. */
+interface Wear { dirt: number; brake: number; v: number }
+const wear = new Map<number, Wear>();
+/** pedal: the player's own brake; for other cars it is guessed from how fast they slow down. */
+function wearOf(id: number, c: { q: Quat; v: Vec3 }, dt: number, pedal?: boolean): Wear {
+  let w = wear.get(id); if (!w) wear.set(id, w = { dirt: 0.12, brake: 0, v: 0 });
+  const v = forwardSpeed(c), slowing = dt > 0 ? (Math.abs(w.v) - Math.abs(v)) / dt : 0; w.v = lerp(w.v, v, 1 - Math.exp(-12 * dt));
+  w.dirt = Math.min(1, w.dirt + (Math.hypot(...c.v) * dt) / 4200); // fully dirty after about 4 km
+  w.brake = lerp(w.brake, (pedal ?? (slowing > 5 && Math.abs(v) > 1)) ? 1 : 0, 1 - Math.exp(-14 * dt)); return w;
+}
+
 /** Adds one car and its wheels to the draw list. */
-function drawCar(list: Draw[], type: number, p: Vec3, q: Quat, v: Vec3, steer: number, roll: number, slide: number, paint: Vec3, dt: number) {
+function drawCar(list: Draw[], type: number, p: Vec3, q: Quat, v: Vec3, steer: number, roll: number, slide: number, paint: Vec3, dt: number, look: Wear) {
   const { body, wheel, r } = models[type] ?? models[0];
-  list.push({ geo: body, m: model(p, q), paint, car: true });
+  const part = { type, dirt: look.dirt, brake: look.brake };
+  list.push({ geo: body, m: model(p, q), paint, car: { ...part, wheel: false, flip: false } });
   const sp = Math.hypot(...v);
   WHEELS.forEach((_, i) => {
     const c = castWheel(world, p, q, i), at = add(c.mount, mul(c.up, -(c.t - r)));
     let wq = q;
     if (i < 2 && steer) wq = spinBy(wq, c.up, steer);
     wq = spinBy(wq, rotate(wq, [1, 0, 0]), roll % (Math.PI * 2));
-    list.push({ geo: wheel, m: model(at, wq) });
+    list.push({ geo: wheel, m: model(at, wq), car: { ...part, wheel: true, flip: i % 2 === 1 } });
     if (c.hit && at[1] > 0.3 && sp > 4) kick(add(at, mul(c.up, -r)), v, Math.min(0.9, sp / 60 + slide * 0.8), dt);
   });
 }
@@ -278,12 +290,15 @@ function frame(now: number) {
 
   const k = acc / STEP, p = prevP.map((v, i) => lerp(v, car.p[i], k)) as Vec3, q = nlerp(prevQ, car.q, k);
   const me = net.players.find((x) => x.id === net.id), list: Draw[] = [props];
-  if (!playing) drawCar(list, carType, parked.p, parked.q, [0, 0, 0], 0.35, 0, 0, rgb[color], dt);
-  if (playing) drawCar(list, me?.car ?? carType, p, q, car.v, car.steer, car.roll, car.slide, rgb[me?.color ?? color], dt);
+  if (!playing) drawCar(list, carType, parked.p, parked.q, [0, 0, 0], 0.35, 0, 0, rgb[color], dt, { dirt: 0.2, brake: 0, v: 0 });
+  if (playing) {
+    const inp = readInput(), v = forwardSpeed(car), stop = inp.handbrake || (inp.throttle < 0 && v > 0.5) || (inp.throttle > 0 && v < -0.5) || net.round.phase === "countdown";
+    drawCar(list, me?.car ?? carType, p, q, car.v, car.steer, car.roll, car.slide, rgb[me?.color ?? color], dt, wearOf(net.id, car, dt, stop));
+  }
   for (const o of seen) {
     const pl = net.players.find((x) => x.id === o.id), r = net.remotes.get(o.id)!;
     r.roll += (forwardSpeed(o) / WHEEL_R) * dt;
-    if (pl) drawCar(list, pl.car, o.p, o.q, o.v, o.steer, r.roll, o.slide, rgb[pl.color], dt);
+    if (pl) drawCar(list, pl.car, o.p, o.q, o.v, o.steer, r.roll, o.slide, rgb[pl.color], dt, wearOf(o.id, o, dt));
   }
 
   crowd.animate(zombies, now, dt, world, (id) => (id === net.id ? { p, q } : seen.find((o) => o.id === id) ?? null));

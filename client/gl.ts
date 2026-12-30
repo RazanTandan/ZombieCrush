@@ -4,6 +4,7 @@ import { cross, dot, norm, sub, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import { bakeGround } from "./bake";
 import { Light, type LightLevel } from "./light";
+import type { CarPart } from "./paint";
 import { LOW_SUN } from "./shade";
 import type { Mesh } from "./mesh";
 
@@ -115,8 +116,8 @@ const DEPTH_FS = `#version 300 es
 precision mediump float; void main(){}`;
 
 export interface Geo { vao: WebGLVertexArrayObject; count: number; indexed: boolean }
-/** car: this is a car's body, which darkens the ground under it. nature: the plain trees and houses, which Medium and High replace. */
-export interface Draw { geo: Geo; m: Mat4; paint?: Vec3; car?: boolean; nature?: boolean }
+/** car: how Medium and High draw this car body or wheel. They have their own trees, houses and cars; these models are for Low and for shadows far away. */
+export interface Draw { geo: Geo; m: Mat4; paint?: Vec3; car?: Omit<CarPart, "m" | "paint"> }
 const SH = 2048, IDENT = model([0, 0, 0], [0, 0, 0, 1]);
 
 export class Renderer {
@@ -167,7 +168,7 @@ export class Renderer {
   private makeLight() {
     return new Light(this.gl, {
       program: (vs, fs) => this.program(vs, fs), vs: { model: VS, crowd: CROWD_VS, sky: SKY_VS, dust: DUST_VS, depthFs: DEPTH_FS },
-      world: this.world, solids: (u, simple) => { for (const d of this.now.casters) if (simple || !d.nature) this.draw(d, u); }, ground: (u) => this.draw(this.now.ground!, u),
+      world: this.world, solids: (u) => { for (const d of this.now.casters) this.draw(d, u); }, ground: (u) => this.draw(this.now.ground!, u),
       crowd: () => this.drawCrowd(this.now.crowd), sea: (u) => this.draw({ geo: this.sea, m: IDENT }, u), dust: () => this.drawDust(this.now.dust),
     }, bakeGround(this.world, LOW_SUN));
   }
@@ -230,7 +231,7 @@ export class Renderer {
     if (this.level.light) {
       this.now = { casters, ground, crowd: crowdCount, dust: dustCount };
       return this.light!.render({ w, h, eye, look, focus, vp: this.vp, tan: t, aspect: asp, time, hasCrowd: crowdCount > 0, hasDust: dustCount > 0,
-        right: [V[0], V[4], V[8]], up: [V[1], V[5], V[9]], forward: [-V[2], -V[6], -V[10]], cars: casters.filter((d) => d.car).map((d) => d.m) }, this.level.light);
+        right: [V[0], V[4], V[8]], up: [V[1], V[5], V[9]], forward: [-V[2], -V[6], -V[10]], cars: casters.flatMap((d) => (d.car ? [{ ...d.car, m: d.m, paint: d.paint ?? [1, 1, 1] }] : [])) }, this.level.light);
     }
     // Snap the shadow area to whole texels so shadow edges don't shimmer.
     const R = 48, snap = (v: number) => Math.round(v / 2) * 2, f = focus.map(snap) as Vec3;

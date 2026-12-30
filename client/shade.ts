@@ -63,10 +63,11 @@ float shade(int i, Spot p, vec2 rnd, vec2 found, float extra){
   for (int k = 0; k < uTaps; k++){ vec2 m = swirl(k, uTaps, rnd) * soft; v += texture(uShadow, vec4(p.s.xy + m / size.xy, float(i), p.s.z + (dot(p.slope, m) - p.bias) / size.z)); }
   return mix(1., v / float(uTaps), min(1., found.y * float(uSearch))); // fades in, so a lone sample can't leave a hard speck
 }
+float BACK = -.2; // surfaces that face away from the sun more than this are dark without looking for shadows
 /** n: the real tilt of the surface, m: the tilt with bumps, used for light. */
 float sunlight(vec3 w, vec3 n, vec3 m, float dist){
   vec2 hill = texture(uHill, w.xz / 512. + .5).rg;           // long shadows of the hills, worked out in advance
-  float soft = .12 + hill.y * .02, v = smoothstep(-soft, soft, w.y - hill.x) * step(0., dot(m, SUN));
+  float soft = .12 + hill.y * .02, v = smoothstep(-soft, soft, w.y - hill.x) * step(BACK, dot(n, SUN)); // not m: neighbouring pixels must agree on whether to look for shadows
   float extra = clamp((dist - 16.) * .004, 0., .3);          // blurrier far away
   vec2 a = abs((uSunM[0] * vec4(w, 1.)).xy * 2. - 1.), b = abs((uSunM[1] * vec4(w, 1.)).xy * 2. - 1.);
   float far = smoothstep(.8, 1., max(a.x, a.y)), none = smoothstep(.85, 1., max(b.x, b.y));
@@ -80,7 +81,7 @@ float sunlight(vec3 w, vec3 n, vec3 m, float dist){
   vec2 s = vec2(1.);
   if (near) s.x = shade(0, p0, rnd, f0, extra); if (wide) s.y = shade(1, p1, rnd, f1, extra);
   s = mates(s);
-  return v * mix(s.x, mix(s.y, 1., none), far);
+  return v * step(0., dot(m, SUN)) * mix(s.x, mix(s.y, 1., none), far);
 }
 /** Sun visibility with a few samples: good enough for leaves, which are a jumble of light and shade anyway. */
 float sunQuick(vec3 w, float dist){
@@ -107,6 +108,16 @@ float underCars(vec3 w){
     v *= 1. - .82 * exp(-dot(out2, out2) * 3.2) * smoothstep(2.6, .9, -d.y);
   }
   return v;
+}
+/** Light from the headlights of all cars, and the red of their brake lights behind them. */
+vec3 lamps(vec3 w, vec3 n){
+  vec3 sum = vec3(0.);
+  for (int i = 0; i < uCars; i++){
+    vec3 d = w - uCarA[i].xyz; float z = dot(d.xz, uCarB[i].zw); if (abs(z) > 26. || abs(d.y) > 6.) continue; float x = dot(d.xz, uCarB[i].xy);
+    if (z > 2.) { float far = z - 1.6, wide = .35 + far * .34, a = (abs(x) - .5) / wide; sum += vec3(1.,.86,.62) * exp(-a * a * 2.2) * smoothstep(26., 8., z) * smoothstep(2., 3.4, z) * 1.5 / (1. + far * far * .035) * (.35 + .65 * max(dot(n, normalize(vec3(uCarA[i].x, uCarA[i].y + .3, uCarA[i].z) - w)), 0.)); }
+    else if (z < -2. && uCarA[i].w > .01) { float far = -z - 1.7; sum += vec3(1.,.05,.02) * uCarA[i].w * exp(-x * x * .45) * smoothstep(2., 2.4, -z) * 1.1 / (1. + far * far * .8); }
+  }
+  return sum;
 }
 /** Light on a surface: sun, sky, a soft shine, and light that bounces around in corners and keeps their colour. */
 vec3 lit(vec3 base, vec3 n, vec3 v, float rough, vec3 f0, float sun, float ao, float boost){

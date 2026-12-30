@@ -200,7 +200,7 @@ void main(){
       if (det != 0.) n = normalize(n - (T * s.y + B * s.z) * bump * (1. - smoothstep(20., 70., dist)));
     }
     float sun = max(dot(n, SUN), 0.) * sunlight(vW, flatN, n, dist);
-    col = lit(base, n, -d, rough, vec3(rough < .6 ? .12 : .03), sun, occlusion() * hollow, 1.);
+    col = lit(base, n, -d, rough, vec3(rough < .6 ? .12 : .03), sun, occlusion() * hollow, 1.) + base * lamps(vW, n);
   }
   o = vec4(squeeze(haze(col, d, dist)), alpha);
 }`;

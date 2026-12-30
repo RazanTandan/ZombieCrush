@@ -10,7 +10,7 @@ const FONT: Record<string, string> = { // 3 wide, 5 high, from the top left
   S: "111100111001111", A: "111101111101101", N: "111101101101101", K: "101101110101101", U: "101101101101111", D: "110101101101110", T: "111010010010010", I: "111010010010111",
 };
 /** Block letters. put(u, v) places one square: u to the reader's right, v up, both measured from the middle of the word. */
-function letters(word: string, size: number, put: (u: number, v: number) => void) {
+export function letters(word: string, size: number, put: (u: number, v: number) => void) {
   const wide = word.length * 4 - 1;
   [...word].forEach((ch, n) => [...FONT[ch]].forEach((on, i) => { if (on === "1") put((n * 4 + (i % 3) + 0.5 - wide / 2) * size, (2 - Math.floor(i / 3)) * size); }));
 }
