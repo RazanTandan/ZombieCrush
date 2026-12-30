@@ -18,7 +18,7 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 ## Approved and built in stage 2
 - Slow hits knock a zombie over; fast hits (36 km/h) crush it.
 - The leader gets a crown that everyone can see on the map, the player list and the name tag.
-- Runner zombies (red shirt) that dodge. A rare giant worth 20 kills (5 at first, the owner changed it on 31 December 2026; the number is `worth` in `shared/zombies.ts`) that needs 60 km/h, or 36 km/h once it is down.
+- Runner zombies (red shirt) that dodge. A rare giant worth 20 kills (5 at first, the owner changed it on 31 December 2026; the number is `worth` in `zombies/giant/info.ts`) that needs 60 km/h, or 36 km/h once it is down.
 - Final minute: more zombies, and faster ones.
 
 ## Cars (asked for by the owner)
@@ -26,20 +26,20 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 - They drive and hit exactly the same. The gun on Dusti's roof is only decoration until stage 3.
 - **Sanku ko Gadi is electric: the owner wants no smoke from it.** No exhaust, no engine smoke, and its wheels only throw up dust in the colour of the ground. For stage 3 it needs another sign of damage (sparks, for example): ask the owner.
 - Old Buggy and Dusti have one normal exhaust under the rear bumper. The owner did not like the upright pipes the buggy had before: no pipes on top.
-- To add one: a line in `CARS` (`shared/protocol.ts`), a plain model at the same place in `MODELS` (`client/cars.ts`, for Low and far shadows; also where its exhaust and engine smoke come out) and a detailed one in `DETAILED` (`client/garage.ts`, for Medium and High).
+- To add one: a folder in `cars/` with `info.ts` (name, colour, how it sounds, where its exhaust and engine smoke come out) and `model.ts` (a plain model for Low and far shadows, a detailed one for Medium and High), and one line in `cars/list.ts`. Every step is in `CONTRIBUTING.md`.
 - Dirt and other players' brake lights are only part of the picture: each browser works them out itself, nothing is sent.
 
 ## Graphics (being made more realistic, one step at a time)
 Rules from the owner for every step:
-- Change only how the game looks. Driving, zombies, scoring, networking, controls and the camera stay the same. Don't edit `server/` or `shared/`.
+- Change only how the game looks. Driving, zombies, scoring, networking, controls and the camera stay the same. Don't edit `server/` or `shared/`. (The numbers of cars, zombies and objects have moved to their `info.ts` since then: leave those alone too.)
 - Keep our own WebGL2 renderer. Make all textures in code, with no downloads.
 - Zombies and cars must stay easy to see.
 - Before and after each step: pictures from the same 4 places (road, forest, village, beach), look at them, fix what looks wrong, and measure the frame time. Run `npm test` and `npm run check`.
 - Commit each step separately.
 
-The menu has Low, Medium and High (`LEVELS` in `client/gl.ts`, saved per browser; chosen automatically until the player picks one), and switches for motion blur (Medium and High only) and camera shake (every level). Both are on at first, except for people whose computer is set to show less movement. **Low must keep the stage 2 look**, except for the haze: every level, Low too, uses the same haze from `client/air.ts`, because it decides how far you see zombies. Zombies get half as much haze as the ground, so they stay clear at 80 metres. Medium and High have their own lighting (`client/light.ts`); High uses more shadow and shade samples, and allows a sharper picture on high-resolution screens.
+The menu has Low, Medium and High (`LEVELS` in `client/graphics/gl.ts`, saved per browser; chosen automatically until the player picks one), and switches for motion blur (Medium and High only) and camera shake (every level). Both are on at first, except for people whose computer is set to show less movement. **Low must keep the stage 2 look**, except for the haze: every level, Low too, uses the same haze from `client/graphics/air.ts`, because it decides how far you see zombies. Zombies get half as much haze as the ground, so they stay clear at 80 metres. Medium and High have their own lighting (`client/graphics/light.ts`); High uses more shadow and shade samples, and allows a sharper picture on high-resolution screens.
 On a computer that can't draw HDR, the game stays on Low.
-**Automatic choice** (`client/tune.ts`, tested in `test/tune.test.ts`): the menu starts on Low, reads how long the graphics chip needs, and climbs to Medium and High while a crowded final minute would still fit in 12 ms. It never climbs during a round, and goes one level down after about 10 slow seconds. The label then says "Graphics (auto)". A choice by the player always wins. The owner's graphics card gets High, the built-in chip Medium. The shaders of Medium and High are prepared in the background (`prepare()` in `client/gl.ts`): the page stands still for 0.5 instead of 3.7 seconds.
+**Automatic choice** (`client/graphics/tune.ts`, tested in `test/tune.test.ts`): the menu starts on Low, reads how long the graphics chip needs, and climbs to Medium and High while a crowded final minute would still fit in 12 ms. It never climbs during a round, and goes one level down after about 10 slow seconds. The label then says "Graphics (auto)". A choice by the player always wins. The owner's graphics card gets High, the built-in chip Medium. The shaders of Medium and High are prepared in the background (`prepare()` in `client/graphics/gl.ts`): the page stands still for 0.5 instead of 3.7 seconds.
 `npx tsx test/shots.ts <folder> <label> low,medium,high fast|slow` takes the pictures and times, after `npm run build`. "slow" is the laptop's built-in graphics chip. Measure there only while nobody plays on this PC: a game in another window uses the same chip and makes the times 4 times too high. It needs about 40 seconds per level there: a time limit that stops it early looks like a Chrome crash ("PAGE ERROR {}").
 `npx tsx test/timings.ts <label> low,medium,high fast|slow` measures every part of the picture in the crowded final minute (6 cars, 105 zombies and a giant, 1920x1080). `ONLY_PARTS=1` makes it shorter, `SLIDE=1` lets all cars slide in a ring (the most smoke). Never run two measurements at once.
 **Which chip the browser uses matters most.** On the owner's PC, Chrome used the built-in Radeon 760M and not the RTX 4050. To change it: Windows Settings > System > Display > Graphics > Chrome > High performance, then restart Chrome.
@@ -71,12 +71,12 @@ Times of step 8, in milliseconds per picture of the graphics chip, 1920x1080, cr
 | **All parts** | **5.06** | **4.00** | **4.11** | **3.29** | **0.53** | **0.49** |
 | Pictures a second | 170 | 242 | 199 | 279 | 1581 | 1554 |
 
-- What helped most: leaves have their own shader, so hidden pixels of trunks, rocks and houses are skipped. Also: only what is in view is drawn, the nearest first (`client/cull.ts`), no shadow samples where everything around is in shadow, half as many beyond 45 m, and the wide shadow map only every second picture.
+- What helped most: leaves have their own shader, so hidden pixels of trunks, rocks and houses are skipped. Also: only what is in view is drawn, the nearest first (`client/graphics/cull.ts`), no shadow samples where everything around is in shadow, half as many beyond 45 m, and the wide shadow map only every second picture.
 - Tried without a real gain, so left out: simpler models for far cars, drawing leaves twice (depth first), fewer shadow samples on High.
 - Built-in Radeon 760M, before: High 17.7 ms (66 pictures a second), Medium 10.9 ms (76), Low 1.9 ms (387). **A clean measurement after step 8 is missing**, because other programs kept using that chip. A shorter run showed about a quarter less work on High, but that chip changes its own speed, so don't rely on it.
 - **No laptop without a graphics card was measured.** The Radeon 760M is one of the faster built-in chips, so Low at 60 on a weaker laptop is likely but not proven. Ask the friends.
 
-**Smoke (step 9).** `dust.car()` in `client/dust.ts` works everything out from position, speed and slide, the same way for the own car and for friends' cars (tested in `test/smoke.test.ts`). Engine smoke is `hurt` in `wearOf()` (`client/main.ts`): 0 now, 1 light grey, 2 heavy black, 3 black with a small fire. At most 300 puffs at once, 110 on Low.
+**Smoke (step 9).** `dust.car()` in `client/graphics/dust.ts` works everything out from position, speed and slide, the same way for the own car and for friends' cars (tested in `test/smoke.test.ts`). Engine smoke is `hurt` in `wearOf()` (`client/drawcar.ts`): 0 now, 1 light grey, 2 heavy black, 3 black with a small fire. At most 300 puffs at once, 110 on Low.
 `thin()` adds up all dust and smoke between the eye and every zombie within 90 metres, and thins it out when together it would hide one. With 6 cars sliding in a ring right in front of 9 zombies, each keeps at least 56% of its contrast on High and 66% on Low. Without it, the old wheel dust and the smoke hid some completely.
 Milliseconds of the graphics chip with 6 cars sliding all the time (`SLIDE=1` with `test/timings.ts`, RTX 4050, 1920x1080, 105 zombies):
 
@@ -89,7 +89,7 @@ In the normal crowded final minute all parts together now take 4.10 ms on High, 
 
 ## Sounds (step 10)
 **What the owner said after listening (31 December 2026):**
-- The first version was much too loud. The owner put the sliders at effects 9%, engine 59%, island 28%, called that perfect and wants it as the start. It is `START` in `client/sound.ts`: don't change it without asking.
+- The first version was much too loud. The owner put the sliders at effects 9%, engine 59%, island 28%, called that perfect and wants it as the start. It is `START` in `client/sound/mixer.ts`: don't change it without asking.
 - The effects were "too loud and disturbing": **keep them minimal**, few and soft, below the engine. This also counts for the weapons of stage 3.
 - **No sound like collecting coins.** The kill tick is gone. Nothing may ring like a coin, a bell or loose metal: make it dull.
 - The engine is good as it is: leave it alone. (Only the buggy's loose parts became a dull clatter, because they jingled like coins.) The island should be balanced: no bird louder than wind and sea.
@@ -98,16 +98,16 @@ Claude can't hear them, only measure. The owner judges at http://localhost:5757/
 
 What the owner asked for, and must stay so:
 - Every sound is made in code, no downloads. Only the sound changes, never the game. The sound starts after Create or Join. Sliders for effects, engine and island, mute key M, remembered (`zc-sound`, only what the player has changed, so a new start value reaches everybody else). A hidden tab is silent.
-- Growls only come from zombies this browser already knows, and not from the exact place: `vague()` in `client/ears.ts` puts them up to 25 metres beside it, always the same way for the same zombie, so listening longer doesn't help.
+- Growls only come from zombies this browser already knows, and not from the exact place: `vague()` in `client/sound/ears.ts` puts them up to 25 metres beside it, always the same way for the same zombie, so listening longer doesn't help.
 - A crush has three layers (metal, crunch, voice) at the moment of impact. At most 4 complete deaths at once, the rest is one bigger crunch. The engine steps back for a moment.
 - Walker, runner, giant and knocked down sound different, 5 or more voices each, never the same twice in a row (`Shuffle`).
-- Old Buggy rattles, Dusti is a deep diesel, both with pretend gears (`client/gears.ts`). The Sanku is electric: one gear, a quiet whine, a small fan when it stands.
+- Old Buggy rattles, Dusti is a deep diesel, both with pretend gears (`client/sound/gears.ts`). The Sanku is electric: one gear, a quiet whine, a small fan when it stands.
 - Birds are quiet with a known zombie within 45 metres.
 
-How it works: `client/tone.ts` is the toolbox (noise, filters, ringing metal, thuds, a throat with vocal cords), `client/recipes.ts` has every sound. `client/maker.ts` makes them in a second thread while the menu is open (about 2 seconds, 168 seconds of sound; the build puts it into game.js as text). `client/sound.ts` is the mixer: places left, right, near and far, at most 32 sounds, limiter. `client/ears.ts` looks at the game and decides what is played, also for friends' cars, without new messages (crashes and landings come from `dust.onBlow`).
-- All sounds are made equally loud (`even()`, the mean of headphones and small laptop speakers, which hardly play anything below 200 Hz). How loud something is played is a number in decibels in `client/ears.ts`: 6 more is twice as strong. The slider's group comes on top: at the start position effects lose another 36 dB, the island 16, the engine 3. All the way up, effects and island are about as loud as the engine.
+How it works: `client/sound/tone.ts` is the toolbox (noise, filters, ringing metal, thuds, a throat with vocal cords), `client/sound/recipes.ts` has every sound. `client/sound/maker.ts` makes them in a second thread while the menu is open (about 2 seconds, 168 seconds of sound; the build puts it into game.js as text). `client/sound/mixer.ts` is the mixer: places left, right, near and far, at most 32 sounds, limiter. `client/sound/ears.ts` looks at the game and decides what is played, also for friends' cars, without new messages (crashes and landings come from `dust.onBlow`).
+- All sounds are made equally loud (`even()`, the mean of headphones and small laptop speakers, which hardly play anything below 200 Hz). How loud something is played is a number in decibels in `client/sound/ears.ts`: 6 more is twice as strong. The slider's group comes on top: at the start position effects lose another 36 dB, the island 16, the engine 3. All the way up, effects and island are about as loud as the engine.
 - Effects also go through a filter that softens the highs, which disturb most.
-- To add a sound: a line in `RECIPES` and a name in `LABELS` (`client/soundtest.ts`).
+- To add a sound: a line in `RECIPES` (`client/sound/recipes.ts`), a name in `LABELS` (`client/sound/soundtest.ts`), and play it from `client/sound/ears.ts`. Never rename one: its random numbers come from its name, so it would sound different.
 - `npx tsx test/sounds.ts [folder] [part of a scene's name]` after `npm run build` plays every scene silently in a hidden Chrome and measures errors, clipping, loudness and the number of sounds (10 seconds). With a folder it also writes WAV files.
 - Measured in simulated rounds of 90 seconds with 5 cars, before with the first loudness and now: effects can be heard above engine and island 2 to 13% of the time (most with the quiet Sanku), before it was 91 to 95%. An own crush stands about 2 to 9 dB above them in its own pitch range (with the Sanku up to 16), almost everything else less. Snarls and screeches went from about 90 to 20 a minute.
 - No errors, the highest value is 0.61 of 1 with six cars crashing together. Our own code needs 0.07 ms per picture for the sound, the mixing about 3% of one processor core.
@@ -121,25 +121,46 @@ How it works: `client/tone.ts` is the toolbox (noise, filters, ringing metal, th
 ## Stages
 1. **Built:** island, one drivable car, rooms, multiplayer, minimap. It opens and runs on the owner's PC, but the owner has not said how the driving feels.
 2. **Built:** zombies, kill counting, round timer, winner screen, rematch. The owner has not played it yet.
-3. **Next, after testing with friends on Render:** car combat: damage, wrecks and respawning, mounted gun, pickups.
+3. **Next, after testing with friends on Render:** car combat: damage, wrecks and respawning, mounted gun, pickups. Weapons get a folder `weapons/` like `cars/` (see "How the code works").
 4. Polish. (The sounds were built earlier, as step 10.)
 
 Put it on Render and test with friends after stage 2, before weapons.
 
 ## Commands
 - `npm run play` builds and starts the game. Open the link it prints (normally http://localhost:5757).
-- `npm test` builds, then runs the physics, zombie, server, automatic graphics, car smoke, sound and full-round tests (about 40 seconds: simulated players play a 25-second round). `npm run check` checks types.
+- `npm test` first checks that every car, zombie type and object is complete (`test/parts.test.ts`). Then it builds and runs the physics, zombie, server, automatic graphics, car smoke, sound and full-round tests (about 40 seconds: simulated players play a 25-second round). `npm run check` checks types.
 
 ## How the code works
-- `shared/world.ts`: the island, made from a fixed seed, so server and players all get the same map. Ground height for physics and drawing comes from the same grid. Changing it moves roads, props and spawn points for everyone.
-- `shared/car.ts`: car physics at a fixed 120 steps a second. Tuning numbers are at the top.
-- `shared/protocol.ts`: every message between browser and server.
-- `shared/zombies.ts`: zombie numbers (speeds, sizes, scores) and the hit rules that server and browser share.
-- `server/index.ts`: serves the page, runs rooms and rounds, checks positions, sends all cars 20 times a second and nearby zombies 10 times.
-- `server/horde.ts`: zombie behaviour: hiding places, chasing, grabbing, dodging, hits.
-- `client/main.ts`: menu, controls, camera, HUD and main loop. `client/net.ts`: connection and smoothing. `client/gl.ts`: WebGL2 renderer, with the whole Low level. Medium and High: `client/light.ts` draws the picture (shadows, ambient occlusion, HDR, bloom, tone mapping), `client/shade.ts` is the shader code they all share, `client/air.ts` is the haze, sky, clouds and sun rays, `client/sea.ts` is the sea, `client/trail.ts` draws dust, flying dirt and tyre marks, `client/ground.ts` is the ground and roads, `client/nature.ts` is the detailed trees, rocks, houses, wrecks, grass and bushes (same places and solid sizes as the plain ones in `client/mesh.ts`), `client/garage.ts` is the detailed cars, `client/paint.ts` draws them (paint, metal, rust, glass, lamps, dirt), `client/undead.ts` is the detailed zombies (body with 14 joints, movements, cloth and skin, dark patches on the ground), `client/leaves.ts` paints branches and grass, `client/cull.ts` leaves out what is not in view (Low too), `client/tune.ts` chooses the level, `client/shape.ts` builds detailed models, `client/surfaces.ts` makes the textures, and `client/bake.ts` works out what never changes (hill shadows, dark ground around trees and houses, smooth slopes, distance to the roads). `client/mesh.ts`: all models except the newer cars, built in code. `client/dust.ts`: where every bit of dust, dirt and smoke is, for all levels. `client/cars.ts`: the choice of cars. `client/crowd.ts`: zombies on screen: smooth playback, and crushed bodies (`bodies` for Low, `dolls` with a real tumble for Medium and High). Sounds: see above. `client/round.ts`: start panel, timer, scores, winner screen.
-- `test/stage.ts`: the pretend server and hidden Chrome behind `test/shots.ts`, `test/timings.ts` and `test/sounds.ts`.
-- `test/bot.ts`: a simulated player that drives and hunts. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
+Split into small parts on 31 December 2026, because the owner wants friends to add things without breaking each other's work. Keep it that way: one folder for each thing, one line in one list, and no frameworks, no plugin system, no layers we don't need. The friends' guide is `CONTRIBUTING.md`, in simple English. Every step and every piece of code in it was tried word for word. Try them again after a change to the lists, to `parts.ts`, or to `Mesh` and `Shape`.
+
+**`cars/`, `zombies/` and `objects/`** all work the same way:
+- `list.ts` is the list, and explains everything an `info.ts` can contain. Something new needs its folder and one line at the end of the list.
+- `info.ts` has the facts. The server reads them, so there is never drawing code in it. `model.ts` is how it looks, only for the browser. `parts.ts` has the drawing tools and materials that all cars or all objects share.
+- An id is the name of the folder (small letters and digits). It is used everywhere, also in messages and in what the browser remembers, so it never changes. Only the zombie positions, sent 10 times a second, use the place in `ZOMBIES` instead, to save data.
+- `client/graphics/models.ts` finds every `model.ts` by the name of its folder. That works only in the build. So nothing that a test loads may import it, and `mesh.ts` may not either, because the models import `mesh.ts`.
+- `test/parts.test.ts` fails if something is incomplete, not in its list or shares an id, and if the server would load drawing code. Beginners read its messages: keep them clear.
+- All zombies share one body and its movements (`client/graphics/undead.ts`). The first type in the list has no share: it is all the rest.
+- Where objects stand is in `scatter()` in `shared/world.ts`. It is one chain of random numbers, so something new goes at the very end, with random numbers of its own. Otherwise the whole island changes.
+- **Weapons (stage 3)** get a folder `weapons/` of the same kind. It doesn't exist yet: no empty folders.
+
+**`shared/`**, for the browser and the server:
+- `world.ts`: the island, made from a fixed seed, so server and players all get the same map. Ground height for physics and drawing comes from the same grid. Changing it moves roads, props and spawn points for everyone.
+- `car.ts`: car physics at a fixed 120 steps a second. Tuning numbers are at the top.
+- `protocol.ts`: every message between browser and server.
+- `zombies.ts`: the rules for hits and grabbing. The numbers of each type are in `zombies/`.
+
+**`server/`**: `index.ts` only connects the parts: what a message does, and what happens 20 times a second (all cars 20 times, nearby zombies 10 times). `web.ts`: the page and the port. `rooms.ts`: joining, dropping out, coming back, the host. `rounds.ts`: countdown, timer, how many zombies, kills, winner. `checks.ts`: is this position possible? `horde.ts`: what zombies do: hiding places, chasing, grabbing, dodging, hits.
+
+**`client/`**: `main.ts` only makes the parts and connects them. `loop.ts`: what happens for every picture. `menu.ts`, `controls.ts`, `camera.ts`, `minimap.ts`, `nametags.ts` and `round.ts` (start panel, timer, scores, winner screen) are what their names say. `mycar.ts`: the player's own car. `drawcar.ts`: puts any car into the picture, with its dirt, brake lights, smoke and sound. `net.ts`: connection and smoothing. `crowd.ts`: zombies on screen: smooth playback, and crushed bodies (`bodies` for Low, `dolls` with a real tumble for Medium and High). `page.ts`: two small helpers.
+
+**`client/graphics/`**: `gl.ts` is the WebGL2 renderer, with the whole Low level.
+- Medium and High: `light.ts` draws the picture (shadows, ambient occlusion, HDR, bloom, tone mapping), `shade.ts` is the shader code they all share, `air.ts` is the haze, sky, clouds and sun rays, `sea.ts` the sea, `trail.ts` draws dust, flying dirt and tyre marks, `ground.ts` is the ground and roads, `nature.ts` puts all objects together and has the grass and bushes, `paint.ts` draws the cars (paint, metal, rust, glass, lamps, dirt), `undead.ts` the zombies (body with 14 joints, movements, cloth and skin, dark patches on the ground).
+- Tools: `mesh.ts` builds simple models, and has the simple ground and the simple zombie. `shape.ts` builds detailed models. `leaves.ts` paints branches and grass, `surfaces.ts` makes the textures, `bake.ts` works out what never changes (hill shadows, dark ground around trees and houses, smooth slopes, distance to the roads), `cull.ts` leaves out what is not in view (Low too).
+- `tune.ts` chooses the level. `dust.ts`: where every bit of dust, dirt and smoke is, for all levels.
+
+**`client/sound/`**: see "Sounds" above.
+
+**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
 
 ## Decisions to know about
 - **Each browser simulates its own car** and the server checks that it is plausible. This keeps steering instant and the free server light. Zombies and scores are decided by the server, so nobody can fake kills. Damage should be too.

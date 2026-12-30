@@ -40,9 +40,13 @@ The game picks the best level for your computer by itself. You can choose Low, M
 2. In a second terminal run `cloudflared tunnel --url http://localhost:5757` (use the port the game printed)
 3. Send your friends the trycloudflare.com link it prints. It changes every time you start it.
 
+## Add something yourself
+[CONTRIBUTING.md](CONTRIBUTING.md) shows step by step how to add a car, a type of zombie or something that stands on the island, and how to send it.
+
 ## Where things are
+- `cars/`, `zombies/` and `objects/`: one folder for each car, each type of zombie and each thing on the island
+- `zombies/giant/info.ts` and the others: how fast each type is and how many kills it counts as. `server/horde.ts`: what zombies do
 - `shared/world.ts` the island, `shared/car.ts` how the car drives (tuning numbers at the top)
-- `shared/zombies.ts` zombie speeds and scores, `server/horde.ts` how zombies behave
 - `client/` graphics, sounds, controls and screens, `server/` rooms, rounds and position checks
 - `npm test` runs the tests, `npm run check` checks the types
 - http://localhost:5757/?sounds plays every sound one by one (only on the computer that runs the game)
