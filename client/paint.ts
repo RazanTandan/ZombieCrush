@@ -1,6 +1,7 @@
 // Draws the detailed cars of Medium and High: worn paint with clear coat, bare metal, rust, glass, rubber and lamps.
 import type { Vec3 } from "../shared/math";
 import { BLACK, CHROME, DETAILED, FLAT, GLASS, LAMP, PAINT, PLASTIC, RUBBER, RUSTY, STEEL, TAIL } from "./garage";
+import { inView } from "./cull";
 import type { Mat4 } from "./gl";
 import type { Prog } from "./light";
 import { SHADE } from "./shade";
@@ -82,6 +83,7 @@ void main(){
   o = vec4(squeeze(haze(col + glow, d, dist)), 1.);
 }`;
 
+export const CAR_PROGRAMS = [[CAR_VS, CAR_FS]];
 export class Garage {
   private paint: Prog; private parts: { body: Fine; wheel: Fine }[];
   constructor(private gl: WebGL2RenderingContext, program: (vs: string, fs: string) => Prog) {
@@ -89,17 +91,18 @@ export class Garage {
     const build = (make: (m: Shape) => void) => { const m = new Shape(); make(m); return m.upload(gl); };
     this.parts = DETAILED.map((c) => ({ body: build(c.body), wheel: build(c.wheel) }));
   }
-  private each(u: Prog["u"], list: CarPart[], set?: (c: CarPart) => void) {
+  private each(u: Prog["u"], list: CarPart[], vp: Mat4, set?: (c: CarPart) => void) {
     const gl = this.gl;
     for (const c of list) {
+      if (!inView(vp, c.m[12], c.m[13], c.m[14], c.wheel ? 0.8 : 3.2)) continue;
       const m = new Float32Array(c.m); if (c.flip) for (let i = 0; i < 3; i++) m[i] *= -1;
       gl.uniformMatrix4fv(u.uModel, false, m); set?.(c);
       const p = this.parts[c.type] ?? this.parts[0], g = c.wheel ? p.wheel : p.body; gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0);
     }
   }
   /** Depth only. u belongs to a program that is already in use. */
-  depth(u: Prog["u"], list: CarPart[]) { this.each(u, list); }
-  draw(use: (p: Prog) => Prog["u"], list: CarPart[]) {
-    const gl = this.gl, u = use(this.paint); this.each(u, list, (c) => { gl.uniform3fv(u.uPaint, c.paint); gl.uniform4f(u.uCar, c.dirt, c.brake, c.wheel ? 1 : 0, 0); });
+  depth(u: Prog["u"], list: CarPart[], vp: Mat4) { this.each(u, list, vp); }
+  draw(use: (p: Prog) => Prog["u"], list: CarPart[], vp: Mat4) {
+    const gl = this.gl, u = use(this.paint); this.each(u, list, vp, (c) => { gl.uniform3fv(u.uPaint, c.paint); gl.uniform4f(u.uCar, c.dirt, c.brake, c.wheel ? 1 : 0, 0); });
   }
 }

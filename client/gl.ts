@@ -3,8 +3,9 @@
 import { cross, dot, norm, sub, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import { bakeGround } from "./bake";
-import { Light, type Rush, type LightLevel } from "./light";
+import { Light, lightPrograms, type Rush, type LightLevel } from "./light";
 import { SPECK } from "./trail";
+import { blocksIn, type Block } from "./cull";
 import type { Horde } from "./undead";
 import type { CarPart } from "./paint";
 import { HAZE, LOW_SUN } from "./air";
@@ -120,16 +121,19 @@ void main(){ gl_Position = uVP * vec4(aP.xyz, 1.); gl_PointSize = min(aP.w * uH 
 const DUST_FS = COMMON + `in vec4 a; out vec4 o; void main(){ float r = length(gl_PointCoord - .5) * 2.; o = vec4(a.rgb, a.a * smoothstep(1., .25, r)); }`;
 const DEPTH_FS = `#version 300 es
 precision mediump float; void main(){}`;
+const LIGHT_VS = { model: VS, sky: SKY_VS, depthFs: DEPTH_FS };
 
-export interface Geo { vao: WebGLVertexArrayObject; count: number; indexed: boolean }
+export interface Geo { vao: WebGLVertexArrayObject; count: number; indexed: boolean; blocks?: Block[] }
 /** car: how Medium and High draw this car body or wheel. They have their own trees, houses and cars; these models are for Low and for shadows far away. */
 export interface Draw { geo: Geo; m: Mat4; paint?: Vec3; car?: Omit<CarPart, "m" | "paint"> }
 const SH = 2048, IDENT = model([0, 0, 0], [0, 0, 0, 1]);
 
 export class Renderer {
   gl: WebGL2RenderingContext;
+  /** For test/timings.ts: called with a name before each part of the picture, and with nothing after the last. */
+  probe?: (part?: string) => void = undefined;
   scale = 1; private level = LEVELS.low; private light?: Light; private shadowTex: WebGLTexture | null = null;
-  vp: Mat4 = IDENT;
+  vp: Mat4 = IDENT; private eye: Vec3 = [0, 0, 0];
   private main; private depth; private crowd; private crowdDepth; private crowdGeo?: Geo; private crowdBuf!: WebGLBuffer; private sky; private dust;
   private fb: WebGLFramebuffer; private dustBuf: WebGLBuffer; private dustVao: WebGLVertexArrayObject; private empty: WebGLVertexArrayObject;
   private sea: Geo;
@@ -152,13 +156,15 @@ export class Renderer {
   }
   /** True on Medium and High. */
   get detailed() { return !!this.level.light; }
+  /** False on the rare computer that can't show Medium and High. */
+  get hdr() { return Light.works(this.gl); }
   /** Tyre marks. Only Medium and High have them. */
   get tracks() { return this.level.light ? this.light?.tracks : undefined; }
   /** Switches the graphics level. Works at any time. */
   setLevel(name: Level) {
     const gl = this.gl; this.level = LEVELS[name];
     if (this.level.light && !this.light) {
-      if (Light.works(gl)) this.light = this.makeLight(); else { console.warn("This computer can't show Medium or High graphics."); this.level = LEVELS.low; }
+      if (Light.works(gl)) { this.prepare(); this.light = this.makeLight(); } else { console.warn("This computer can't show Medium or High graphics."); this.level = LEVELS.low; }
     }
     this.scale = Math.min(devicePixelRatio || 1, this.level.sharp);
     if (this.level.light) { gl.deleteTexture(this.shadowTex); this.shadowTex = null; return; }
@@ -177,20 +183,27 @@ export class Renderer {
   private now = { casters: [] as Draw[], ground: null as Draw | null };
   private makeLight() {
     return new Light(this.gl, {
-      program: (vs, fs) => this.program(vs, fs), vs: { model: VS, sky: SKY_VS, depthFs: DEPTH_FS },
-      world: this.world, solids: (u) => { for (const d of this.now.casters) this.draw(d, u); }, ground: (u) => this.draw(this.now.ground!, u),
-      dust: this.dustBuf,
+      program: (vs, fs) => this.program(vs, fs), vs: LIGHT_VS,
+      world: this.world, solids: (u, vp) => { for (const d of this.now.casters) this.draw(d, u, vp); }, ground: (u) => this.draw(this.now.ground!, u),
+      dust: this.dustBuf, probe: (part) => this.probe?.(part),
     }, bakeGround(this.world, LOW_SUN));
   }
-  private program(vs: string, fs: string) {
+  /** Hands a shader program to the graphics driver, without waiting for it. */
+  private start(vs: string, fs: string) {
     const gl = this.gl, p = gl.createProgram()!;
-    for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
-      const sh = gl.createShader(t)!; gl.shaderSource(sh, s); gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) ?? "shader");
-      gl.attachShader(p, sh);
-    }
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
+    for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) { const sh = gl.createShader(t)!; gl.shaderSource(sh, s); gl.compileShader(sh); gl.attachShader(p, sh); }
+    gl.linkProgram(p); return p;
+  }
+  private early = new Map<string, WebGLProgram>();
+  /** Gets the shader programs of Medium and High ready in the background: seconds of work the first time. Call it until it says true; then setLevel is quick. */
+  prepare() {
+    const gl = this.gl, X = gl.getExtension("KHR_parallel_shader_compile"); if (this.light || !X) return true;
+    if (!this.early.size) for (const [vs, fs] of lightPrograms(LIGHT_VS)) this.early.set(vs + fs, this.start(vs, fs));
+    return [...this.early.values()].every((p) => gl.getProgramParameter(p, X.COMPLETION_STATUS_KHR));
+  }
+  private program(vs: string, fs: string) {
+    const gl = this.gl, p = this.early.get(vs + fs) ?? this.start(vs, fs); this.early.delete(vs + fs);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error([...(gl.getAttachedShaders(p) ?? []).map((s) => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(p)].filter(Boolean).join("\n") || "shader");
     const u: Record<string, WebGLUniformLocation | null> = {};
     for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const name = gl.getActiveUniform(p, i)!.name.replace("[0]", ""); u[name] = gl.getUniformLocation(p, name); }
     return { p, u };
@@ -207,7 +220,7 @@ export class Renderer {
     gl.bindVertexArray(null);
     return { vao, count: idx ? idx.length : pos.length / 3, indexed: !!idx };
   }
-  fromMesh(m: Mesh) { return this.geo(new Float32Array(m.pos), new Uint8Array(m.col.map((v) => Math.min(255, Math.round(v))))); }
+  fromMesh(m: Mesh & { blocks?: Block[] }): Geo { return { ...this.geo(new Float32Array(m.pos), new Uint8Array(m.col.map((v) => Math.min(255, Math.round(v))))), blocks: m.blocks }; }
 
   /** The model for the crowd; m.limb says which body part each point belongs to. */
   setCrowd(m: Mesh) {
@@ -221,12 +234,13 @@ export class Renderer {
   }
   private drawCrowd(n: number) { this.gl.bindVertexArray(this.crowdGeo!.vao); this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, this.crowdGeo!.count, n); }
 
-  private draw(d: Draw, u: Record<string, WebGLUniformLocation | null>) {
-    const gl = this.gl;
+  /** vp: the camera or the sun, whichever looks. What it can't see is left out. */
+  private draw(d: Draw, u: Record<string, WebGLUniformLocation | null>, vp = this.vp) {
+    const gl = this.gl, some = (from: number, n: number) => (d.geo.indexed ? gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, from * 4) : gl.drawArrays(gl.TRIANGLES, from, n));
     gl.uniformMatrix4fv(u.uModel, false, d.m);
     gl.uniform3fv(u.uPaint, d.paint ?? [1, 1, 1]);
     gl.bindVertexArray(d.geo.vao);
-    if (d.geo.indexed) gl.drawElements(gl.TRIANGLES, d.geo.count, gl.UNSIGNED_INT, 0); else gl.drawArrays(gl.TRIANGLES, 0, d.geo.count);
+    if (d.geo.blocks) for (const b of blocksIn(d.geo.blocks, vp, this.eye)) some(b.from, b.count); else some(0, d.geo.count);
   }
 
   /** casters are drawn into the shadow map too; ground only receives shadows. */
@@ -235,7 +249,7 @@ export class Renderer {
     const w = Math.round(c.clientWidth * this.scale), h = Math.round(c.clientHeight * this.scale);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const V = view(eye, look), asp = w / h, t = Math.tan(fov / 2);
-    this.vp = multiply(persp(fov, asp, 0.3, 1400), V);
+    this.vp = multiply(persp(fov, asp, 0.3, 1400), V); this.eye = eye;
     if (crowdCount && !this.level.light) { gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuf); gl.bufferData(gl.ARRAY_BUFFER, crowd.subarray(0, crowdCount * 12), gl.DYNAMIC_DRAW); }
     if (dustCount) { gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf); gl.bufferData(gl.ARRAY_BUFFER, dust.subarray(0, dustCount * SPECK), gl.DYNAMIC_DRAW); }
     if (this.level.light) {
@@ -247,9 +261,9 @@ export class Renderer {
     const R = 48, snap = (v: number) => Math.round(v / 2) * 2, f = focus.map(snap) as Vec3;
     const svp = multiply(ortho(R, 1, 260), view([f[0] + SUN[0] * 130, f[1] + SUN[1] * 130, f[2] + SUN[2] * 130], f));
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.viewport(0, 0, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT);
+    this.probe?.("shadow maps"); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.viewport(0, 0, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, svp);
-    for (const d of casters) this.draw(d, this.depth.u);
+    for (const d of casters) this.draw(d, this.depth.u, svp);
     if (crowdCount) {
       gl.useProgram(this.crowdDepth.p); gl.uniformMatrix4fv(this.crowdDepth.u.uVP, false, svp); this.drawCrowd(crowdCount);
     }
@@ -261,13 +275,14 @@ export class Renderer {
       gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uTime, time); gl.uniform1i(u.uShadow, 0); gl.uniform1i(u.uSea, 0);
       return u;
     };
-    if (crowdCount) { use(this.crowd); this.drawCrowd(crowdCount); }
+    this.probe?.("zombies"); if (crowdCount) { use(this.crowd); this.drawCrowd(crowdCount); }
+    this.probe?.("cars, trees and houses");
     const u = use(this.main);
     for (const d of casters) this.draw(d, u);
-    this.draw(ground, u);
-    gl.uniform1i(u.uSea, 1); this.draw({ geo: this.sea, m: IDENT }, u);
+    this.probe?.("ground"); this.draw(ground, u);
+    this.probe?.("sea"); gl.uniform1i(u.uSea, 1); this.draw({ geo: this.sea, m: IDENT }, u);
 
-    gl.useProgram(this.sky.p); gl.depthFunc(gl.LEQUAL);
+    this.probe?.("sky and clouds"); gl.useProgram(this.sky.p); gl.depthFunc(gl.LEQUAL);
     gl.uniform3f(this.sky.u.uR, V[0] * t * asp, V[4] * t * asp, V[8] * t * asp);
     gl.uniform3f(this.sky.u.uU, V[1] * t, V[5] * t, V[9] * t);
     gl.uniform3f(this.sky.u.uF, -V[2], -V[6], -V[10]);
@@ -275,9 +290,10 @@ export class Renderer {
     gl.depthFunc(gl.LESS);
 
     if (dustCount) {
-      gl.useProgram(this.dust.p); gl.uniformMatrix4fv(this.dust.u.uVP, false, this.vp); gl.uniform1f(this.dust.u.uH, h / (2 * t));
+      this.probe?.("dust and dirt"); gl.useProgram(this.dust.p); gl.uniformMatrix4fv(this.dust.u.uVP, false, this.vp); gl.uniform1f(this.dust.u.uH, h / (2 * t));
       gl.bindVertexArray(this.dustVao); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArrays(gl.POINTS, 0, dustCount); gl.depthMask(true); gl.disable(gl.BLEND);
     }
+    this.probe?.();
   }
   /** World point to screen pixels, or null when behind the camera. */
   project(p: Vec3): [number, number, number] | null {

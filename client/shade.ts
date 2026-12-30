@@ -38,20 +38,22 @@ Spot spot(int i, vec3 w, vec3 n){
 vec2 swirl(int k, int n, vec2 rnd){ float a = float(k) * 2.39996 + rnd.x; return vec2(cos(a), sin(a)) * sqrt((float(k) + rnd.y) / float(n)); }
 const float REACH[2] = float[2](.5, 1.1);
 /** What blocks the sun here: total distance to the blocking samples, and how many there are. */
-vec2 blockers(int i, Spot p, vec2 rnd){
+vec2 blockers(int i, Spot p, vec2 rnd, int tries){
   vec2 sum = vec2(0.); vec3 size = uSize[i];
-  for (int k = 0; k < uSearch; k++){
-    vec2 m = swirl(k, uSearch, rnd) * REACH[i]; float gap = (p.s.z - textureLod(uDepths, vec3(p.s.xy + m / size.xy, float(i)), 0.).r) * size.z + dot(p.slope, m) - p.bias;
+  for (int k = 0; k < tries; k++){
+    vec2 m = swirl(k, tries, rnd) * REACH[i]; float gap = (p.s.z - textureLod(uDepths, vec3(p.s.xy + m / size.xy, float(i)), 0.).r) * size.z + dot(p.slope, m) - p.bias;
     if (gap > 0.) sum += vec2(gap, 1.);
   }
-  return sum / float(uSearch);
+  return sum / float(tries);
 }
 /** Sun visibility. The further away the thing that blocks the sun, the softer the shadow. */
-float shade(int i, Spot p, vec2 rnd, vec2 found, float extra){
+float shade(int i, Spot p, vec2 rnd, vec2 found, float extra, int taps){
   if (found.y < .001) return 1.;
-  vec3 size = uSize[i]; float soft = clamp(found.x / found.y * .021, size.x / float(textureSize(uShadow, 0).x) * .9, REACH[i]) + extra, v = 0.;
-  for (int k = 0; k < uTaps; k++){ vec2 m = swirl(k, uTaps, rnd) * soft; v += texture(uShadow, vec4(p.s.xy + m / size.xy, float(i), p.s.z + (dot(p.slope, m) - p.bias) / size.z)); }
-  return mix(1., v / float(uTaps), min(1., found.y * float(uSearch))); // fades in, so a lone sample can't leave a hard speck
+  if (found.y > .999) return 0.; // the sun is blocked all around: no edge to work out
+  vec3 size = uSize[i]; float dot1 = size.x / float(textureSize(uShadow, 0).x), soft = clamp(found.x / found.y * .021, dot1 * .9, REACH[i]) + extra, v = 0.;
+  taps = clamp(int(soft / dot1 * 5.), 6, taps); // a sharp edge needs fewer samples than a soft one
+  for (int k = 0; k < taps; k++){ vec2 m = swirl(k, taps, rnd) * soft; v += texture(uShadow, vec4(p.s.xy + m / size.xy, float(i), p.s.z + (dot(p.slope, m) - p.bias) / size.z)); }
+  return mix(1., v / float(taps), min(1., found.y * float(uSearch))); // fades in, so a lone sample can't leave a hard speck
 }
 float BACK = -.2; // surfaces that face away from the sun more than this are dark without looking for shadows
 /** n: the real tilt of the surface, m: the tilt with bumps, used for light. */
@@ -65,11 +67,11 @@ float sunlight(vec3 w, vec3 n, vec3 m, float dist){
   ivec2 q = ivec2(gl_FragCoord.xy) & 1; float part = float(q.x + 2 * q.y); // each pixel of a 2 x 2 block gets its own samples
   vec2 rnd = vec2(grain(floor(gl_FragCoord.xy * .5)) * 1.2 + part * 2.58, .17 + part * .33);
   if (part > 2.5) rnd.y = .5;
-  Spot p0 = spot(0, w, n), p1 = spot(1, w, n); vec2 f0 = vec2(0.), f1 = vec2(0.);
-  if (near) f0 = blockers(0, p0, rnd); if (wide) f1 = blockers(1, p1, rnd);
+  Spot p0 = spot(0, w, n), p1 = spot(1, w, n); vec2 f0 = vec2(0.), f1 = vec2(0.); bool away = dist > 45.; int tries = away ? (uSearch + 3) / 2 : uSearch, taps = away ? (uTaps + 4) / 2 : uTaps; // far away, half as many are enough
+  if (near) f0 = blockers(0, p0, rnd, tries); if (wide) f1 = blockers(1, p1, rnd, tries);
   f0 = mates(f0); f1 = mates(f1);
   vec2 s = vec2(1.);
-  if (near) s.x = shade(0, p0, rnd, f0, extra); if (wide) s.y = shade(1, p1, rnd, f1, extra);
+  if (near) s.x = shade(0, p0, rnd, f0, extra, taps); if (wide) s.y = shade(1, p1, rnd, f1, extra, taps);
   s = mates(s);
   return v * step(0., dot(m, SUN)) * mix(s.x, mix(s.y, 1., none), far);
 }

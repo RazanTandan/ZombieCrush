@@ -43,6 +43,7 @@ void main(){
   o = vec4(squeeze(haze(col, d, dist)) * alpha, alpha);
 }`;
 
+export const SEA_PROGRAMS = [[VS, FS]];
 export class Sea {
   private prog: Prog; private vao: WebGLVertexArrayObject; private count: number;
   /** A round net of points that moves with the camera: fine nearby, wide far away. */

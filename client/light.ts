@@ -1,17 +1,17 @@
 // The lighting of the Medium and High graphics levels. Low does not use this file.
 // Order of work: two shadow maps, ambient occlusion, the scene in HDR, bloom, then filmic tone mapping.
-import { clamp, cross, dot, norm, type Vec3 } from "../shared/math";
+import { clamp, cross, dot, len, norm, sub, type Vec3 } from "../shared/math";
 import { CLOUDY, LOW_SUN, RAYS } from "./air";
 import { LIGHT } from "./shade";
 import { AO_N, HILL_N, ROAD_N, type GroundLight } from "./bake";
 import { N, type World } from "../shared/world";
 import { GROUND_FS } from "./ground";
-import { Nature } from "./nature";
-import { Garage, type CarPart } from "./paint";
-import { Sea } from "./sea";
-import { Undead, type Horde } from "./undead";
-import { makeSurfaces, SURF_GLSL } from "./surfaces";
-import { CLOUD_FS, CLOUD_VS, SPECK, Tracks } from "./trail";
+import { Nature, NATURE_PROGRAMS } from "./nature";
+import { CAR_PROGRAMS, Garage, type CarPart } from "./paint";
+import { Sea, SEA_PROGRAMS } from "./sea";
+import { Undead, UNDEAD_PROGRAMS, type Horde } from "./undead";
+import { makeSurfaces, SURF_GLSL, SURFACE_PROGRAMS } from "./surfaces";
+import { CLOUD_FS, CLOUD_VS, SPECK, Tracks, TRAIL_PROGRAMS } from "./trail";
 import type { Mat4 } from "./gl";
 
 export const LIT_SKY_FS = LIGHT + SURF_GLSL + `uniform float uTime;` + CLOUDY + `in vec2 p; out vec4 o; uniform vec3 uR, uU, uF; uniform sampler2D uAO;
@@ -93,10 +93,12 @@ export interface Scene {
   vs: { model: string; sky: string; depthFs: string };
   world: World;
   /** Draws the plain cars, trees and houses of Low: good enough for shadows far away. */
-  solids(u: Prog["u"]): void;
+  solids(u: Prog["u"], vp: Mat4): void;
   ground(u: Prog["u"]): void;
   /** The particles, SPECK numbers each. */
   dust: WebGLBuffer;
+  /** Says which part of the picture comes next, for measuring. */
+  probe(part?: string): void;
 }
 /** For the blur at the edges at high speed: how the camera moves, and where my own car is, which stays sharp. */
 export interface Rush { v: Vec3; car: Vec3 }
@@ -105,12 +107,16 @@ export interface Frame {
   right: Vec3; up: Vec3; forward: Vec3; cars: CarPart[];
 }
 
+/** Every shader program of Medium and High, so that they can be got ready in the background, see prepare() in gl.ts. */
+export const lightPrograms = (V: Scene["vs"]) => [[V.model, GROUND_FS], [V.model, V.depthFs], [V.sky, LIT_SKY_FS], ...[AO_FS, AO_BLUR_FS, BRIGHT_FS, DOWN_FS, UP_FS, FINAL_FS].map((fs) => [FULL_VS, fs]), ...TRAIL_PROGRAMS, ...SURFACE_PROGRAMS, ...NATURE_PROGRAMS, ...CAR_PROGRAMS, ...UNDEAD_PROGRAMS, ...SEA_PROGRAMS];
+
 export class Light {
   /** False on the rare computer that can't draw HDR. The renderer then stays on Low. */
   static works(gl: WebGL2RenderingContext) { return !!gl.getExtension("EXT_color_buffer_float") && gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) >= 2; }
   private ground; private surf: WebGLTexture; private land: WebGLTexture; private roads: WebGLTexture; private depth; private sky; private dust; private ao; private aoBlur; private bright; private down; private up; private final;
   private empty: WebGLVertexArrayObject; private raw: WebGLSampler; private hill: WebGLTexture; private open: WebGLTexture;
   private shadowTex: WebGLTexture | null = null; private shadowFb: WebGLFramebuffer[] = []; private shadowSize = 0;
+  private wide?: ReturnType<Light["sunView"]> & { at: Vec3 }; private odd = false;
   private w = 0; private h = 0; private free: (() => void)[] = []; private samples: number;
   private ms!: WebGLFramebuffer; private hdr!: Target; private depthHalf!: Target; private aoA!: Target; private aoB!: Target; private bloom: Target[] = [];
   tracks: Tracks; private dustVao: WebGLVertexArrayObject;
@@ -171,7 +177,7 @@ export class Light {
   }
   private shadows(size: number) {
     if (size === this.shadowSize) return;
-    const gl = this.gl; gl.deleteTexture(this.shadowTex); this.shadowFb.forEach((f) => gl.deleteFramebuffer(f));
+    this.wide = undefined; const gl = this.gl; gl.deleteTexture(this.shadowTex); this.shadowFb.forEach((f) => gl.deleteFramebuffer(f));
     this.shadowSize = size; this.shadowTex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.shadowTex); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, size, size, 2);
     for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v);
@@ -196,24 +202,27 @@ export class Light {
   /** far: how far the detailed trees and houses are drawn, 0 = plain ones instead, and plain cars. */
   private depths(vp: Mat4, f: Frame, ground: boolean, far: number) {
     const gl = this.gl;
-    gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, vp); if (far) this.garage.depth(this.depth.u, f.cars); else this.scene.solids(this.depth.u); if (ground) this.scene.ground(this.depth.u);
-    this.undead.depth(vp, !far);
+    gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, vp); if (far) this.garage.depth(this.depth.u, f.cars, vp); else this.scene.solids(this.depth.u, vp); if (ground) this.scene.ground(this.depth.u);
+    this.undead.depth(vp, ground ? "eye" : far ? "near" : "all");
     if (far) this.nature.depth(vp, f.eye, far, f.time);
   }
 
   render(f: Frame, q: LightLevel) {
-    const gl = this.gl;
-    this.resize(f.w, f.h); this.shadows(Math.min(q.shadow, gl.getParameter(gl.MAX_TEXTURE_SIZE))); this.undead.update(f.horde, f.eye, f.time);
+    const gl = this.gl, part = (name?: string) => this.scene.probe(name);
+    this.resize(f.w, f.h); this.shadows(Math.min(q.shadow, gl.getParameter(gl.MAX_TEXTURE_SIZE))); this.undead.update(f.horde, f.eye, f.time, f.vp);
 
     // 1. Shadow maps: a sharp one around the car, a wide one for the rest.
     const dir = norm([f.look[0] - f.eye[0], 0, f.look[2] - f.eye[2]]), S = this.shadowSize;
-    const near = this.sunView([f.focus[0] + dir[0] * 10, f.focus[1], f.focus[2] + dir[2] * 10], 26, 17, 170, S), wide = this.sunView([f.focus[0] + dir[0] * 60, f.focus[1], f.focus[2] + dir[2] * 60], 150, 75, 560, S);
-    [near, wide].forEach((v, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFb[i]); gl.viewport(0, 0, S, S); gl.clear(gl.DEPTH_BUFFER_BIT); this.depths(v.draw, f, false, i ? 0 : 1e9); });
+    const near = this.sunView([f.focus[0] + dir[0] * 10, f.focus[1], f.focus[2] + dir[2] * 10], 26, 17, 170, S);
+    // The wide one is only for things more than 26 m away: a new one every second picture is enough, unless the car was put somewhere else.
+    const at: Vec3 = [f.focus[0] + dir[0] * 60, f.focus[1], f.focus[2] + dir[2] * 60], old = this.wide; this.odd = !this.odd;
+    const wide = old && this.odd && len(sub(at, old.at)) < 12 ? old : (this.wide = { ...this.sunView(at, 150, 75, 560, S), at });
+    part("shadow maps"); (wide === old ? [near] : [near, wide]).forEach((v, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFb[i]); gl.viewport(0, 0, S, S); gl.clear(gl.DEPTH_BUFFER_BIT); this.depths(v.draw, f, false, i ? 0 : 1e9); });
 
     // 2. Ambient occlusion at half size, from a quick depth picture.
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.depthHalf.fb); gl.viewport(0, 0, this.depthHalf.w, this.depthHalf.h); gl.clear(gl.DEPTH_BUFFER_BIT);
+    part("depth picture"); gl.bindFramebuffer(gl.FRAMEBUFFER, this.depthHalf.fb); gl.viewport(0, 0, this.depthHalf.w, this.depthHalf.h); gl.clear(gl.DEPTH_BUFFER_BIT);
     this.depths(f.vp, f, true, 60);
-    gl.disable(gl.DEPTH_TEST);
+    part("shade and sun rays"); gl.disable(gl.DEPTH_TEST);
     this.full(this.ao, this.aoA, { uDepth: this.depthHalf.tex }, (u) => { gl.uniform2f(u.uProj, f.tan * f.aspect, f.tan); gl.uniform1f(u.uPixels, this.depthHalf.h / (2 * f.tan)); gl.uniform1i(u.uN, q.ao);
       this.bind(1, this.shadowTex, gl.TEXTURE_2D_ARRAY); this.bind(3, this.hill); gl.uniform1i(u.uShadow, 1); gl.uniform1i(u.uHill, 3); gl.uniform1i(u.uSteps, q.rays); gl.uniformMatrix4fv(u.uSunM, false, [...near.read, ...wide.read]);
       gl.uniform3fv(u.uEye, f.eye); gl.uniform3fv(u.uR, f.right); gl.uniform3fv(u.uU, f.up); gl.uniform3fv(u.uF, f.forward);
@@ -222,7 +231,7 @@ export class Light {
     gl.enable(gl.DEPTH_TEST);
 
     // 3. The scene, in HDR with smooth edges.
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms); gl.viewport(0, 0, f.w, f.h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    part("zombies"); gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms); gl.viewport(0, 0, f.w, f.h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.bind(0, this.shadowTex, gl.TEXTURE_2D_ARRAY); this.bind(1, this.shadowTex, gl.TEXTURE_2D_ARRAY); gl.bindSampler(1, this.raw);
     this.bind(2, this.aoB.tex); this.bind(3, this.hill); this.bind(4, this.open); this.bind(5, this.land); this.bind(6, this.roads); this.bind(7, this.surf, gl.TEXTURE_2D_ARRAY);
     const carA = new Float32Array(24), carB = new Float32Array(24), cars = f.cars.filter((c) => !c.wheel).slice(0, 6);
@@ -239,34 +248,34 @@ export class Light {
       gl.uniform4fv(u.uCarA, carA); gl.uniform4fv(u.uCarB, carB); gl.uniform1i(u.uCars, cars.length);
       return u;
     };
-    this.undead.draw(use); this.garage.draw(use, f.cars); this.nature.props(use, f.vp, f.eye);
-    this.scene.ground(use(this.ground)); this.tracks.draw(use); this.undead.marks(use); this.nature.plants(use, f.vp, f.eye, q.grass);
-    this.sea.draw(use);
+    this.undead.draw(use); part("cars"); this.garage.draw(use, f.cars, f.vp); part("trees, rocks and houses"); this.nature.props(use, f.vp, f.eye);
+    part("ground"); this.scene.ground(use(this.ground)); part("tyre marks"); this.tracks.draw(use); this.undead.marks(use); part("grass and bushes"); this.nature.plants(use, f.vp, f.eye, q.grass);
+    part("sea"); this.sea.draw(use); part("sky and clouds");
 
     gl.useProgram(this.sky.p); gl.depthFunc(gl.LEQUAL); gl.uniform1f(this.sky.u.uTime, f.time); gl.uniform1i(this.sky.u.uAO, 2); gl.uniform1i(this.sky.u.uSurf, 7);
     const a = f.tan * f.aspect; gl.uniform3f(this.sky.u.uR, f.right[0] * a, f.right[1] * a, f.right[2] * a); gl.uniform3f(this.sky.u.uU, f.up[0] * f.tan, f.up[1] * f.tan, f.up[2] * f.tan); gl.uniform3fv(this.sky.u.uF, f.forward);
     gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthFunc(gl.LESS);
-    if (f.dust) {
+    part("dust and dirt"); if (f.dust) {
       const u = use(this.dust), s = LOW_SUN; gl.uniform3fv(u.uR, f.right); gl.uniform3fv(u.uU, f.up); gl.uniform3f(u.uSunSide, dot(s, f.right), dot(s, f.up), -dot(s, f.forward)); gl.bindVertexArray(this.dustVao);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.dust); gl.depthMask(true); gl.disable(gl.BLEND);
     }
     gl.bindSampler(1, null);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.hdr.fb);
+    part("smooth edges"); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.hdr.fb);
     gl.blitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
 
     // 4. Bloom from the brightest spots, then exposure and tone mapping.
-    gl.disable(gl.DEPTH_TEST);
+    part("glow"); gl.disable(gl.DEPTH_TEST);
     const B = this.bloom; this.full(this.bright, B[0], { uTex: this.hdr.tex });
     for (let i = 1; i < B.length; i++) this.full(this.down, B[i], { uTex: B[i - 1].tex });
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     for (let i = B.length - 1; i > 0; i--) this.full(this.up, B[i - 1], { uTex: B[i].tex });
     gl.disable(gl.BLEND);
-    this.full(this.final, null, { uTex: this.hdr.tex, uBloom: B[0].tex, uNear: this.aoB.tex }, (u) => {
+    part("blur, colours, corners"); this.full(this.final, null, { uTex: this.hdr.tex, uBloom: B[0].tex, uNear: this.aoB.tex }, (u) => {
       if (!f.rush) return gl.uniform3f(u.uRush, 0, 0, 0);
       const M = f.vp, on = (v: Vec3, k: number) => [0, 1, 3].map((r) => M[r] * v[0] + M[r + 4] * v[1] + M[r + 8] * v[2] + M[r + 12] * k), a = on(f.rush.v, 0), b = on(f.rush.car, 1), fast = clamp((a[2] - 15) / 14, 0, 1); // a[2]: speed along the view
       gl.uniform3f(u.uRush, a[0] / Math.max(a[2], 1) / 2 + 0.5, a[1] / Math.max(a[2], 1) / 2 + 0.5, (a[2] / 50) * fast * fast * (3 - 2 * fast)); const w = Math.max(b[2], 2); gl.uniform4f(u.uOwn, b[0] / w / 2 + 0.5, b[1] / w / 2 + 0.5, 1.75 / (w * f.tan * f.aspect), 1.5 / (w * f.tan));
     });
-    gl.enable(gl.DEPTH_TEST);
+    part(); gl.enable(gl.DEPTH_TEST);
   }
 }

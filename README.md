@@ -19,7 +19,7 @@ W A S D or arrows: drive. Space: handbrake. C: look back. R: back to the road.
 Pick Old Buggy, Sanku ko Gadi or Dusti in the menu. They look different but drive the same. Everyone in a room gets their own colour.
 
 ## Graphics
-Choose Low, Medium or High in the menu. If the game stutters, pick Low.
+The game picks the best level for your computer by itself. You can choose Low, Medium or High in the menu instead. If the game stutters, pick Low. Laptops with two graphics chips: in Windows Settings > System > Display > Graphics, set your browser to High performance.
 
 ## Rules
 - Hit a zombie at 36 km/h or more to crush it. Slower hits only knock it over.

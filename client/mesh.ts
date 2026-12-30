@@ -1,4 +1,5 @@
 // Low-poly model builder: every model in the game is made of coloured triangles here.
+import type { Block } from "./cull";
 import { mix, rng, type Vec3 } from "../shared/math";
 import { CELL, HALF, N, noise, type Prop, type World } from "../shared/world";
 
@@ -74,15 +75,19 @@ export function groundColor(w: World, i: number, j: number): Vec3 {
 }
 
 export function terrainMesh(w: World) {
-  const n = (N + 1) ** 2, pos = new Float32Array(n * 3), col = new Uint8Array(n * 4), idx = new Uint32Array(N * N * 6);
+  const n = (N + 1) ** 2, pos = new Float32Array(n * 3), col = new Uint8Array(n * 4), idx = new Uint32Array(N * N * 6), blocks: Block[] = [], S = 16;
   let q = 0;
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
     const k = j * (N + 1) + i, c = groundColor(w, i, j);
     pos.set([i * CELL - HALF, w.height[k], j * CELL - HALF], k * 3);
     col.set([c[0] * 255, c[1] * 255, c[2] * 255, 0], k * 4);
-    if (i < N && j < N) { idx.set([k, k + N + 1, k + 1, k + N + 2, k + 1, k + N + 1], q); q += 6; }
   }
-  return { pos, col, idx };
+  for (let J = 0; J < N; J += S) for (let I = 0; I < N; I += S) { // in blocks, so that only the visible ones are drawn
+    const from = q; let low = Infinity, high = -Infinity;
+    for (let j = J; j < J + S; j++) for (let i = I; i < I + S; i++) { const k = j * (N + 1) + i; idx.set([k, k + N + 1, k + 1, k + N + 2, k + 1, k + N + 1], q); q += 6; for (const h of [w.height[k], w.height[k + 1], w.height[k + N + 1], w.height[k + N + 2]]) { low = Math.min(low, h); high = Math.max(high, h); } }
+    const half = (S * CELL) / 2; blocks.push({ x: I * CELL - HALF + half, y: (low + high) / 2, z: J * CELL - HALF + half, r: Math.hypot(half, half, (high - low) / 2), from, count: q - from });
+  }
+  return { pos, col, idx, blocks };
 }
 
 const BARK = hex("#5b4433"), DEADWOOD = hex("#7d6a58"), PINE = [hex("#4a5238"), hex("#59603c"), hex("#3f4b35")], PALM = [hex("#6f7d38"), hex("#8a8c40")];
@@ -147,7 +152,17 @@ function addProp(m: Mesh, p: Prop) {
     m.box(0.2, 0.86, 1.3, 0.7, 0.05, 0.6, RUST2);
   }
 }
-export function propsMesh(w: World) { const m = new Mesh(); for (const p of w.props) addProp(m, p); return m; }
+/** Every tree, rock, house and wreck, in blocks of 32 metres. */
+export function propsMesh(w: World) {
+  const m = new Mesh(), blocks: Block[] = [], squares = new Map<string, Prop[]>();
+  for (const p of w.props) { const k = Math.floor(p.x / 32) + "," + Math.floor(p.z / 32); if (!squares.has(k)) squares.set(k, []); squares.get(k)!.push(p); }
+  for (const list of squares.values()) {
+    const from = m.pos.length / 3; for (const p of list) addProp(m, p);
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = from * 3; i < m.pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3], m.pos[i]); hi[i % 3] = Math.max(hi[i % 3], m.pos[i]); }
+    blocks.push({ x: (lo[0] + hi[0]) / 2, y: (lo[1] + hi[1]) / 2, z: (lo[2] + hi[2]) / 2, r: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, from, count: m.pos.length / 3 - from });
+  }
+  return Object.assign(m, { blocks });
+}
 
 const WHITE: Vec3 = [1, 1, 1], METAL = hex("#4a4644"), GLASS = hex("#2b3a40"), LIGHT = hex("#fff0b8"), TAIL = hex("#c92a1c"), TYRE = hex("#262322"), RIM = hex("#a39a8c");
 

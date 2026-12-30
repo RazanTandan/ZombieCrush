@@ -8,6 +8,7 @@ import { Dust, soil } from "./dust";
 import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./mesh";
 import { Net } from "./net";
 import { RoundUi } from "./round";
+import { Clock, Tuner, type Pick } from "./tune";
 import { DOWN, GIANT, HOLD, impact, touches, ZOMBIE_DELAY } from "../shared/zombies";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -20,7 +21,7 @@ try { R = new Renderer(canvas, world); } catch (e) {
   $("error").textContent = "Your browser can't show 3D graphics. Use an up-to-date Chrome or Edge, and turn on hardware acceleration in its settings.";
   throw e;
 }
-const T = terrainMesh(world), ground: Draw = { geo: R.geo(T.pos, T.col, T.idx), m: IDENT };
+const T = terrainMesh(world), ground: Draw = { geo: { ...R.geo(T.pos, T.col, T.idx), blocks: T.blocks }, m: IDENT };
 const props: Draw = { geo: R.fromMesh(propsMesh(world)), m: IDENT };
 const models = MODELS.map((c) => ({ body: R.fromMesh(c.body()), wheel: R.fromMesh(c.wheel()), r: c.r }));
 R.setCrowd(zombieMesh());
@@ -43,16 +44,18 @@ COLORS.forEach((c, i) => {
   b.onclick = () => { color = i; painted = true; paintSwatches(); };
   $("colors").append(b);
 });
-const levels = Object.keys(LEVELS) as Level[], saved = store.get("zc-graphics") as Level;
-let level: Level = levels.includes(saved) ? saved : "medium";
+const levels = Object.keys(LEVELS) as Level[], saved = store.get("zc-graphics") as Level, clock = new Clock(R.gl);
+/** Finds the best level for this computer as long as the player did not choose one. */
+let tuner: Tuner | undefined;
+let level: Level = levels.includes(saved) ? saved : "low", calm = 0, cost = 0;
+/** calm: getting a level ready is slow, and says nothing about the speed of the game. cost: milliseconds the graphics chip needs for one picture. */
+function useLevel(l: Level) { level = l; R.setLevel(l); calm = performance.now() + 4000; cost = 0; paintSwatches(); }
 for (const l of levels) {
   const b = document.createElement("button");
   b.type = "button"; b.className = "btn"; b.textContent = l[0].toUpperCase() + l.slice(1);
-  b.onclick = () => { level = l; store.set("zc-graphics", l); R.setLevel(l); calm = performance.now() + 4000; paintSwatches(); };
+  b.onclick = () => { store.set("zc-graphics", l); tuner = undefined; useLevel(l); }; // from now on the player decides
   $("graphics").append(b);
 }
-R.setLevel(level);
-let calm = performance.now() + 4000; // getting a graphics level ready is slow, and says nothing about the speed of the game
 // Two effects that not everyone likes. Off at first for people who asked their computer for less movement.
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches, wants = { blur: !still, shake: !still };
 for (const [key, name] of [["blur", "Motion blur"], ["shake", "Camera shake"]] as const) {
@@ -63,9 +66,14 @@ for (const [key, name] of [["blur", "Motion blur"], ["shake", "Camera shake"]] a
 }
 function paintSwatches() {
   for (const b of $("effects").children as Iterable<HTMLButtonElement>) { const key = b.dataset.key as "blur" | "shake"; b.setAttribute("aria-pressed", String(wants[key])); b.title = key === "blur" ? "Only on Medium and High" : ""; }
+  $("gfxlab").textContent = tuner ? "Graphics (auto)" : "Graphics";
   [...$("graphics").children].forEach((b, i) => b.setAttribute("aria-pressed", String(levels[i] === level)));
   [...$("cars").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === carType)));
   [...$("colors").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === color)));
+}
+if (levels.includes(saved)) useLevel(saved); else {
+  const [l, top, chip] = (store.get("zc-auto") ?? "").split("|"), known = chip === clock.chip && levels.includes(l as Level) && levels.includes(top as Level);
+  tuner = new Tuner(clock.exact, known ? { level: l, top } as Pick : { level: "low", top: R.hdr ? "high" : "low" }, () => R.prepare(), useLevel, (p) => store.set("zc-auto", [p.level, p.top, clock.chip].join("|")));
 }
 paintSwatches();
 const code = $<HTMLInputElement>("code"), invited = new URLSearchParams(location.search).get("room")?.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
@@ -264,14 +272,15 @@ function drawTag(id: number, name: string, col: number, p: Vec3) {
 }
 
 // ---------- main loop ----------
-let last = performance.now(), acc = 0, sendAt = 0, slow = 0, hud = 0;
+let last = performance.now(), acc = 0, sendAt = 0, slow = 0, hud = 0; // slow: seconds per picture
 function frame(now: number) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
 
-  // Weak laptop: lower the picture sharpness a little rather than let the game stutter.
+  // Weak laptop: lower the picture sharpness a little rather than let the game stutter. Not when the graphics chip has time to spare: then something else holds the game up,
+  // such as a browser that saves power. With the automatic choice, a lower level comes first.
   slow = raw < 0.25 && now > calm ? lerp(slow, raw, 0.03) : slow;
-  if (slow > 0.026 && R.scale > 0.6) { R.scale = Math.max(0.6, R.scale - 0.15); slow = 0.017; }
+  if (slow > 0.026 && R.scale > 0.6 && (!cost || cost > 15) && (!tuner || level === "low")) { R.scale = Math.max(0.6, R.scale - 0.15); slow = 0.017; cost = 0; }
 
   const seen: (Other & { id: number; steer: number; slide: number })[] = [];
   if (playing) for (const [id, r] of net.remotes) { const s = r.sample(net.now()); if (s) seen.push({ id, ...s }); }
@@ -337,7 +346,9 @@ function frame(now: number) {
     look = [look[0] + (sx / l) * dx * 1.6, look[1] + dy * 1.6, look[2] + (sz / l) * dx * 1.6]; eye = [eye[0], eye[1] - dy * 0.5, eye[2]];
   }
   dust.rich = R.detailed; dust.step(dt);
-  R.render(eye, look, fov, playing ? p : parked.p, ground, list, dust.data, dust.count, now / 1000, crowd.data, crowd.count, crowd, playing && wants.blur ? { v: car.v, car: p } : undefined);
+  const draw = () => R.render(eye, look, fov, playing ? p : parked.p, ground, list, dust.data, dust.count, now / 1000, crowd.data, crowd.count, crowd, playing && wants.blur ? { v: car.v, car: p } : undefined);
+  const ms = R.probe ? (draw(), 0) : clock.time(draw, !!tuner?.busy); if (ms) cost = cost ? lerp(cost, ms, 0.05) : ms;
+  tuner?.step(now, ms, raw * 1000, playing && (net.round.phase === "countdown" || net.round.phase === "play"));
 
   if (playing) {
     for (const o of seen) { const pl = net.players.find((x) => x.id === o.id); if (pl) drawTag(o.id, pl.name, pl.color, o.p); }
@@ -353,4 +364,4 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 // Read-only peek at the game, used by the automatic tests.
-(window as any).__zc = () => ({ p: car.p, v: car.v, q: car.q, playing, scale: R.scale, frame: slow, code: net.code, round: net.round, players: net.players, load: crowd.load(net.id), zombies: crowd.sample(net.now() - ZOMBIE_DELAY), others: [...net.remotes].map(([id, r]) => ({ id, s: r.sample(net.now()) })) });
+(window as any).__zc = () => ({ R, p: car.p, v: car.v, q: car.q, playing, scale: R.scale, level, cost, tuning: !!tuner?.busy, frame: slow, code: net.code, round: net.round, players: net.players, load: crowd.load(net.id), zombies: crowd.sample(net.now() - ZOMBIE_DELAY), others: [...net.remotes].map(([id, r]) => ({ id, s: r.sample(net.now()) })) });

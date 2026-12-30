@@ -1,5 +1,6 @@
 // Trees, rocks, houses, wrecks, grass and bushes of Medium and High. Every solid thing stands in the same place
 // and has the same solid size as in Low, because collisions depend on it.
+import { blocksIn, inView, type Block } from "./cull";
 import { add, clamp, cross, dot, len, mix, mul, norm, rng, sub, type Vec3 } from "../shared/math";
 import { HALF, noise, type Prop, type World } from "../shared/world";
 import type { Mat4 } from "./gl";
@@ -157,52 +158,59 @@ void main(){ vK = aNor.w;
   if (vC.a == ${LEAVES}.) { float a = uTime * 1.3 + aPos.x * .22 + aPos.z * .17, k = aNor.w; vW += vec3(sin(a) + .35 * sin(a * 3.7 + aPos.y), .4 * sin(a * 2.3 + aPos.x * 2.), cos(a * .8)) * k * .055; }
   gl_Position = uVP * vec4(vW, 1.);
 }`;
-const PROP_DEPTH_FS = `#version 300 es
-precision highp float; in vec2 vUv; flat in vec4 vC;` + LEAF_GLSL + `void main(){ if (vC.a == ${LEAVES}. && leaf(vUv).a < .5) discard; }`;
-const PROP_FS = SHADE + SURF_GLSL + LEAF_GLSL + `
+const NOTHING_FS = `#version 300 es
+precision mediump float; void main(){}`;
+const LEAF_DEPTH_FS = `#version 300 es
+precision highp float; in vec2 vUv;` + LEAF_GLSL + `void main(){ if (leaf(vUv).a < .5) discard; }`;
+const PROP_IN = `
 in vec3 vW, vN; in vec2 vUv; in float vK; flat in vec4 vC; out vec4 o;
-vec3 tint(vec3 c){ return pow(c, vec3(2.2)); }
+vec3 tint(vec3 c){ return pow(c, vec3(2.2)); }`;
+/** Branches with leaves. Apart from the solid things: cutting out leaves stops the graphics chip from skipping hidden pixels early. */
+const LEAF_FS = SHADE + LEAF_GLSL + PROP_IN + `
 void main(){
-  vec3 d = vW - uEye, dx = dFdx(vW), dy = dFdy(vW), n = normalize(vN), flatN = normalize(cross(dx, dy)); float dist = length(d), rough = .9, hollow = 1., alpha = 1.; d /= dist;
-  vec2 ux = dFdx(vUv), uy = dFdy(vUv); int m = int(vC.a); vec3 col, base = tint(vC.rgb);
-  if (m == ${LEAVES}) {
-    vec4 t = leaf(vUv); alpha = t.a * smoothstep(.004, .03, abs(dot(flatN, d))); if (alpha < .08) discard; // a branch seen exactly from its side would be a thin broken line
-    float sun = sunQuick(vW, dist), face = max(dot(n, SUN), 0.) * .75 + .12, back = pow(max(dot(d, SUN), 0.), 4.) * .5; // light also shines through leaves
-    float in_ = mix(.35, 1.1, clamp(vK, 0., 1.)); base *= t.rgb * 1.75 * mix(.75, 1.1, vK);
-    col = base * (ambient(n) * max(occlusion(), .2) * in_ + SUN_COL * sun * (face + back));
-  } else {
-    if (dot(n, flatN) < 0.) n = -n;
-    vec3 T, B; vec4 s;
-    if (m == ${STONE}) { // seen from the two sides it faces most
-      vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z; vec4 k = texture(uSurf, vec3(vW.xz / 9., float(CLOUDS)));
-      vec4 a = surf(ROCK, ROCK_SIZE * 1.4, vW.zy, dx.zy, dy.zy), b = surf(ROCK, ROCK_SIZE * 1.4, vW.xz, dx.xz, dy.xz), c = surf(ROCK, ROCK_SIZE * 1.4, vW.xy, dx.xy, dy.xy); s = a * w.x + b * w.y + c * w.z;
-      vec3 g = vec3(0., a.z, a.y) * w.x + vec3(b.y, 0., b.z) * w.y + vec3(c.y, c.z, 0.) * w.z; vec3 up = n; n = normalize(n - (g - n * dot(g, n)) * 1.1 * (1. - smoothstep(30., 110., dist)));
-      base *= mix(tint(vec3(.40,.37,.35)), tint(vec3(.67,.62,.56)), s.x) * mix(.62, 1.1, smoothstep(.1, .5, s.w)); hollow = mix(.7, 1.05, smoothstep(.05, .5, s.w));
-      float dust = smoothstep(.45, .85, up.y + (k.r - .5) * .7 + (s.w - .5) * .3); base = mix(base, tint(vec3(.66,.55,.41)) * mix(.75, 1.1, s.x), dust * .75);
-      base = mix(base, tint(vec3(.50,.50,.32)), smoothstep(.62, .72, k.g + (s.x - .5) * .3) * smoothstep(.2, .6, up.y) * .5); rough = .82; // a little moss
-    } else {
-      // Directions in which the texture runs over the surface.
-      vec3 px = cross(dy, n), py = cross(n, dx); float det = dot(dx, px); T = (px * ux.x + py * uy.x) / det; B = (px * ux.y + py * uy.y) / det;
-      vec4 k = texture(uSurf, vec3((vW.xz + vW.y * .7) / 7., float(CLOUDS))); float bump = 1.;
-      if (m == ${BARK} || m == ${GONE}) { s = surf(BARK, BARK_SIZE, vUv, ux, uy); base *= (m == ${BARK} ? mix(tint(vec3(.22,.17,.14)), tint(vec3(.50,.40,.32)), s.x) : mix(tint(vec3(.34,.29,.25)), tint(vec3(.70,.63,.55)), s.x)); hollow = mix(.5, 1.05, s.w); }
-      else if (m == ${WALL}) {
-        s = surf(PLASTER, PLASTER_SIZE, vUv, ux, uy); vec4 b = surf(BRICK, BRICK_SIZE, vUv, ux, uy); float high = vUv.y, damp = smoothstep(1.1, -.2, high + (k.b - .5) * 1.2), streak = texture(uSurf, vec3(vUv.x / 2.3, vUv.y / 26., float(CLOUDS))).b;
-        float gone = smoothstep(.0, .05, .37 + damp * .13 + (k.r - .5) * .55 - s.w), edge = smoothstep(-.05, .0, .37 + damp * .13 + (k.r - .5) * .55 - s.w) - gone; // where the plaster has come off
-        vec3 paint = base * mix(.72, 1.12, s.x); paint = mix(paint, tint(vec3(.62,.56,.49)), smoothstep(.52, .66, k.g * .5 + s.x * .5) * .7); // paint peeled down to the bare plaster
-        paint *= mix(1., .5, smoothstep(.45, .7, streak) * smoothstep(.6, 2.9, high)); paint = mix(paint, tint(vec3(.36,.30,.22)), damp * .65);
-        base = mix(paint, mix(tint(vec3(.42,.25,.18)), tint(vec3(.62,.38,.27)), b.x) * mix(.5, 1., b.w), gone); s.yz = mix(s.yz, b.yz, gone); hollow = mix(1., .8, gone) * (1. - edge * .45);
-      } else if (m == ${SHEET}) {
-        s = surf(SHEET, SHEET_SIZE, vUv, ux, uy); float rust = smoothstep(.40, .60, s.x + (k.r - .5) * .7); vec3 zinc = base * tint(vec3(.60,.58,.55)) * 1.5;
-        base = mix(zinc, mix(tint(vec3(.27,.14,.09)), tint(vec3(.60,.33,.17)), k.b), rust); rough = mix(.45, .92, rust); hollow = mix(.62, 1.05, s.w);
-      } else if (m == ${PLANK}) { s = surf(PLANKS, PLANKS_SIZE, vUv, ux, uy); base *= mix(tint(vec3(.25,.20,.16)), tint(vec3(.62,.52,.42)), s.x) * mix(.6, 1.1, s.w); hollow = mix(.6, 1., s.w); }
-      else if (m == ${RUSTED}) { s = surf(RUST, RUST_SIZE, vUv, ux, uy); float r = smoothstep(.36, .5, s.x + (k.r - .5) * .4); base *= mix(tint(vec3(.48,.46,.42)), mix(tint(vec3(.25,.12,.08)), tint(vec3(.62,.33,.17)), s.w), r); rough = mix(.5, .93, r); }
-      else { s = surf(PLASTER, PLASTER_SIZE, vUv, ux, uy); base *= mix(.6, 1.1, s.x); hollow = .55; }
-      if (det != 0.) n = normalize(n - (T * s.y + B * s.z) * bump * (1. - smoothstep(20., 70., dist)));
-    }
-    float sun = max(dot(n, SUN), 0.) * sunlight(vW, flatN, n, dist);
-    col = lit(base, n, -d, rough, vec3(rough < .6 ? .12 : .03), sun, occlusion() * hollow, 1.) + base * lamps(vW, n);
-  }
+  vec3 d = vW - uEye, n = normalize(vN), flatN = normalize(cross(dFdx(vW), dFdy(vW))), base = tint(vC.rgb); float dist = length(d); d /= dist;
+  vec4 t = leaf(vUv); float alpha = t.a * smoothstep(.004, .03, abs(dot(flatN, d))); if (alpha < .08) discard; // a branch seen exactly from its side would be a thin broken line
+  float sun = sunQuick(vW, dist), face = max(dot(n, SUN), 0.) * .75 + .12, back = pow(max(dot(d, SUN), 0.), 4.) * .5; // light also shines through leaves
+  float in_ = mix(.35, 1.1, clamp(vK, 0., 1.)); base *= t.rgb * 1.75 * mix(.75, 1.1, vK);
+  vec3 col = base * (ambient(n) * max(occlusion(), .2) * in_ + SUN_COL * sun * (face + back));
   o = vec4(squeeze(haze(col, d, dist)), alpha);
+}`;
+/** Trunks, rocks, houses and wrecks. */
+const PROP_FS = SHADE + SURF_GLSL + PROP_IN + `
+void main(){
+  vec3 d = vW - uEye, dx = dFdx(vW), dy = dFdy(vW), n = normalize(vN), flatN = normalize(cross(dx, dy)); float dist = length(d), rough = .9, hollow = 1.; d /= dist;
+  vec2 ux = dFdx(vUv), uy = dFdy(vUv); int m = int(vC.a); vec3 base = tint(vC.rgb);
+  if (dot(n, flatN) < 0.) n = -n;
+  vec3 T, B; vec4 s;
+  if (m == ${STONE}) { // seen from the two sides it faces most
+    vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z; vec4 k = texture(uSurf, vec3(vW.xz / 9., float(CLOUDS)));
+    vec4 a = surf(ROCK, ROCK_SIZE * 1.4, vW.zy, dx.zy, dy.zy), b = surf(ROCK, ROCK_SIZE * 1.4, vW.xz, dx.xz, dy.xz), c = surf(ROCK, ROCK_SIZE * 1.4, vW.xy, dx.xy, dy.xy); s = a * w.x + b * w.y + c * w.z;
+    vec3 g = vec3(0., a.z, a.y) * w.x + vec3(b.y, 0., b.z) * w.y + vec3(c.y, c.z, 0.) * w.z; vec3 up = n; n = normalize(n - (g - n * dot(g, n)) * 1.1 * (1. - smoothstep(30., 110., dist)));
+    base *= mix(tint(vec3(.40,.37,.35)), tint(vec3(.67,.62,.56)), s.x) * mix(.62, 1.1, smoothstep(.1, .5, s.w)); hollow = mix(.7, 1.05, smoothstep(.05, .5, s.w));
+    float dust = smoothstep(.45, .85, up.y + (k.r - .5) * .7 + (s.w - .5) * .3); base = mix(base, tint(vec3(.66,.55,.41)) * mix(.75, 1.1, s.x), dust * .75);
+    base = mix(base, tint(vec3(.50,.50,.32)), smoothstep(.62, .72, k.g + (s.x - .5) * .3) * smoothstep(.2, .6, up.y) * .5); rough = .82; // a little moss
+  } else {
+    // Directions in which the texture runs over the surface.
+    vec3 px = cross(dy, n), py = cross(n, dx); float det = dot(dx, px); T = (px * ux.x + py * uy.x) / det; B = (px * ux.y + py * uy.y) / det;
+    vec4 k = texture(uSurf, vec3((vW.xz + vW.y * .7) / 7., float(CLOUDS))); float bump = 1.;
+    if (m == ${BARK} || m == ${GONE}) { s = surf(BARK, BARK_SIZE, vUv, ux, uy); base *= (m == ${BARK} ? mix(tint(vec3(.22,.17,.14)), tint(vec3(.50,.40,.32)), s.x) : mix(tint(vec3(.34,.29,.25)), tint(vec3(.70,.63,.55)), s.x)); hollow = mix(.5, 1.05, s.w); }
+    else if (m == ${WALL}) {
+      s = surf(PLASTER, PLASTER_SIZE, vUv, ux, uy); vec4 b = surf(BRICK, BRICK_SIZE, vUv, ux, uy); float high = vUv.y, damp = smoothstep(1.1, -.2, high + (k.b - .5) * 1.2), streak = texture(uSurf, vec3(vUv.x / 2.3, vUv.y / 26., float(CLOUDS))).b;
+      float gone = smoothstep(.0, .05, .37 + damp * .13 + (k.r - .5) * .55 - s.w), edge = smoothstep(-.05, .0, .37 + damp * .13 + (k.r - .5) * .55 - s.w) - gone; // where the plaster has come off
+      vec3 paint = base * mix(.72, 1.12, s.x); paint = mix(paint, tint(vec3(.62,.56,.49)), smoothstep(.52, .66, k.g * .5 + s.x * .5) * .7); // paint peeled down to the bare plaster
+      paint *= mix(1., .5, smoothstep(.45, .7, streak) * smoothstep(.6, 2.9, high)); paint = mix(paint, tint(vec3(.36,.30,.22)), damp * .65);
+      base = mix(paint, mix(tint(vec3(.42,.25,.18)), tint(vec3(.62,.38,.27)), b.x) * mix(.5, 1., b.w), gone); s.yz = mix(s.yz, b.yz, gone); hollow = mix(1., .8, gone) * (1. - edge * .45);
+    } else if (m == ${SHEET}) {
+      s = surf(SHEET, SHEET_SIZE, vUv, ux, uy); float rust = smoothstep(.40, .60, s.x + (k.r - .5) * .7); vec3 zinc = base * tint(vec3(.60,.58,.55)) * 1.5;
+      base = mix(zinc, mix(tint(vec3(.27,.14,.09)), tint(vec3(.60,.33,.17)), k.b), rust); rough = mix(.45, .92, rust); hollow = mix(.62, 1.05, s.w);
+    } else if (m == ${PLANK}) { s = surf(PLANKS, PLANKS_SIZE, vUv, ux, uy); base *= mix(tint(vec3(.25,.20,.16)), tint(vec3(.62,.52,.42)), s.x) * mix(.6, 1.1, s.w); hollow = mix(.6, 1., s.w); }
+    else if (m == ${RUSTED}) { s = surf(RUST, RUST_SIZE, vUv, ux, uy); float r = smoothstep(.36, .5, s.x + (k.r - .5) * .4); base *= mix(tint(vec3(.48,.46,.42)), mix(tint(vec3(.25,.12,.08)), tint(vec3(.62,.33,.17)), s.w), r); rough = mix(.5, .93, r); }
+    else { s = surf(PLASTER, PLASTER_SIZE, vUv, ux, uy); base *= mix(.6, 1.1, s.x); hollow = .55; }
+    if (det != 0.) n = normalize(n - (T * s.y + B * s.z) * bump * (1. - smoothstep(20., 70., dist)));
+  }
+  float sun = max(dot(n, SUN), 0.) * sunlight(vW, flatN, n, dist);
+  vec3 col = lit(base, n, -d, rough, vec3(rough < .6 ? .12 : .03), sun, occlusion() * hollow, 1.) + base * lamps(vW, n);
+  o = vec4(squeeze(haze(col, d, dist)), 1.);
 }`;
 
 const GRASS_VS = SCENE + SURF_GLSL + LAND + `
@@ -224,23 +232,26 @@ const GRASS_FS = LIGHT + LEAF_GLSL + `
 in vec2 vUv; in vec3 vL, vHaze; in float vF; out vec4 o;
 void main(){ vec4 t = leaf(vUv); if (t.a < .08) discard; o = vec4(squeeze(mix(t.rgb * vL, vHaze, vF)), t.a); }`;
 
-interface Chunk { x: number; y: number; z: number; r: number; from: number; count: number }
 const TILE = 8, SLOTS = 220, PER = 260, BUSHES = 6, KEEP = PER + BUSHES;
 interface Tile { slot: number; grass: number; bushes: number; used: number; y: number }
 
+export const NATURE_PROGRAMS = [[PROP_VS, PROP_FS], [PROP_VS, LEAF_FS], [PROP_VS, NOTHING_FS], [PROP_VS, LEAF_DEPTH_FS], [GRASS_VS, GRASS_FS]];
+/** solid: how much of it is not leaves. */
+interface Chunk extends Block { solid: number }
+
 export class Nature {
-  private prop; private propDepth; private grass; private mesh: Fine; private chunks: Chunk[] = []; private leaves: WebGLTexture;
+  private prop; private solidDepth; private leaf; private leafDepth; private grass; private mesh: Fine; private chunks: Chunk[] = []; private leaves: WebGLTexture;
   private tiles = new Map<number, Tile>(); private slots: number[] = []; private buf: WebGLBuffer; private vaos: [WebGLVertexArrayObject, WebGLVertexArrayObject][] = []; private counts = [0, 0]; private clouds: Uint8Array; private tick = 0; private solid: Prop[];
 
   constructor(private gl: WebGL2RenderingContext, program: (vs: string, fs: string) => Prog, private world: World, surf: WebGLTexture) {
-    this.prop = program(PROP_VS, PROP_FS); this.propDepth = program(PROP_VS, PROP_DEPTH_FS); this.grass = program(GRASS_VS, GRASS_FS); this.leaves = paintLeaves(gl); this.clouds = this.readClouds(surf); this.solid = world.props.filter((p) => p.type !== "palm" && p.type !== "pine" && p.type !== "dead");
-    const m = new Shape(), key = (p: Prop) => Math.floor((p.x + HALF) / 64) * 100 + Math.floor((p.z + HALF) / 64), groups = new Map<number, Prop[]>();
+    this.prop = program(PROP_VS, PROP_FS); this.leaf = program(PROP_VS, LEAF_FS); this.solidDepth = program(PROP_VS, NOTHING_FS); this.leafDepth = program(PROP_VS, LEAF_DEPTH_FS); this.grass = program(GRASS_VS, GRASS_FS); this.leaves = paintLeaves(gl); this.clouds = this.readClouds(surf); this.solid = world.props.filter((p) => p.type !== "palm" && p.type !== "pine" && p.type !== "dead");
+    const m = new Shape(), key = (p: Prop) => Math.floor((p.x + HALF) / 32) * 100 + Math.floor((p.z + HALF) / 32), groups = new Map<number, Prop[]>();
     for (const p of world.props) { const k = key(p); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(p); }
     const make = { pine, palm, dead, rock, house, wreck };
     for (const g of groups.values()) {
       const from = m.count, mid = mul(g.reduce((a, p) => add(a, [p.x, p.y + 3, p.z]), [0, 0, 0] as Vec3), 1 / g.length);
       for (const p of g) { m.xf = at(p.x, p.y, p.z, p.yaw, p.s); make[p.type](m, p, rng(p.seed)); }
-      this.chunks.push({ x: mid[0], y: mid[1], z: mid[2], r: Math.max(...g.map((p) => Math.hypot(p.x - mid[0], p.y + 3 - mid[1], p.z - mid[2]) + 7.5 * p.s)), from, count: m.count - from });
+      this.chunks.push({ x: mid[0], y: mid[1], z: mid[2], r: Math.max(...g.map((p) => Math.hypot(p.x - mid[0], p.y + 3 - mid[1], p.z - mid[2]) + 7.5 * p.s)), from, solid: m.last(LEAVES, from), count: m.count - from });
     }
     this.mesh = m.upload(gl); this.buf = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, SLOTS * KEEP * 32, gl.DYNAMIC_DRAW);
     const parts = [this.tuft(3, 2.2, 1, "grass"), this.bush()];
@@ -294,23 +305,19 @@ export class Nature {
   private inHouse(p: Prop, x: number, z: number) { const c = Math.cos(p.yaw), s = Math.sin(p.yaw), dx = x - p.x, dz = z - p.z; return Math.abs(dx * c - dz * s) < 3.75 * p.s && Math.abs(dx * s + dz * c) < 2.95 * p.s; }
   private reuse() { let old = -1, t = Infinity; for (const [k, v] of this.tiles) if (v.used < t) { t = v.used; old = k; } const s = this.tiles.get(old)!.slot; this.tiles.delete(old); return s; }
 
-  /** Is a ball inside the picture? */
-  private sees(m: Mat4, x: number, y: number, z: number, r: number) {
-    for (let a = 0; a < 3; a++) for (const s of [-1, 1]) { const A = m[3] + s * m[a], B = m[7] + s * m[4 + a], C = m[11] + s * m[8 + a], D = m[15] + s * m[12 + a]; if (A * x + B * y + C * z + D < -r * Math.hypot(A, B, C)) return false; }
-    return true;
-  }
-  private chunksIn(vp: Mat4, eye: Vec3, far: number) {
-    const gl = this.gl; gl.bindVertexArray(this.mesh.vao);
-    const off = (c: Chunk) => Math.hypot(c.x - eye[0], c.z - eye[2]) - c.r, list = this.chunks.filter((c) => off(c) < far && this.sees(vp, c.x, c.y, c.z, c.r)).sort((a, b) => off(a) - off(b)); // nearest first
-    for (const c of list) gl.drawElements(gl.TRIANGLES, c.count, gl.UNSIGNED_INT, c.from * 4);
+  /** All blocks in view, the nearest first: their solid parts, then their leaves. solid, leaves: turn the right program on. */
+  private blocks(vp: Mat4, eye: Vec3, far: number, solid: () => void, leaves: () => void) {
+    const gl = this.gl, list = blocksIn(this.chunks, vp, eye, far); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, this.leaves); gl.bindVertexArray(this.mesh.vao);
+    solid(); for (const c of list) if (c.solid) gl.drawElements(gl.TRIANGLES, c.solid, gl.UNSIGNED_INT, c.from * 4);
+    leaves(); for (const c of list) if (c.count > c.solid) gl.drawElements(gl.TRIANGLES, c.count - c.solid, gl.UNSIGNED_INT, (c.from + c.solid) * 4);
   }
   depth(vp: Mat4, eye: Vec3, far: number, time: number) {
-    const gl = this.gl, { p, u } = this.propDepth; gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform1f(u.uTime, time); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, this.leaves); gl.uniform1i(u.uLeaves, 8); this.chunksIn(vp, eye, far);
+    const gl = this.gl, on = ({ p, u }: Prog) => { gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform1f(u.uTime, time); return u; };
+    this.blocks(vp, eye, far, () => on(this.solidDepth), () => gl.uniform1i(on(this.leafDepth).uLeaves, 8));
   }
   /** Trees, rocks and houses. use: turns a program on and hands it the light. */
   props(use: (p: Prog) => Prog["u"], vp: Mat4, eye: Vec3) {
-    const gl = this.gl; gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, this.leaves); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    gl.uniform1i(use(this.prop).uLeaves, 8); this.chunksIn(vp, eye, 1e9); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    const gl = this.gl; this.blocks(vp, eye, 1e9, () => use(this.prop), () => { gl.uniform1i(use(this.leaf).uLeaves, 8); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); }); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
   }
   /** Grass and bushes. far: how far they are drawn. */
   plants(use: (p: Prog) => Prog["u"], vp: Mat4, eye: Vec3, far: number) {
@@ -319,7 +326,7 @@ export class Nature {
     const seen: Tile[] = [], R = Math.ceil(far / TILE), ci = Math.floor(eye[0] / TILE), cj = Math.floor(eye[2] / TILE); let fresh = 0;
     for (let i = ci - R; i <= ci + R; i++) for (let j = cj - R; j <= cj + R; j++) {
       const x = (i + 0.5) * TILE, z = (j + 0.5) * TILE; if (Math.hypot(x - eye[0], z - eye[2]) > far + 5.7) continue;
-      const k = (i + 500) * 1000 + j + 500; let t = this.tiles.get(k); if (!this.sees(vp, x, t?.y ?? this.world.ground(x, z).h, z, 7)) continue;
+      const k = (i + 500) * 1000 + j + 500; let t = this.tiles.get(k); if (!inView(vp, x, t?.y ?? this.world.ground(x, z).h, z, 7)) continue;
       if (!t) { if (fresh++ > 7 && this.tick > 2) continue; this.tiles.set(k, t = this.plant(i, j)); } t.used = this.tick; seen.push(t); // a few new squares per picture, so driving stays smooth
     }
     for (const k of [0, 1]) { gl.uniform1i(u.uBush, k); for (const t of seen) { const n = k ? t.bushes : t.grass; if (n) { gl.bindVertexArray(this.vaos[t.slot][k]); gl.drawArraysInstanced(gl.TRIANGLES, 0, this.counts[k], n); } } }

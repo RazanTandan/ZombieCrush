@@ -26,6 +26,11 @@ export class Shape {
     if (this.count + 3 > this.idx.length) { const n = new Uint32Array(this.idx.length * 2); n.set(this.idx); this.idx = n; }
     this.idx[this.count++] = a; this.idx[this.count++] = b; this.idx[this.count++] = c;
   }
+  /** Moves the triangles of one material to the end of what came after from. Returns how many numbers of the list come before them. */
+  last(mat: number, from: number) {
+    const list = Array.from({ length: (this.count - from) / 3 }, (_, i) => this.idx.slice(from + i * 3, from + i * 3 + 3)), is = (t: Uint32Array) => this.b[t[0] * 28 + 27] === mat, rest = list.filter((t) => !is(t));
+    [...rest, ...list.filter(is)].forEach((t, i) => this.idx.set(t, from + i * 3)); return rest.length * 3;
+  }
   /** Flat four-sided face. Texture: metres along a-b and a-d, starting at (u0, v0). */
   quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, u0 = 0, v0 = 0, extra = 0) {
     const n = norm(cross(sub(b, a), sub(d, a))), x = norm(sub(b, a)), y = cross(n, x), at = (p: Vec3) => this.vert(p, n, u0 + dot(sub(p, a), x), v0 + dot(sub(p, a), y), extra);

@@ -1,5 +1,6 @@
 // The zombies of Medium and High: one body with 14 joints, drawn many times, each copy in its own pose. The poses are
 // worked out here from what crowd.ts knows about each zombie. The rules and hits don't depend on anything in this file.
+import { inView } from "./cull";
 import { add, clamp, mul, norm, rng, type Quat, type Vec3 } from "../shared/math";
 import { CHASE, DOWN, GIANT, HOLD, KINDS, RUNNER } from "../shared/zombies";
 import type { Mat4 } from "./gl";
@@ -202,9 +203,10 @@ void main(){
   if (v < .02) discard; o = vec4(mix(vec3(1.), vec3(.30,.24,.20), v * .9), 1.);
 }`;
 
+export const UNDEAD_PROGRAMS = [[VS, FS], [DEPTH_VS, DEPTH_FS], [STAIN_VS, STAIN_FS]];
 export class Undead {
   private show: Prog; private depthProg: Prog; private stain: Prog; private fine: Fine; private plain: Fine; private tex: WebGLTexture; private data = new Float32Array(WIDTH * 4 * MAX); private empty: WebGLVertexArrayObject;
-  private known = new Map<number, Memory>(); private close = 0; private near = 0; private mid = 0; private count = 0; private last = 0; private stains = new Float32Array(24 * 4); private stainCount = 0;
+  private known = new Map<number, Memory>(); private close = [0, 0]; private near = 0; private mid = [0, 0]; private shown = 0; private count = 0; private last = 0; private stains = new Float32Array(24 * 4); private stainCount = 0;
   constructor(private gl: WebGL2RenderingContext, program: (vs: string, fs: string) => Prog) {
     this.show = program(VS, FS); this.depthProg = program(DEPTH_VS, DEPTH_FS); this.stain = program(STAIN_VS, STAIN_FS); this.empty = gl.createVertexArray()!;
     const make = (f: number) => { const m = new Shape(); body(m, f); return m.upload(gl); }; this.fine = make(1); this.plain = make(0);
@@ -212,9 +214,11 @@ export class Undead {
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   }
   /** Works out all poses for this picture and hands them to the graphics card. */
-  update({ actors, stains }: Horde, eye: Vec3, time: number) {
+  update({ actors, stains }: Horde, eye: Vec3, time: number, vp: Mat4) {
     const dt = clamp(time - this.last, 0, 0.1), D = this.data, away = (a: Actor) => Math.hypot(a.p[0] - eye[0], a.p[2] - eye[2]); this.last = time;
-    const list = actors.map((a) => ({ a, d: away(a) })).sort((x, y) => x.d - y.d).slice(0, MAX); const within = (r: number) => list.filter((x) => x.d < r).length; this.count = list.length; this.close = within(11); this.near = within(NEAR); this.mid = within(48);
+    // Those in view come first, then the ones that only throw a shadow. The nearest first in both.
+    const list = actors.map((a) => ({ a, d: away(a), out: inView(vp, a.p[0], a.p[1] + 0.9, a.p[2], a.kind === GIANT ? 3.6 : 1.9) ? 0 : 1 })).sort((x, y) => x.out - y.out || x.d - y.d).slice(0, MAX), within = (out: number, r: number) => list.filter((x) => x.out === out && x.d < r).length;
+    this.count = list.length; this.shown = within(0, 1e9); this.near = within(0, NEAR); this.close = [within(0, 11), within(1, 11)]; this.mid = [within(0, 48), within(1, 48)];
     const W = Array.from({ length: BONES }, () => new Float64Array(12) as M34), L = new Float64Array(12) as M34, root = new Float64Array(12) as M34;
     list.forEach(({ a }, row) => {
       const key = a.age >= 0 ? -1 - a.id : a.id; let s = this.known.get(key); if (!s) { const r = rng(a.id * 977 + 13); this.known.set(key, s = { t: [r(), r(), r(), r(), r(), r(), r(), r()], phase: r() * 6.28, a: new Float64Array(BONES * 3), old: a.p, v: [0, 0, 0], seen: 0, first: true }); }
@@ -242,13 +246,18 @@ export class Undead {
     const gl = this.gl; if (this.count) { gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WIDTH, this.count, gl.RGBA, gl.FLOAT, D); }
     const close = stains.filter((s) => Math.hypot(s.x - eye[0], s.z - eye[2]) < 90).slice(-24); this.stainCount = close.length; close.forEach((s, i) => this.stains.set([s.x, s.z, s.size * Math.min(1, 0.55 + s.age * 3), clamp((30 - s.age) / 6, 0, 1)], i * 4));
   }
-  private bodies(u: Prog["u"], near: number, to: number) {
+  /** Draws the rows from..to, the first ones up to fine with the fine model. */
+  private bodies(u: Prog["u"], from: number, fine: number, to: number) {
     const gl = this.gl; gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(u.uBones, 9);
-    for (const [g, a, b] of [[this.fine, 0, near], [this.plain, near, to]] as const) if (b > a) { gl.uniform1i(u.uFrom, a); gl.bindVertexArray(g.vao); gl.drawElementsInstanced(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0, b - a); }
+    for (const [g, a, b] of [[this.fine, from, fine], [this.plain, fine, to]] as const) if (b > a) { gl.uniform1i(u.uFrom, a); gl.bindVertexArray(g.vao); gl.drawElementsInstanced(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0, b - a); }
   }
-  /** far: also the ones that are far away. */
-  depth(vp: Mat4, far: boolean) { const { p, u } = this.depthProg; if (!this.count) return; this.gl.useProgram(p); this.gl.uniformMatrix4fv(u.uVP, false, vp); this.bodies(u, far ? 0 : this.close, far ? this.count : this.mid); }
-  draw(use: (p: Prog) => Prog["u"]) { if (!this.count) return; const u = use(this.show); this.gl.uniform1f(u.uBoost, 1.4); this.bodies(u, this.near, this.count); }
+  /** what: "eye" = as the camera sees them, "near" = everyone close by, "all" = also the ones far away. */
+  depth(vp: Mat4, what: "eye" | "near" | "all") {
+    const { p, u } = this.depthProg, V = this.shown; if (!this.count) return; this.gl.useProgram(p); this.gl.uniformMatrix4fv(u.uVP, false, vp);
+    if (what === "all") return this.bodies(u, 0, 0, this.count);
+    this.bodies(u, 0, this.close[0], this.mid[0]); if (what === "near") this.bodies(u, V, V + this.close[1], V + this.mid[1]);
+  }
+  draw(use: (p: Prog) => Prog["u"]) { if (!this.shown) return; const u = use(this.show); this.gl.uniform1f(u.uBoost, 1.4); this.bodies(u, 0, this.near, this.shown); }
   /** After the ground: makes it darker under the patches. */
   marks(use: (p: Prog) => Prog["u"]) {
     if (!this.stainCount) return; const gl = this.gl, u = use(this.stain); gl.uniform4fv(u.uStains, this.stains); gl.bindVertexArray(this.empty);

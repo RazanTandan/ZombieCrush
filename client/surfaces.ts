@@ -74,9 +74,16 @@ vec4 cells(vec2 u, int n, int s){
   ivec2 c = wrap(i + at, ivec2(n)); return vec4(sqrt(best), edge, rnd(c, s + 3), rnd(c, s + 5));
 }`;
 
-export function makeSurfaces(gl: WebGL2RenderingContext, program: (vs: string, fs: string) => Prog, sharp: number): WebGLTexture {
-  const VS = `#version 300 es
+const VS = `#version 300 es
 out vec2 p; void main(){ p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
+const SLOPES_FS = HEAD + `uniform sampler2D uTex; uniform float uSteep;
+    vec2 at(ivec2 q){ return texelFetch(uTex, (q + ${SURF_N}) % ${SURF_N}, 0).rg; }
+    void main(){ ivec2 q = ivec2(gl_FragCoord.xy); vec2 v = at(q); if (uSteep == 0.) { o = vec4(v, noise(p * 9., ivec2(9), 77) * .6 + noise(p * 31., ivec2(31), 78) * .4, noise(p * 128., ivec2(128), 79)); return; }
+      vec2 s = vec2(at(q + ivec2(1,0)).g - at(q - ivec2(1,0)).g, at(q + ivec2(0,1)).g - at(q - ivec2(0,1)).g) * uSteep; o = vec4(v.r, (clamp(s / 1.6, -1., 1.) * 127. + 127.) / 255., v.g); }`;
+const surfaceFs = (n: keyof typeof SURFACES) => HEAD + `void main(){ vec2 u = p; float h = 0., t = 0.; ${SURFACES[n].code} o = vec4(clamp(t, 0., 1.), clamp(h, 0., 1.), 0., 1.); }`;
+export const SURFACE_PROGRAMS = [SLOPES_FS, ...NAMES.map(surfaceFs)].map((fs) => [VS, fs]);
+
+export function makeSurfaces(gl: WebGL2RenderingContext, program: (vs: string, fs: string) => Prog, sharp: number): WebGLTexture {
   const make = (kind: number, format: number, depth: number) => {
     const t = gl.createTexture()!; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(kind, t);
     if (kind === gl.TEXTURE_2D) gl.texStorage2D(kind, 1, format, SURF_N, SURF_N); else gl.texStorage3D(kind, Math.log2(SURF_N) + 1, format, SURF_N, SURF_N, depth);
@@ -85,13 +92,10 @@ out vec2 p; void main(){ p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Po
   };
   const raw = make(gl.TEXTURE_2D, gl.RG16F, 0), out = make(gl.TEXTURE_2D_ARRAY, gl.RGBA8, NAMES.length), fbRaw = gl.createFramebuffer(), fbOut = gl.createFramebuffer(), empty = gl.createVertexArray();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbRaw); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, raw, 0);
-  const slopes = program(VS, HEAD + `uniform sampler2D uTex; uniform float uSteep;
-    vec2 at(ivec2 q){ return texelFetch(uTex, (q + ${SURF_N}) % ${SURF_N}, 0).rg; }
-    void main(){ ivec2 q = ivec2(gl_FragCoord.xy); vec2 v = at(q); if (uSteep == 0.) { o = vec4(v, noise(p * 9., ivec2(9), 77) * .6 + noise(p * 31., ivec2(31), 78) * .4, noise(p * 128., ivec2(128), 79)); return; }
-      vec2 s = vec2(at(q + ivec2(1,0)).g - at(q - ivec2(1,0)).g, at(q + ivec2(0,1)).g - at(q - ivec2(0,1)).g) * uSteep; o = vec4(v.r, (clamp(s / 1.6, -1., 1.) * 127. + 127.) / 255., v.g); }`);
+  const slopes = program(VS, SLOPES_FS);
   gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(empty); gl.viewport(0, 0, SURF_N, SURF_N);
   NAMES.forEach((n, layer) => {
-    const s = SURFACES[n], p = program(VS, HEAD + `void main(){ vec2 u = p; float h = 0., t = 0.; ${s.code} o = vec4(clamp(t, 0., 1.), clamp(h, 0., 1.), 0., 1.); }`);
+    const s = SURFACES[n], p = program(VS, surfaceFs(n));
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbRaw); gl.useProgram(p.p); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbOut); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, out, 0, layer);
     gl.useProgram(slopes.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw); gl.uniform1i(slopes.u.uTex, 0); gl.uniform1f(slopes.u.uSteep, (s.bump * SURF_N) / (2 * s.size)); gl.drawArrays(gl.TRIANGLES, 0, 3);

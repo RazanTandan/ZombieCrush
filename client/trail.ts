@@ -58,6 +58,7 @@ void main(){
 }`;
 
 const MAX = 5000, STEP = 12;
+export const TRAIL_PROGRAMS = [[CLOUD_VS, CLOUD_FS], [TRACK_VS, TRACK_FS]];
 /** Tyre marks: a ring of short strips that lie on the ground. Old ones fade and are then overwritten. */
 export class Tracks {
   private prog: Prog; private vao: WebGLVertexArrayObject; private buf: WebGLBuffer; private data = new Float32Array(MAX * 16); private next = 0; private used = 0; private dirty: [number, number] | null = null;
