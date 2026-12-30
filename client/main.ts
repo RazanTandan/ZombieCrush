@@ -12,7 +12,7 @@ import { RoundUi } from "./round";
 import { BUSES, NORMAL, Sound } from "./sound";
 import { soundTest } from "./soundtest";
 import { Clock, Tuner, type Pick } from "./tune";
-import { DOWN, GIANT, HOLD, impact, touches, ZOMBIE_DELAY } from "../shared/zombies";
+import { DOWN, GIANT, HOLD, impact, KINDS, touches, ZOMBIE_DELAY } from "../shared/zombies";
 
 declare const DEV: boolean; // false in the build for the public site
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -126,13 +126,13 @@ net.onRound = (was) => {
   if (phase !== "play") { crowd.clear(); escapeAt = 0; }
   ui.changed();
 };
-net.onGiant = () => ui.note("A giant is somewhere on the island. Worth 5 kills, but hit it at 60 km/h or more.", 5000);
+net.onGiant = () => ui.note(`A giant is somewhere on the island. Worth ${KINDS[GIANT].worth} kills, but hit it at 60 km/h or more.`, 5000);
 net.onHit = (h) => {
   const mine = h.by === net.id, by = net.remotes.get(h.by)?.sample(net.now());
   const p = crowd.crush(h.z, performance.now(), mine ? car.v : by?.v ?? [0, 0, 0], world);
   if (p) { const v = mine ? car.v : by?.v ?? [0, 0, 0]; dust.splat(p, v, h.kind); ears.crushed(p, h.kind, Math.hypot(...v), mine); }
   if (mine) ears.tick(h.kind);
-  if (mine) ui.pop(h.kind === GIANT ? "+5 GIANT" : "+1");
+  if (mine) ui.pop(`+${KINDS[h.kind].worth}${h.kind === GIANT ? " GIANT" : ""}`);
   ui.players();
 };
 net.onPlayers = () => {

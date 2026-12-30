@@ -2,6 +2,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { KINDS } from "../shared/zombies";
 import { Bot } from "./bot";
 const PORT = Number(process.env.TEST_PORT) || 3378, URL = `ws://localhost:${PORT}/ws`, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let srv: ChildProcess; const everyone: Bot[] = [], player = (name: string, key?: string) => { const b = new Bot(URL, name, key); everyone.push(b); return b; };
@@ -31,7 +32,7 @@ test("start, hunt, drop out, come back, finish, rematch", async () => {
   const res = watch.round.results; console.log(res.map((r: any) => `${r.name} ${r.kills}`).join(", "), { mostHeld: Math.max(...bots.map((b) => b.held)), fixes: bots.reduce((n, b) => n + b.fixes, 0), kBps: +(watch.bytes / 1024 / 28).toFixed(1) });
   assert.equal(res.length, 4); assert.deepEqual(res.map((r: any) => r.kills), res.map((r: any) => r.kills).sort((a: number, b: number) => b - a));
   for (const b of bots) assert.equal(res.find((r: any) => r.id === b.id).kills, b.kills);
-  assert.equal(watch.hits.reduce((n, h) => n + (h.kind === 2 ? 5 : 1), 0), res.reduce((n: number, r: any) => n + r.kills, 0), "scores match the hits");
+  assert.equal(watch.hits.reduce((n, h) => n + KINDS[h.kind].worth, 0), res.reduce((n: number, r: any) => n + r.kills, 0), "scores match the hits");
   assert.equal(bots.reduce((n, b) => n + b.fixes, 0), 0, "honest driving is never corrected");
 
   assert.ok(Math.max(...bots.map((b) => b.held)) > 0, "zombies grab a player who stops next to them");

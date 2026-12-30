@@ -9,7 +9,7 @@ export const WANDER = 0, CHASE = 1, DOWN = 2, HOLD = 3;
 export const KINDS = [
   { r: 0.45, scale: 1, speed: 4.2, crush: 10, knock: 3, worth: 1, weight: 1, grip: 1 },
   { r: 0.42, scale: 0.96, speed: 8, crush: 10, knock: 3, worth: 1, weight: 1, grip: 0.8 },
-  { r: 0.95, scale: 2.3, speed: 3.4, crush: 17, knock: 7, worth: 5, weight: 2, grip: 1.8 },
+  { r: 0.95, scale: 2.3, speed: 3.4, crush: 17, knock: 7, worth: 20, weight: 2, grip: 1.8 },
 ];
 export const MAX_HOLD = 4;      // total weight that can hang on one car
 export const GRAB_SPEED = 5.5;  // m/s (20 km/h): slower than this and they can grab you

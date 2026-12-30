@@ -18,7 +18,7 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 ## Approved and built in stage 2
 - Slow hits knock a zombie over; fast hits (36 km/h) crush it.
 - The leader gets a crown that everyone can see on the map, the player list and the name tag.
-- Runner zombies (red shirt) that dodge. A rare giant worth 5 kills that needs 60 km/h, or 36 km/h once it is down.
+- Runner zombies (red shirt) that dodge. A rare giant worth 20 kills (5 at first, the owner changed it on 31 December 2026; the number is `worth` in `shared/zombies.ts`) that needs 60 km/h, or 36 km/h once it is down.
 - Final minute: more zombies, and faster ones.
 
 ## Cars (asked for by the owner)

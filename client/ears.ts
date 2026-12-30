@@ -69,7 +69,7 @@ export class Ears {
   crushed(p: Vec3, kind: number, speed: number, own: boolean, version?: number) {
     const S = this.sound, k = ramp(8, 33, speed), at: Vec3 = [p[0], p[1] + 1, p[2]], place = { bus: "effects" as const, at, near: own ? 14 : 9, far: 130 }, less = own ? 0 : -5; if (own) { this.lastCrash = { t: this.time, p: [...p] }; S.duck(kind === GIANT ? 11 : 7, kind === GIANT ? 0.9 : 0.4); }
     this.deaths = this.deaths.filter((t) => t > this.time - 0.5);
-    if (kind === GIANT) { // worth 5 kills: everyone around hears it
+    if (kind === GIANT) { // worth many kills: everyone around hears it
       S.play("giant", { ...place, near: own ? 20 : 32, far: 230, loud: -8, vary: 0.04, version, keep: true }); S.play("impact", { ...place, loud: -9 + less, rate: 0.7 }); S.play("mash", { ...place, loud: -12 + less, rate: 0.8 }); return;
     }
     if (this.deaths.length >= (own ? DEATHS : DEATHS - 1)) { this.rest++; this.restAt = at; return; } // the rest becomes one bigger crunch

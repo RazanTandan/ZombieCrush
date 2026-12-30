@@ -46,9 +46,9 @@ test("fast hits crush, slow hits knock over, a crawl does nothing", () => {
   assert.equal(push.h.strike(view({ p: [p[0], world.ground(p[0], p[2] + 5.4).h + 0.9, p[2] + 5.4], v: [0, 0, 10.5], speed: 10.5 }), [p[0], p[1], p[2] + 5], 1000, 1050).length, 1);
 });
 
-test("a giant needs real speed, is worth 5, and is easier once it is down", () => {
+test("a giant needs real speed, is worth 20, and is easier once it is down", () => {
   const slow = hit(GIANT, 12); assert.equal(slow.hits.length, 0); assert.equal(slow.z.st, DOWN);
-  assert.equal(hit(GIANT, 20).hits[0].worth, 5); assert.equal(hit(GIANT, 12, true).hits[0].worth, 5);
+  assert.equal(hit(GIANT, 20).hits[0].worth, 20); assert.equal(hit(GIANT, 12, true).hits[0].worth, 20); assert.equal(hit(WALKER, 20).hits[0].worth, 1);
 });
 
 test("a hit counts where the player saw the zombie, not where it is now", () => {

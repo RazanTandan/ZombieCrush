@@ -27,7 +27,7 @@ The game picks the best level for your computer by itself. You can choose Low, M
 ## Rules
 - Hit a zombie at 36 km/h or more to crush it. Slower hits only knock it over.
 - Zombies hide in woods, in the village and behind hills. Slow or stopped cars get grabbed: drive fast or swerve to shake them off.
-- Red shirts are runners: fast, and they dodge. A giant is worth 5 kills but needs 60 km/h.
+- Red shirts are runners: fast, and they dodge. A giant is worth 20 kills but needs 60 km/h.
 - In the final minute there are more zombies, and they are faster.
 
 ## Option 1: put it online with Render
