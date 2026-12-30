@@ -1,7 +1,7 @@
 // The cars players can choose. They look different but drive the same, so nobody has an advantage.
 // Forward is +z, +x is the car's left, and the origin is the middle of the body. The ground is about 0.85 below it.
 import type { Vec3 } from "../shared/math";
-import { carMesh, hex, Mesh, wheelMesh } from "./mesh";
+import { carMesh, hex, Mesh, wheelMesh } from "./graphics/mesh";
 
 const WHITE: Vec3 = [1, 1, 1], TRIM = hex("#2b2c2f"), DARK = hex("#17181a"), GLASS = hex("#38444e"), STEEL = hex("#6d6e70"), SILVER = hex("#c9ccd0"), GLOW = hex("#fbfdff"), LAMP = hex("#fff0b8");
 const TAIL = hex("#d92a1c"), TYRE = hex("#242224"), MUD = hex("#4b4036"), RUST = hex("#7d5a45"), RUST2 = hex("#5f4031"), RUST3 = hex("#8f6a50"), PRIMER = hex("#a7a79e"), CLOTH = hex("#6f6a62"), OLIVE = hex("#5c6645"), DAUB = hex("#e2573a");

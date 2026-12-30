@@ -1,7 +1,7 @@
 // Small WebGL2 renderer. This file holds the models, and the whole Low graphics level: flat colours, sun shadows,
 // sunset sky, sea and dust. The lighting of Medium and High is in light.ts.
-import { cross, dot, norm, sub, type Quat, type Vec3 } from "../shared/math";
-import type { World } from "../shared/world";
+import { cross, dot, norm, sub, type Quat, type Vec3 } from "../../shared/math";
+import type { World } from "../../shared/world";
 import { bakeGround } from "./bake";
 import { Light, lightPrograms, type Rush, type LightLevel } from "./light";
 import { SPECK } from "./trail";

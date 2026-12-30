@@ -1,6 +1,6 @@
 // What cars leave behind on Medium and High: dust in the sun, flying dirt and tyre marks.
-import type { Vec3 } from "../shared/math";
-import type { World } from "../shared/world";
+import type { Vec3 } from "../../shared/math";
+import type { World } from "../../shared/world";
 import type { Prog } from "./light";
 import { SCENE, SHADE } from "./shade";
 import { SURF_GLSL } from "./surfaces";

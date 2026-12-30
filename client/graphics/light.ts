@@ -1,10 +1,10 @@
 // The lighting of the Medium and High graphics levels. Low does not use this file.
 // Order of work: two shadow maps, ambient occlusion, the scene in HDR, bloom, then filmic tone mapping.
-import { clamp, cross, dot, len, norm, sub, type Vec3 } from "../shared/math";
+import { clamp, cross, dot, len, norm, sub, type Vec3 } from "../../shared/math";
 import { CLOUDY, LOW_SUN, RAYS } from "./air";
 import { LIGHT } from "./shade";
 import { AO_N, HILL_N, ROAD_N, type GroundLight } from "./bake";
-import { N, type World } from "../shared/world";
+import { N, type World } from "../../shared/world";
 import { GROUND_FS } from "./ground";
 import { Nature, NATURE_PROGRAMS } from "./nature";
 import { CAR_PROGRAMS, Garage, type CarPart } from "./paint";

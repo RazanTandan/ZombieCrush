@@ -1,7 +1,7 @@
 // Light that never changes, worked out once when the game loads: the long shadows of the hills,
 // and the soft darkness on the ground around trees, rocks and houses. Only for looks.
-import { clamp, smooth, type Vec3 } from "../shared/math";
-import { CELL, HALF, N, type RoadPoint, type World } from "../shared/world";
+import { clamp, smooth, type Vec3 } from "../../shared/math";
+import { CELL, HALF, N, type RoadPoint, type World } from "../../shared/world";
 
 export const HILL_N = 512, AO_N = 1024, ROAD_N = 1024; // pixels along one side of each map; all cover the whole island square
 

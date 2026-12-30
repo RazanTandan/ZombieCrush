@@ -1,8 +1,8 @@
 // Trees, rocks, houses, wrecks, grass and bushes of Medium and High. Every solid thing stands in the same place
 // and has the same solid size as in Low, because collisions depend on it.
 import { blocksIn, inView, type Block } from "./cull";
-import { add, clamp, cross, dot, len, mix, mul, norm, rng, sub, type Vec3 } from "../shared/math";
-import { HALF, noise, type Prop, type World } from "../shared/world";
+import { add, clamp, cross, dot, len, mix, mul, norm, rng, sub, type Vec3 } from "../../shared/math";
+import { HALF, noise, type Prop, type World } from "../../shared/world";
 import type { Mat4 } from "./gl";
 import { LEAF, LEAF_GLSL, paintLeaves } from "./leaves";
 import type { Prog } from "./light";

@@ -1,7 +1,7 @@
 // Low-poly model builder: every model in the game is made of coloured triangles here.
 import type { Block } from "./cull";
-import { mix, rng, type Vec3 } from "../shared/math";
-import { CELL, HALF, N, noise, type Prop, type World } from "../shared/world";
+import { mix, rng, type Vec3 } from "../../shared/math";
+import { CELL, HALF, N, noise, type Prop, type World } from "../../shared/world";
 
 export const hex = (h: string): Vec3 => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as Vec3;
 type Xf = (v: Vec3) => Vec3;

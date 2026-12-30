@@ -1,13 +1,13 @@
-// Decides what the player hears: it looks at what the game already knows (cars, zombies, the round) and tells the mixer (sound.ts) what to play. It changes nothing in the game.
-import { forwardSpeed, TOP_SPEED } from "../shared/car";
-import { add, clamp, lerp, rotate, type Quat, type Vec3 } from "../shared/math";
-import { HALF, N, type World } from "../shared/world";
+// Decides what the player hears: it looks at what the game already knows (cars, zombies, the round) and tells the mixer (mixer.ts) what to play. It changes nothing in the game.
+import { forwardSpeed, TOP_SPEED } from "../../shared/car";
+import { add, clamp, lerp, rotate, type Quat, type Vec3 } from "../../shared/math";
+import { HALF, N, type World } from "../../shared/world";
 import { blend, Drive, MOTORS } from "./gears";
 import { FIRE } from "./rates";
-import type { Ear, Sound } from "./sound";
-import type { Round } from "../shared/protocol";
-import { CHASE, DOWN, GIANT, HOLD, RUNNER, SPOTS, WANDER } from "../shared/zombies";
-import type { Seen } from "./crowd";
+import type { Ear, Sound } from "./mixer";
+import type { Round } from "../../shared/protocol";
+import { CHASE, DOWN, GIANT, HOLD, RUNNER, SPOTS, WANDER } from "../../shared/zombies";
+import type { Seen } from "../crowd";
 
 const ramp = (a: number, b: number, x: number) => clamp((x - a) / (b - a), 0, 1);
 const FRIENDS = 3; // only the nearest friends' engines are played

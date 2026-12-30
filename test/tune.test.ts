@@ -1,8 +1,8 @@
 // The automatic graphics choice, with made-up times instead of a real graphics chip.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Level } from "../client/gl";
-import { Tuner, type Pick } from "../client/tune";
+import type { Level } from "../client/graphics/gl";
+import { Tuner, type Pick } from "../client/graphics/tune";
 
 /** A computer that needs these milliseconds per picture in the menu. Returns the tuner and what it did. */
 function computer(menu: Record<Level, number>, start: Pick = { level: "low", top: "high" }, ready = () => true) {

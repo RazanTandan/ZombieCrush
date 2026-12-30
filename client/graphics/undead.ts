@@ -1,8 +1,8 @@
 // The zombies of Medium and High: one body with 14 joints, drawn many times, each copy in its own pose. The poses are
 // worked out here from what crowd.ts knows about each zombie. The rules and hits don't depend on anything in this file.
 import { inView } from "./cull";
-import { add, clamp, mul, norm, rng, type Quat, type Vec3 } from "../shared/math";
-import { CHASE, DOWN, GIANT, HOLD, KINDS, RUNNER } from "../shared/zombies";
+import { add, clamp, mul, norm, rng, type Quat, type Vec3 } from "../../shared/math";
+import { CHASE, DOWN, GIANT, HOLD, KINDS, RUNNER } from "../../shared/zombies";
 import type { Mat4 } from "./gl";
 import type { Prog } from "./light";
 import { SCENE, SHADE } from "./shade";

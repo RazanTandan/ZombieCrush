@@ -1,6 +1,6 @@
 // The evening air: haze, sky, clouds and sun rays.
 // HAZE is used by every graphics level, Low included, so nobody sees a zombie earlier or later than the others.
-import { norm, type Vec3 } from "../shared/math";
+import { norm, type Vec3 } from "../../shared/math";
 
 /** A low evening sun, 17 degrees above the horizon, in the same direction as in Low. */
 export const LOW_SUN = (() => { const l = Math.hypot(0.62, 0.5), a = (17 * Math.PI) / 180; return norm([(-0.62 / l) * Math.cos(a), Math.sin(a), (-0.5 / l) * Math.cos(a)]); })();

@@ -2,16 +2,16 @@ import { add, clamp, lerp, mul, nlerp, rotate, type Quat, type Vec3 } from "../s
 import { HALF, N, World } from "../shared/world";
 import { castWheel, forwardSpeed, newCar, stepCar, STEP, WHEEL_R, WHEELS, type Input, type Other } from "../shared/car";
 import { CARS, COLORS, pack, SEND_HZ, unpack } from "../shared/protocol";
-import { IDENT, LEVELS, model, Renderer, type Draw, type Level } from "./gl";
+import { IDENT, LEVELS, model, Renderer, type Draw, type Level } from "./graphics/gl";
 import { MODELS } from "./cars";
-import { Dust, soil } from "./dust";
-import { Ears } from "./ears";
-import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./mesh";
+import { Dust, soil } from "./graphics/dust";
+import { Ears } from "./sound/ears";
+import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./graphics/mesh";
 import { Net } from "./net";
 import { RoundUi } from "./round";
-import { BUSES, Sound, START } from "./sound";
-import { soundTest } from "./soundtest";
-import { Clock, Tuner, type Pick } from "./tune";
+import { BUSES, Sound, START } from "./sound/mixer";
+import { soundTest } from "./sound/soundtest";
+import { Clock, Tuner, type Pick } from "./graphics/tune";
 import { DOWN, GIANT, HOLD, impact, KINDS, touches, ZOMBIE_DELAY } from "../shared/zombies";
 
 declare const DEV: boolean; // false in the build for the public site

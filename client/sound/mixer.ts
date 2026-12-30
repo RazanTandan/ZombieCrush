@@ -1,5 +1,5 @@
 // The mixer: plays the sounds, puts them left, right, near and far, and keeps everything below the point where speakers distort.
-import { clamp, type Vec3 } from "../shared/math";
+import { clamp, type Vec3 } from "../../shared/math";
 import type { SoundName } from "./recipes";
 import { LEVEL, RATE } from "./tone";
 

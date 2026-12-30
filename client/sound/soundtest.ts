@@ -1,13 +1,13 @@
 // The hidden page to judge the sounds by ear, only on the computer where the game is built: http://localhost:5757/?sounds
 // The same scenes can be played silently and very fast, to look for errors and clipping (test/sounds.ts).
-import { fromYaw, lerp, type Vec3 } from "../shared/math";
-import type { Round } from "../shared/protocol";
-import type { World } from "../shared/world";
-import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../shared/zombies";
-import type { Seen } from "./crowd";
+import { fromYaw, lerp, type Vec3 } from "../../shared/math";
+import type { Round } from "../../shared/protocol";
+import type { World } from "../../shared/world";
+import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../../shared/zombies";
+import type { Seen } from "../crowd";
 import { Ears } from "./ears";
 import { NAMES, RECIPES, type Recipe, type SoundName } from "./recipes";
-import { MOST, START, type Bus, type Sound } from "./sound";
+import { MOST, START, type Bus, type Sound } from "./mixer";
 import { loudness, path } from "./tone";
 
 /** say: shows what is played now */

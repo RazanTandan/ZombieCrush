@@ -1,5 +1,5 @@
 // What an engine does while the car drives: its speed, gear changes and how hard it works. Only for the sound: the car itself has no gears.
-import { clamp, lerp } from "../shared/math";
+import { clamp, lerp } from "../../shared/math";
 
 /** gears: the speed in m/s where each gear is at its highest. idle, max: explosions a second. shift: seconds without power while changing. quick: how fast it gains and loses speed. */
 export interface Motor { gears: number[]; idle: number; max: number; shift: number; quick: number }

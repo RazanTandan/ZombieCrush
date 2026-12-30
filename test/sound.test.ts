@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../shared/zombies";
 import type { Seen } from "../client/crowd";
-import { Ears, vague } from "../client/ears";
-import { blend, Drive, MOTORS } from "../client/gears";
-import { FIRE } from "../client/rates";
-import { make, NAMES, RECIPES, type Recipe } from "../client/recipes";
-import { arrive, BUSES, share, Shuffle, START, type Play } from "../client/sound";
-import { LEVEL, loudness } from "../client/tone";
+import { Ears, vague } from "../client/sound/ears";
+import { blend, Drive, MOTORS } from "../client/sound/gears";
+import { FIRE } from "../client/sound/rates";
+import { make, NAMES, RECIPES, type Recipe } from "../client/sound/recipes";
+import { arrive, BUSES, share, Shuffle, START, type Play } from "../client/sound/mixer";
+import { LEVEL, loudness } from "../client/sound/tone";
 
 test("every sound has clean numbers, soft ends and the same loudness", () => {
   for (const name of NAMES) for (let v = 0; v < (RECIPES[name] as Recipe).many; v++) {

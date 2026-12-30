@@ -1,9 +1,9 @@
 // Dust from the wheels, flying dirt, car smoke, and what splashes off a crushed zombie: where every particle is. Each screen works it out for itself.
-import { forwardSpeed, HX, HZ } from "../shared/car";
-import { add, clamp, dot, lerp, rotate, type Quat, type Vec3 } from "../shared/math";
-import { HALF, N, type World } from "../shared/world";
-import { GIANT } from "../shared/zombies";
-import { MODELS } from "./cars";
+import { forwardSpeed, HX, HZ } from "../../shared/car";
+import { add, clamp, dot, lerp, rotate, type Quat, type Vec3 } from "../../shared/math";
+import { HALF, N, type World } from "../../shared/world";
+import { GIANT } from "../../shared/zombies";
+import { MODELS } from "../cars";
 import { CLOD, CLOUD, FIRE, SMOKE, SPECK } from "./trail";
 
 const DUST: Vec3 = [0.66, 0.48, 0.35], GOO: Vec3 = [0.2, 0.3, 0.07], DARK: Vec3 = [0.23, 0.14, 0.1];

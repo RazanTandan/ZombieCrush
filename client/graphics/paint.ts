@@ -1,6 +1,6 @@
 // Draws the detailed cars of Medium and High: worn paint with clear coat, bare metal, rust, glass, rubber and lamps.
-import type { Vec3 } from "../shared/math";
-import { BLACK, CHROME, DETAILED, FLAT, GLASS, LAMP, PAINT, PLASTIC, RUBBER, RUSTY, STEEL, TAIL } from "./garage";
+import type { Vec3 } from "../../shared/math";
+import { BLACK, CHROME, DETAILED, FLAT, GLASS, LAMP, PAINT, PLASTIC, RUBBER, RUSTY, STEEL, TAIL } from "../garage";
 import { inView } from "./cull";
 import type { Mat4 } from "./gl";
 import type { Prog } from "./light";

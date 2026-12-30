@@ -2,7 +2,7 @@
 // Forward is +z, +x is the car's left, and the origin is the middle of the body. The ground is about 0.85 below it.
 import { add, cross, mul, norm, sub, type Vec3 } from "../shared/math";
 import { letters } from "./cars";
-import { Shape } from "./shape";
+import { Shape } from "./graphics/shape";
 
 /** What a part is made of. See CAR_FS in paint.ts. FLAT is anything dull: cloth, primer, painted letters. */
 export const PAINT = 0, PLASTIC = 1, GLASS = 2, STEEL = 3, RUSTY = 4, CHROME = 5, RUBBER = 6, LAMP = 7, TAIL = 8, FLAT = 9, BLACK = 10;

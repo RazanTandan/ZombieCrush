@@ -1,5 +1,5 @@
 // Pictures of branches, palm leaves, twigs and dry grass, painted in code on a hidden canvas when the game loads.
-import { rng } from "../shared/math";
+import { rng } from "../../shared/math";
 
 const C = 512; // one picture; four together make the sheet
 /** Where each picture is on the sheet: left, top. Every picture grows from the left middle to the right, only grass grows from the bottom up. */

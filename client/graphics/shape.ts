@@ -1,5 +1,5 @@
 // Builder for the detailed models of Medium and High: smooth normals, texture places in metres, and a material per point.
-import { add, cross, dot, len, mul, norm, sub, type Vec3 } from "../shared/math";
+import { add, cross, dot, len, mul, norm, sub, type Vec3 } from "../../shared/math";
 
 export type Xf = (v: Vec3) => Vec3;
 export interface Fine { vao: WebGLVertexArrayObject; count: number }

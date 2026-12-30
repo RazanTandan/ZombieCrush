@@ -1,8 +1,8 @@
 // Car smoke: worked out from how a car moves, the same for the player's own car and for a friend's.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Dust } from "../client/dust";
-import { FIRE, SMOKE, SPECK } from "../client/trail";
+import { Dust } from "../client/graphics/dust";
+import { FIRE, SMOKE, SPECK } from "../client/graphics/trail";
 import { castWheel, newCar, stepCar, STEP, WHEELS, type Car, type Input } from "../shared/car";
 import { fromYaw, lerp, nlerp, type Vec3 } from "../shared/math";
 import { World } from "../shared/world";

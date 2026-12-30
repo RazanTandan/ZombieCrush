@@ -2,7 +2,7 @@
 import { add, clamp, cross, dot, fromYaw, lerp, mul, norm, rotate, spin, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import { CHASE, DOWN, GIANT, HOLD, KINDS, RUNNER, SPOTS } from "../shared/zombies";
-import type { Actor, Stain } from "./undead";
+import type { Actor, Stain } from "./graphics/undead";
 
 export interface Seen { id: number; kind: number; st: number; x: number; z: number; yaw: number; car: number; spot: number; speed: number }
 interface Body { p: Vec3; v: Vec3; yaw: number; roll: number; spin: number; age: number; kind: number; id: number }
