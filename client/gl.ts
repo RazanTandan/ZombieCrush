@@ -2,7 +2,8 @@
 // sunset sky, sea and dust. The lighting of Medium and High is in light.ts.
 import { cross, dot, norm, sub, type Quat, type Vec3 } from "../shared/math";
 import type { GroundLight } from "./bake";
-import { Light, LOW_SUN, type LightLevel } from "./light";
+import { Light, type LightLevel } from "./light";
+import { LOW_SUN } from "./shade";
 import type { Mesh } from "./mesh";
 
 /**
@@ -165,7 +166,7 @@ export class Renderer {
   private makeLight() {
     return new Light(this.gl, {
       program: (vs, fs) => this.program(vs, fs), vs: { model: VS, crowd: CROWD_VS, sky: SKY_VS, dust: DUST_VS, depthFs: DEPTH_FS },
-      solids: (u, ground) => { for (const d of this.now.casters) this.draw(d, u); if (ground && this.now.ground) { this.gl.uniform1i(u.uKind ?? null, 2); this.draw(this.now.ground, u); } },
+      solids: (u) => { for (const d of this.now.casters) this.draw(d, u); }, ground: (u) => this.draw(this.now.ground!, u),
       crowd: () => this.drawCrowd(this.now.crowd), sea: (u) => this.draw({ geo: this.sea, m: IDENT }, u), dust: () => this.drawDust(this.now.dust),
     }, this.bake(LOW_SUN));
   }

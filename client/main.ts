@@ -48,10 +48,11 @@ let level: Level = levels.includes(saved) ? saved : "medium";
 for (const l of levels) {
   const b = document.createElement("button");
   b.type = "button"; b.className = "btn"; b.textContent = l[0].toUpperCase() + l.slice(1);
-  b.onclick = () => { level = l; store.set("zc-graphics", l); R.setLevel(l); paintSwatches(); };
+  b.onclick = () => { level = l; store.set("zc-graphics", l); R.setLevel(l); calm = performance.now() + 4000; paintSwatches(); };
   $("graphics").append(b);
 }
 R.setLevel(level);
+let calm = performance.now() + 4000; // getting a graphics level ready is slow, and says nothing about the speed of the game
 function paintSwatches() {
   [...$("graphics").children].forEach((b, i) => b.setAttribute("aria-pressed", String(levels[i] === level)));
   [...$("cars").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === carType)));
@@ -252,7 +253,7 @@ function frame(now: number) {
   const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now;
 
   // Weak laptop: lower the picture sharpness a little rather than let the game stutter.
-  slow = raw < 0.25 ? lerp(slow, raw, 0.03) : slow;
+  slow = raw < 0.25 && now > calm ? lerp(slow, raw, 0.03) : slow;
   if (slow > 0.026 && R.scale > 0.6) { R.scale = Math.max(0.6, R.scale - 0.15); slow = 0.017; }
 
   const seen: (Other & { id: number; steer: number; slide: number })[] = [];

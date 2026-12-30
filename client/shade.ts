@@ -1,0 +1,109 @@
+// Shader code shared by everything Medium and High draw: the sun, the sky, shadows, shade and haze.
+import { norm, type Vec3 } from "../shared/math";
+
+/** A low evening sun, 17 degrees above the horizon, in the same direction as in Low. */
+export const LOW_SUN = (() => { const l = Math.hypot(0.62, 0.5), a = (17 * Math.PI) / 180; return norm([(-0.62 / l) * Math.cos(a), Math.sin(a), (-0.5 / l) * Math.cos(a)]); })();
+const glv = (v: Vec3) => `vec3(${v.map((n) => n.toFixed(5)).join(",")})`;
+
+export const LIGHT = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray; precision highp sampler2DArrayShadow;
+const vec3 SUN = ${glv(LOW_SUN)}, SUN_COL = vec3(5.6, 3.25, 1.65);
+vec3 sky(vec3 d){
+  float h = max(d.y, 0.), s = max(dot(d, SUN), 0.);
+  float side = dot(normalize(d.xz + 1e-5), normalize(SUN.xz)) * .5 + .5; // 1 = towards the sun
+  vec3 low = mix(vec3(.86,.60,.52), vec3(1.35,.70,.30), side * side), c = mix(low, mix(vec3(.62,.55,.66), vec3(.95,.66,.48), side * side), smoothstep(0., .2, h));
+  c = mix(c, vec3(.17,.33,.66), smoothstep(.06, .62, h));
+  return c + vec3(1.,.50,.18) * (pow(s, 7.) * .35 + pow(s, 90.) * .9);
+}
+/** Light from the whole sky on a surface: cool from above, a little warm near the sunset, brown from the ground. */
+vec3 ambient(vec3 n){
+  vec3 c = mix(vec3(.36,.28,.24), vec3(.55,.68,.96), n.y * .5 + .5);
+  return c + vec3(.34,.17,.08) * max(dot(n, normalize(vec3(SUN.x, 0., SUN.z))), 0.);
+}
+/** Squeezes HDR colour into 0..1 so that edge smoothing also works next to very bright things. Undone after smoothing. */
+vec3 squeeze(vec3 c){ return c / (1. + max(c.r, max(c.g, c.b))); }
+vec3 unsqueeze(vec3 c){ return c / max(1. - max(c.r, max(c.g, c.b)), .004); }
+`;
+
+/** Sun, shadows, shade and haze: shared by everything that is drawn. */
+export const SHADE = LIGHT + `
+uniform vec3 uEye; uniform float uTime, uBoost;
+uniform mat4 uSunM[2]; uniform mat3 uSunAxes; uniform vec3 uSize[2]; // shadow maps: matrix to 0..1, and size in metres
+uniform sampler2DArrayShadow uShadow; uniform sampler2DArray uDepths; uniform int uTaps, uSearch;
+uniform sampler2D uAO, uHill; uniform vec4 uCarA[6], uCarB[6]; uniform int uCars;
+
+float grain(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
+/** Averages with the neighbours in each block of 2 x 2 pixels, which look at different samples. Smoother for free. */
+vec2 mates(vec2 v){ vec2 q = vec2(ivec2(gl_FragCoord.xy) & 1); return (dFdx(v * q.x) - dFdx(v * (1. - q.x)) + dFdy(v * q.y)) / 3.; }
+struct Spot { vec3 s; vec2 slope; float bias; };
+Spot spot(int i, vec3 w, vec3 n){
+  vec3 l = n * uSunAxes; Spot p; p.s = (uSunM[i] * vec4(w + n * (i == 0 ? .03 : .1), 1.)).xyz;
+  p.slope = clamp(l.xy / max(l.z, .04), -7., 7.);           // how the surface itself tilts away from the sun
+  p.bias = (i == 0 ? .015 : .05) + uSize[i].x / float(textureSize(uShadow, 0).x) * (1. + max(abs(p.slope.x), abs(p.slope.y))) * .8;
+  return p;
+}
+vec2 swirl(int k, int n, vec2 rnd){ float a = float(k) * 2.39996 + rnd.x; return vec2(cos(a), sin(a)) * sqrt((float(k) + rnd.y) / float(n)); }
+const float REACH[2] = float[2](.5, 1.1);
+/** What blocks the sun here: total distance to the blocking samples, and how many there are. */
+vec2 blockers(int i, Spot p, vec2 rnd){
+  vec2 sum = vec2(0.); vec3 size = uSize[i];
+  for (int k = 0; k < uSearch; k++){
+    vec2 m = swirl(k, uSearch, rnd) * REACH[i]; float gap = (p.s.z - textureLod(uDepths, vec3(p.s.xy + m / size.xy, float(i)), 0.).r) * size.z + dot(p.slope, m) - p.bias;
+    if (gap > 0.) sum += vec2(gap, 1.);
+  }
+  return sum / float(uSearch);
+}
+/** Sun visibility. The further away the thing that blocks the sun, the softer the shadow. */
+float shade(int i, Spot p, vec2 rnd, vec2 found, float extra){
+  if (found.y < .001) return 1.;
+  vec3 size = uSize[i]; float soft = clamp(found.x / found.y * .021, size.x / float(textureSize(uShadow, 0).x) * .9, REACH[i]) + extra, v = 0.;
+  for (int k = 0; k < uTaps; k++){ vec2 m = swirl(k, uTaps, rnd) * soft; v += texture(uShadow, vec4(p.s.xy + m / size.xy, float(i), p.s.z + (dot(p.slope, m) - p.bias) / size.z)); }
+  return mix(1., v / float(uTaps), min(1., found.y * float(uSearch))); // fades in, so a lone sample can't leave a hard speck
+}
+/** n: the real tilt of the surface, m: the tilt with bumps, used for light. */
+float sunlight(vec3 w, vec3 n, vec3 m, float dist){
+  vec2 hill = texture(uHill, w.xz / 512. + .5).rg;           // long shadows of the hills, worked out in advance
+  float soft = .12 + hill.y * .02, v = smoothstep(-soft, soft, w.y - hill.x) * step(0., dot(m, SUN));
+  float extra = clamp((dist - 16.) * .004, 0., .3);          // blurrier far away
+  vec2 a = abs((uSunM[0] * vec4(w, 1.)).xy * 2. - 1.), b = abs((uSunM[1] * vec4(w, 1.)).xy * 2. - 1.);
+  float far = smoothstep(.8, 1., max(a.x, a.y)), none = smoothstep(.85, 1., max(b.x, b.y));
+  bool near = v > 0. && far < 1., wide = v > 0. && far > 0. && none < 1.;
+  ivec2 q = ivec2(gl_FragCoord.xy) & 1; float part = float(q.x + 2 * q.y); // each pixel of a 2 x 2 block gets its own samples
+  vec2 rnd = vec2(grain(floor(gl_FragCoord.xy * .5)) * 1.2 + part * 2.58, .17 + part * .33);
+  if (part > 2.5) rnd.y = .5;
+  Spot p0 = spot(0, w, n), p1 = spot(1, w, n); vec2 f0 = vec2(0.), f1 = vec2(0.);
+  if (near) f0 = blockers(0, p0, rnd); if (wide) f1 = blockers(1, p1, rnd);
+  f0 = mates(f0); f1 = mates(f1);
+  vec2 s = vec2(1.);
+  if (near) s.x = shade(0, p0, rnd, f0, extra); if (wide) s.y = shade(1, p1, rnd, f1, extra);
+  s = mates(s);
+  return v * mix(s.x, mix(s.y, 1., none), far);
+}
+/** The ambient occlusion picture is half size: take the nearby pixels that belong to the same surface. */
+float occlusion(){
+  float z = 1. / gl_FragCoord.w, sum = 0., all = 0.; vec2 p = gl_FragCoord.xy * .5 - .5, f = fract(p); ivec2 i = ivec2(floor(p)), top = textureSize(uAO, 0) - 1;
+  for (int k = 0; k < 4; k++){
+    ivec2 q = ivec2(k & 1, k >> 1); vec2 t = texelFetch(uAO, clamp(i + q, ivec2(0), top), 0).rg, m = mix(1. - f, f, vec2(q));
+    float g = (m.x * m.y + .01) / (.02 + abs(t.g - z) / z * 12.); sum += t.r * g; all += g;
+  }
+  return sum / all;
+}
+/** Darkness on the ground under and around each car. */
+float underCars(vec3 w){
+  float v = 1.;
+  for (int i = 0; i < uCars; i++){
+    vec3 d = w - uCarA[i].xyz; if (dot(d, d) > 25.) continue;
+    vec2 l = vec2(dot(d.xz, uCarB[i].xy), dot(d.xz, uCarB[i].zw)), out2 = max(abs(l) - vec2(.62, 1.65), 0.);
+    v *= 1. - .82 * exp(-dot(out2, out2) * 3.2) * smoothstep(2.6, .9, -d.y);
+  }
+  return v;
+}
+/** Light on a surface: sun, sky, a soft shine, and light that bounces around in corners and keeps their colour. */
+vec3 lit(vec3 base, vec3 n, vec3 v, float rough, vec3 f0, float sun, float ao, float boost){
+  ao = max(ao, .15); vec3 dark = max(vec3(ao), ((ao * (2.0404 * base - .3324) + .6417 - 4.7951 * base) * ao + 2.7552 * base + .6903) * ao);
+  vec3 h = normalize(v + SUN); float a = rough * rough, nh = max(dot(n, h), 0.), lh = max(dot(SUN, h), 0.), q = nh * nh * (a * a - 1.) + 1.;
+  float shine = a * a / (q * q * max(.1, lh * lh) * (rough * 4. + 2.));
+  return base * (ambient(n) * boost * dark + SUN_COL * sun * mix(1., ao, .25)) + f0 * SUN_COL * sun * min(shine, 40.);
+}
+vec3 haze(vec3 c, vec3 d, float dist){ return mix(c, sky(normalize(vec3(d.x, max(d.y, .02), d.z))), 1. - exp(-pow(dist * .0042, 1.7))); }
+`;
