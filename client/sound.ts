@@ -7,7 +7,11 @@ declare const MAKER: string; // the program of maker.ts, filled in by the build
 export const BUSES = ["effects", "engine", "island"] as const;
 export type Bus = (typeof BUSES)[number];
 export const MOST = 32; // sounds at once
-export const NORMAL = 0.7; // where the volume sliders stand at first
+/** The volume sliders. at: where they stand at first, 0 to 1 (the owner chose these places by ear). gain: how much of the group gets through there. bend: how fast that changes when the slider moves. All the way up, effects and island are about as loud as the engine at its start, never much louder. */
+export const START: Record<Bus, { at: number; gain: number; bend: number }> = { effects: { at: 0.09, gain: 0.0165, bend: 0.72 }, engine: { at: 0.59, gain: 0.71, bend: 2 }, island: { at: 0.28, gain: 0.16, bend: 1.1 } };
+/** How much of a group gets through with its slider at v. */
+export const share = (b: Bus, v: number) => START[b].gain * (v / START[b].at) ** START[b].bend;
+const FAINT = 0.0018; // quieter than this nobody hears it next to an engine
 
 /** Where the player listens from: the camera. right and ahead lie flat and are 1 long. */
 export interface Ear { p: Vec3; right: [number, number]; ahead: [number, number] }
@@ -31,7 +35,7 @@ export interface Play {
 interface Voice extends Play { src: AudioBufferSourceNode; gain: GainNode; pan?: StereoPannerNode; tone?: BiquadFilterNode; heard: number; /** when it is over */ end: number; key?: string; fresh?: boolean; now: { gain: number; rate: number; side: number; cut: number } }
 
 export class Sound {
-  ctx?: BaseAudioContext; volume: Record<Bus, number> = { effects: NORMAL, engine: NORMAL, island: NORMAL }; muted = false; /** false: the player is in the menu, or the tab is hidden */ on = false;
+  ctx?: BaseAudioContext; volume: Record<Bus, number> = { effects: START.effects.at, engine: START.engine.at, island: START.island.at }; muted = false; /** false: the player is in the menu, or the tab is hidden */ on = false;
   private voices = new Set<Voice>(); private loops = new Map<string, Voice>(); private buses?: Record<Bus, GainNode>; private low?: GainNode; private shuffle = new Shuffle();
   private ear: Ear = { p: [0, 0, 0], right: [1, 0], ahead: [0, 1] }; private hush = 0; /** the start and the end of the limiter, for tests */ master?: GainNode; out?: AudioNode; made = false; onMade = () => {};
   constructor(private bank = new Map<string, AudioBuffer[]>()) {}
@@ -61,15 +65,16 @@ export class Sound {
   private resume() { const c = this.ctx; if (c instanceof AudioContext && c.state !== "running") c.resume().catch(() => {}); }
   private wire(ctx: BaseAudioContext) {
     this.ctx = ctx; const gain = (v: number) => { const g = ctx.createGain(); g.gain.value = v; return g; };
-    this.master = gain(0); this.low = gain(1); this.buses = { effects: gain(1), engine: gain(1), island: gain(1) };
-    this.buses.effects.connect(this.master); this.buses.island.connect(this.master); this.buses.engine.connect(this.low).connect(this.master);
+    this.master = gain(0); this.low = gain(1); const bus = (b: Bus) => gain(share(b, this.volume[b])); this.buses = { effects: bus("effects"), engine: bus("engine"), island: bus("island") };
+    // Effects are softened: their sharp highs are what disturbs most.
+    const soft = ctx.createBiquadFilter(); soft.type = "highshelf"; soft.frequency.value = 2300; soft.gain.value = -6;
+    this.buses.effects.connect(soft).connect(this.master); this.buses.island.connect(this.master); this.buses.engine.connect(this.low).connect(this.master);
     // Loud moments are pressed together, and what still gets through is rounded off, so nothing ever reaches the limit of 1.
     const press = ctx.createDynamicsCompressor(); press.threshold.value = -8; press.knee.value = 6; press.ratio.value = 12; press.attack.value = 0.002; press.release.value = 0.16; // it also makes everything 3 dB louder by itself
     const back = gain(1 / 4), round = ctx.createWaveShaper(); round.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = ((i / 2048) - 1) * 4, a = Math.abs(x); return Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.27 * Math.tanh((a - 0.7) / 0.27)); });
     this.master.connect(press).connect(back).connect(round).connect(ctx.destination); this.out = round;
-    for (const b of BUSES) this.setVolume(b, this.volume[b]);
   }
-  setVolume(b: Bus, v: number) { this.volume[b] = v; if (this.buses && this.ctx) this.buses[b].gain.setTargetAtTime((v / NORMAL) ** 2, this.ctx.currentTime, 0.03); }
+  setVolume(b: Bus, v: number) { this.volume[b] = v; if (this.buses && this.ctx) this.buses[b].gain.setTargetAtTime(share(b, v), this.ctx.currentTime, 0.03); }
   mute(m: boolean) { this.muted = m; this.level(); }
   /** Fades everything out, and stops working after that: for a hidden tab and the menu. */
   pause() { this.on = false; this.level(); clearTimeout(this.hush); this.hush = window.setTimeout(() => { if (this.ctx instanceof AudioContext) this.ctx.suspend().catch(() => {}); }, 700); }
@@ -82,7 +87,7 @@ export class Sound {
   play(name: SoundName, o: Play): boolean { return this.on && !!this.ctx && !this.muted && !(this.ctx instanceof AudioContext && this.ctx.state !== "running") && !!this.begin(name, o); }
   /** A sound that goes on for as long as this is called for every picture. key: which one it is, such as "engine of car 3". */
   hold(key: string, name: SoundName, o: Play) {
-    if (!this.on || !this.ctx) return; let v = this.loops.get(key); if (!v && o.loud < -62) return;
+    if (!this.on || !this.ctx) return; let v = this.loops.get(key);
     if (!v) { v = this.begin(name, o, key); if (!v) return; } else Object.assign(v, o); v.fresh = true;
   }
   /** Once for every picture, after everything else: where the player listens now. */
@@ -96,7 +101,7 @@ export class Sound {
   private begin(name: SoundName, o: Play, key?: string): Voice | undefined {
     const ctx = this.ctx!, list = this.bank.get(name); if (!list?.length) return; // not made yet
     const buffer = list[o.version ?? this.shuffle.pick(name, list.length)]; if (!buffer) return;
-    const where = o.at && arrive(this.ear, o.at, o.near ?? 8, o.far ?? 150), heard = power(o.loud) * (where?.loud ?? 1); if (heard < 0.004) return;
+    const where = o.at && arrive(this.ear, o.at, o.near ?? 8, o.far ?? 150), heard = power(o.loud) * (where?.loud ?? 1); if (heard * share(o.bus, 1) < FAINT) return; // not to be heard, even with the slider all the way up
     for (const v of this.voices) if (ctx.currentTime >= v.end) this.voices.delete(v);
     if (this.voices.size >= MOST) { // too many: the quietest has to go
       let least: Voice | undefined, rank = heard * (o.keep || key ? 8 : 1); for (const v of this.voices) { const r = v.heard * (v.keep || v.key ? 8 : 1); if (r < rank) { rank = r; least = v; } }

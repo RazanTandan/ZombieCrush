@@ -7,7 +7,7 @@ import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../shared/zomb
 import type { Seen } from "./crowd";
 import { Ears } from "./ears";
 import { NAMES, RECIPES, type Recipe, type SoundName } from "./recipes";
-import { MOST, type Sound } from "./sound";
+import { MOST, START, type Bus, type Sound } from "./sound";
 import { loudness, path } from "./tone";
 
 /** say: shows what is played now */
@@ -45,8 +45,8 @@ const scenes = (): Scene[] => [
   hits("Deaths one by one: giant", "5 voices, a long roar and then the boom", 22, 4.2, 5, (i, g, p) => { g.say(`Giant ${i + 1}`); g.ears.crushed(p, GIANT, 22, true, i); }),
   hits("Knocked down, not dead", "7 times: walkers, then runners, then a giant", 11, 1.4, 7, (i, g, p) => { const kind = i < 4 ? WALKER : i < 6 ? RUNNER : GIANT; g.say(`Knocked down ${i + 1}`); g.ears.toppled(100 + i, p, kind, 8, true); }),
   hits("Slow and fast", "the same walker at 36, 60, 90 and 120 km/h: the thud gets louder and deeper", 7, 1.5, 4, (i, g, p) => { g.say(`${[36, 60, 90, 120][i]} km/h`); g.ears.crushed(p, WALKER, [10, 16.7, 25, 33][i], true, 0); }),
-  hits("A group of ten", "at most 4 complete death sounds, the rest is one bigger crunch, with six quick kill ticks", 5, 0.05, 10, (i, g, p) => { g.ears.crushed([p[0] + (i % 3) - 1, p[1], p[2]], i % 4 ? WALKER : RUNNER, 25, true); if (i > 3) g.ears.tick(WALKER); }),
-  hits("Kill ticks", "eight kills with a tick that rises, then a pause of more than 3 seconds, and it is low again. The last one is a giant", 16, 0.8, 14, (i, g, p) => { if (i < 8) { g.ears.crushed(p, i % 3 ? WALKER : RUNNER, 20, true); g.ears.tick(WALKER); } else if (i === 12) g.ears.tick(WALKER); else if (i === 13) g.ears.tick(GIANT); }),
+  hits("A group of ten", "at most 4 complete death sounds, the rest is one bigger crunch", 5, 0.05, 10, (i, g, p) => { g.ears.crushed([p[0] + (i % 3) - 1, p[1], p[2]], i % 4 ? WALKER : RUNNER, 25, true); }),
+  hits("Twelve kills in a row", "walkers and runners at different speeds: soft, never the same, and nothing that rings", 14, 1, 12, (i, g, p) => { g.ears.crushed(p, i % 3 === 2 ? RUNNER : WALKER, 12 + ((i * 5) % 20), true); }),
   hits("Friends' kills", "left near, right near, right far, then a giant 90 metres ahead", 10, 1.5, 4, (i, g, p) => { g.say(["left, 15 metres", "right, 15 metres", "right, 50 metres", "a giant, 90 metres ahead"][i]); g.ears.crushed([p[0] + [15, -15, -50, 0][i], p[1], p[2] + [3, 3, 10, 90][i]], i === 3 ? GIANT : WALKER, 20, false); }),
   among("Growls in the distance", "you stand still, 14 zombies wander between 30 and 140 metres away", 20, () => ring(14, 30, 140, WANDER)),
   among("Chased", "ten zombies come after you, two of them runners, while you drive slowly", 10, (t) => ring(10, 14, 40, t < 1 ? WANDER : CHASE), 6),
@@ -66,7 +66,7 @@ const scenes = (): Scene[] => [
     ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt); } },
   { name: "Crowded final minute", hint: "6 cars, 105 zombies, a giant, and kills all the time", seconds: 12, step: (t, dt, { ears, at }) => {
     ears.me = 1; ears.pedal = 1; for (let i = 1; i < 7; i++) ears.car({ id: i, type: i % 3, p: i === 1 ? at : [at[0] + Math.sin(i + t) * 16, at[1], at[2] + Math.cos(i + t) * 16], q: fromYaw(0), v: [0, 0, 24], slide: Math.max(0, Math.sin(t * 2 + i)), push: 2, down: true });
-    if (Math.random() < dt * 1.5) { ears.crushed([at[0], at[1], at[2] + 2.6], WALKER, 24, true); ears.tick(WALKER); } if (Math.random() < dt * 2) ears.crushed([at[0] + Math.random() * 40 - 20, at[1], at[2] + 20], RUNNER, 24, false); if (once(t, dt, 5)) ears.crushed([at[0], at[1], at[2] + 2.6], GIANT, 24, true); if (Math.random() < dt * 0.25) ears.crash(1, at, 12);
+    if (Math.random() < dt * 1.5) { ears.crushed([at[0], at[1], at[2] + 2.6], WALKER, 24, true); } if (Math.random() < dt * 2) ears.crushed([at[0] + Math.random() * 40 - 20, at[1], at[2] + 20], RUNNER, 24, false); if (once(t, dt, 5)) ears.crushed([at[0], at[1], at[2] + 2.6], GIANT, 24, true); if (Math.random() < dt * 0.25) ears.crash(1, at, 12);
     ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt, [...ring(60, 15, 140, CHASE), ...ring(44, 15, 140, WANDER).map((z) => ({ ...z, id: z.id + 100 })), zombie(300, GIANT, CHASE, 20, 20), zombie(301, WALKER, HOLD, 0, 0)]); } },
 ];
 export interface Report { name: string; /** the highest value, 1 = the speaker's limit */ peak: number; /** before the limiter */ raw: number; /** loudest and average half second, in decibels */ loud: number; mean: number; /** the most the limiter took away, in decibels */ pressed: number; sounds: number; left: number; bad: boolean }
@@ -85,21 +85,23 @@ export async function check(sound: Sound, world: World, scene: Scene): Promise<R
 const LABELS: Record<SoundName, string> = {
   buggy0: "Old Buggy, slow", buggy1: "Old Buggy, middle", buggy2: "Old Buggy, fast", rattle: "Old Buggy, loose parts", diesel0: "Dusti, slow", diesel1: "Dusti, middle", diesel2: "Dusti, fast", valve: "Dusti, air when it changes gear", electric: "Sanku ko Gadi, whine", fan: "Sanku ko Gadi, fan",
   dirt: "Tyres on dirt", skid: "Tyres that slide", rush: "Wind at high speed", knock: "Suspension", land: "Landing", crash: "Crash", growl: "Walker, far away", hiss: "Runner, far away", snarl: "Walker, chasing", shriek: "Runner, chasing", rumble: "Giant, far away", roar: "Giant, chasing", scratch: "Scratching on metal",
-  impact: "Death, layer 1: metal", crunch: "Death, layer 2: crunch", walker: "Death, layer 3: walker's voice", runner: "Death, layer 3: runner's voice", giant: "Death, layer 3: giant's roar and boom", mash: "The bigger crunch for a group", topple: "Knocked down: thud", grunt: "Knocked down: grunt", tick: "Kill tick",
+  impact: "Death, layer 1: metal", crunch: "Death, layer 2: crunch", walker: "Death, layer 3: walker's voice", runner: "Death, layer 3: runner's voice", giant: "Death, layer 3: giant's roar and boom", mash: "The bigger crunch for a group", topple: "Knocked down: thud", grunt: "Knocked down: grunt",
   wind: "Wind", sea: "Sea", bird: "Birds", crow: "Crow", gull: "Gull", beep: "Countdown", go: "Start", siren: "The last minute begins", dread: "Last minute, low chord", heart: "Last minute, heartbeat", win: "You win", over: "A friend wins",
 };
 
+/** For judging one sound alone: all of them come out as loud as the engine is in the game. */
+const alone = (n: SoundName) => { const bus: Bus = /^(buggy|diesel|rattle|valve|electric|fan)/.test(n) ? "engine" : /^(wind|sea|bird|crow|gull)$/.test(n) ? "island" : "effects"; return { bus, loud: -32 - 20 * Math.log10(START[bus].gain) }; };
 export function soundTest(sound: Sound, world: World) {
   const page = document.createElement("div"), el = (tag: string, text = "", to: HTMLElement = page) => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
   page.style.cssText = "position:fixed;inset:0;overflow:auto;padding:28px clamp(20px,6vw,96px) 60px;background:#1c1511;z-index:9"; document.getElementById("menu")!.hidden = true; document.body.append(page);
   const button = (text: string, to: HTMLElement, go: () => void) => { const b = el("button", text, to) as HTMLButtonElement; b.className = "btn"; b.style.cssText = "padding:6px 12px;font-size:14px;margin:0 6px 6px 0"; b.onclick = go; return b; };
-  let run = 0, ears = new Ears(sound, world), scene: Scene | undefined, from = 0, last = 0, now = el("p"); const play = (n: SoundName, version: number, wait = 0) => { const r: Recipe = RECIPES[n]; if (r.loop) { held = { n, until: performance.now() + 3000 }; } else sound.play(n, { bus: "effects", loud: -14, version, vary: 0, wait }); };
+  let run = 0, ears = new Ears(sound, world), scene: Scene | undefined, from = 0, last = 0, now = el("p"); const play = (n: SoundName, version: number, wait = 0) => { const r: Recipe = RECIPES[n]; if (r.loop) { held = { n, until: performance.now() + 3000 }; } else sound.play(n, { ...alone(n), version, vary: 0, wait }); };
   let held: { n: SoundName; until: number } | undefined; const quiet: Ears["frame"] = (e, l, d) => ears.frame(e, l, d);
-  const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (held && t < held.until) sound.hold("test", held.n, { bus: "effects", loud: -18 }); if (scene) { const s = (t - from) / 1000; if (s < scene.seconds) return scene.step(s, dt, { ears, world, at: PLACE, say: (x) => { now.textContent = x; } }); scene = undefined; now.textContent = "Ready"; } quiet([0, 0, 0], [0, 0, 1], dt); };
+  const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (held && t < held.until) sound.hold("test", held.n, alone(held.n)); if (scene) { const s = (t - from) / 1000; if (s < scene.seconds) return scene.step(s, dt, { ears, world, at: PLACE, say: (x) => { now.textContent = x; } }); scene = undefined; now.textContent = "Ready"; } quiet([0, 0, 0], [0, 0, 1], dt); };
   el("h1", "Sounds"); page.append(now); now.textContent = "Making the sounds…"; sound.onMade = () => { now.textContent = "Ready"; }; if (sound.made) sound.onMade(); now.style.cssText = "margin:12px 0;color:#ffc27a;position:sticky;top:-28px;background:#1c1511;padding:8px 0";
   page.append(document.getElementById("mix")!); document.getElementById("mix")!.style.cssText = "max-width:420px;margin-bottom:18px";
   const SCENES = scenes(); el("h2", "Short scenes"); for (const s of SCENES) { const p = el("p"); button("Play", p, () => { sound.start(); ears = new Ears(sound, world); scene = s; from = last = performance.now(); run++; now.textContent = `Playing: ${s.name}`; }); el("b", s.name + ": ", p); el("span", s.hint, p); }
-  el("h2", "Every sound").style.marginTop = "18px"; for (const n of NAMES) { const p = el("p"); el("b", LABELS[n] + "  ", p); for (let v = 0; v < (RECIPES[n] as Recipe).many; v++) button(String(v + 1), p, () => { sound.start(); scene = undefined; now.textContent = `Playing: ${LABELS[n]} ${v + 1}`; play(n, v); }); }
+  el("h2", "Every sound").style.marginTop = "18px"; el("p", "Each one alone, as loud as the engine. In the game most of them are much quieter. The scenes above have the real loudness."); for (const n of NAMES) { const p = el("p"); el("b", LABELS[n] + "  ", p); for (let v = 0; v < (RECIPES[n] as Recipe).many; v++) button(String(v + 1), p, () => { sound.start(); scene = undefined; now.textContent = `Playing: ${LABELS[n]} ${v + 1}`; play(n, v); }); }
   requestAnimationFrame(loop);
   (window as any).__sounds = { made: () => sound.made, most: MOST, scenes: SCENES.map((s) => s.name), check: async (i: number, wav = false) => { const { pcm, ...r } = await check(sound, world, SCENES[i]); if (!wav) return r; const d = new Int16Array(pcm[0].length * 2); pcm[0].forEach((x, j) => { d[j * 2] = x * 32767; d[j * 2 + 1] = pcm[1][j] * 32767; }); let s = ""; const b = new Uint8Array(d.buffer); for (let j = 0; j < b.length; j += 8192) s += String.fromCharCode(...b.subarray(j, j + 8192)); return { ...r, wav: btoa(s) }; } };
 }

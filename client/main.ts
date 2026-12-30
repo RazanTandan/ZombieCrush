@@ -9,7 +9,7 @@ import { Ears } from "./ears";
 import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./mesh";
 import { Net } from "./net";
 import { RoundUi } from "./round";
-import { BUSES, NORMAL, Sound } from "./sound";
+import { BUSES, Sound, START } from "./sound";
 import { soundTest } from "./soundtest";
 import { Clock, Tuner, type Pick } from "./tune";
 import { DOWN, GIANT, HOLD, impact, KINDS, touches, ZOMBIE_DELAY } from "../shared/zombies";
@@ -68,18 +68,20 @@ for (const [key, name] of [["blur", "Motion blur"], ["shake", "Camera shake"]] a
   b.onclick = () => { wants[key] = !wants[key]; store.set("zc-" + key, wants[key] ? "on" : "off"); paintSwatches(); };
   $("effects").append(b);
 }
-// Sound: three sliders and a mute button. They move from the menu to the game and back.
+// Sound: three sliders and a mute button. They move from the menu to the game and back. Only what the player has changed is kept, with a 2 at the end:
+// the first version also kept its own start value, 0.70, which was much too loud, so without the 2 that number is forgotten.
 const sound = new Sound(), ears = new Ears(sound, world), kept = (store.get("zc-sound") ?? "").split("|"); sound.make();
 sound.muted = kept[3] === "off";
 BUSES.forEach((bus, i) => {
-  const l = document.createElement("label"), s = document.createElement("input"), v = Number(kept[i] || NaN); sound.volume[bus] = v >= 0 && v <= 1 ? v : NORMAL;
+  const l = document.createElement("label"), s = document.createElement("input"), v = kept[4] !== "2" && kept[i] === "0.70" ? NaN : Number(kept[i] || NaN); if (v >= 0 && v <= 1) sound.volume[bus] = v;
   s.type = "range"; s.min = "0"; s.max = "100"; s.value = String(Math.round(sound.volume[bus] * 100)); s.oninput = () => { sound.setVolume(bus, Number(s.value) / 100); keepSound(); }; s.onchange = () => { if (playing) s.blur(); };
   l.append(["Effects", "Engine", "Island"][i], s); $("mix").append(l);
 });
-const keepSound = () => { store.set("zc-sound", [...BUSES.map((b) => sound.volume[b].toFixed(2)), sound.muted ? "off" : "on"].join("|")); $("mute").textContent = sound.muted ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", String(sound.muted)); $("mixer").textContent = sound.muted ? "Sound: off" : "Sound"; };
+const keepSound = () => { store.set("zc-sound", [...BUSES.map((b) => (sound.volume[b] === START[b].at ? "" : sound.volume[b].toFixed(2))), sound.muted ? "off" : "on", 2].join("|")); showSound(); };
+const showSound = () => { $("mute").textContent = sound.muted ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", String(sound.muted)); $("mixer").textContent = sound.muted ? "Sound: off" : "Sound"; };
 const mute = () => { sound.mute(!sound.muted); keepSound(); if (playing) { $("mute").blur(); ui.note(sound.muted ? "Sound off. Press M to turn it on again." : "Sound on", 1800); } };
 const showMix = (open: boolean) => { $("mixbox").hidden = !open; $("mixer").setAttribute("aria-expanded", String(open)); };
-$("mute").onclick = mute; $("mixer").onclick = () => { showMix(!!$("mixbox").hidden); $("mixer").blur(); }; keepSound();
+$("mute").onclick = mute; $("mixer").onclick = () => { showMix(!!$("mixbox").hidden); $("mixer").blur(); }; showSound();
 document.addEventListener("visibilitychange", () => { if (document.hidden) sound.pause(); else if (playing) sound.start(); });
 function paintSwatches() {
   for (const b of $("effects").children as Iterable<HTMLButtonElement>) { const key = b.dataset.key as "blur" | "shake"; b.setAttribute("aria-pressed", String(wants[key])); b.title = key === "blur" ? "Only on Medium and High" : ""; }
@@ -131,7 +133,6 @@ net.onHit = (h) => {
   const mine = h.by === net.id, by = net.remotes.get(h.by)?.sample(net.now());
   const p = crowd.crush(h.z, performance.now(), mine ? car.v : by?.v ?? [0, 0, 0], world);
   if (p) { const v = mine ? car.v : by?.v ?? [0, 0, 0]; dust.splat(p, v, h.kind); ears.crushed(p, h.kind, Math.hypot(...v), mine); }
-  if (mine) ears.tick(h.kind);
   if (mine) ui.pop(`+${KINDS[h.kind].worth}${h.kind === GIANT ? " GIANT" : ""}`);
   ui.players();
 };

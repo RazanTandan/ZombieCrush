@@ -58,10 +58,10 @@ export const RECIPES = {
   buggy0: { many: 1, loop: true, make: (r) => motor(r, { ...BUGGY, fire: FIRE.buggy[0], count: 32, rough: 0.8, clatter: 0.75 }) },
   buggy1: { many: 1, loop: true, make: (r) => motor(r, { ...BUGGY, fire: FIRE.buggy[1], count: 72 }) },
   buggy2: { many: 1, loop: true, make: (r) => motor(r, { ...BUGGY, fire: FIRE.buggy[2], count: 128, beat: 0.0015, clatter: 0.4, air: 0.5, drive: 2 }) },
-  /** Loose bits all over the old buggy. */
+  /** Loose bits all over the old buggy: a dull clatter. Ringing metal here sounds like a tin full of coins. */
   rattle: { many: 1, loop: true, make: (r) => {
-    const n = RATE * 2, one = new Float32Array(n * 2); for (let i = 0; i < 46; i++) ring(one, (i + r() * 0.8) * (2 / 46), sheet(r, 4, 1500, 6200, 0.018).map(([h, l, d]) => [h, l * between(r, 0.15, 1) ** 2, d]));
-    const f = filter("high"); return cycle(n, (i) => f(one[i] + one[i + n], 900), 0.8);
+    const n = RATE * 2, one = new Float32Array(n * 2); for (let i = 0; i < 46; i++) { const at = (i + r() * 0.8) * (2 / 46), loud = between(r, 0.4, 1) ** 1.5; burst(one, r, at, between(r, 600, 2000), 1, 0.003, between(r, 0.014, 0.03), loud); ring(one, at + 0.001, sheet(r, 3, 260, 800, 0.008).map(([h, l, d]) => [h, l * loud * 0.25, d])); }
+    const f = filter("high"); return cycle(n, (i) => Math.tanh(f(one[i] + one[i + n], 350) * 5), 0.8);
   } },
   diesel0: { many: 1, loop: true, make: (r) => motor(r, { ...DIESEL, fire: FIRE.diesel[0], count: 36, clatter: 1.3, rough: 0.5 }) },
   diesel1: { many: 1, loop: true, make: (r) => motor(r, { ...DIESEL, fire: FIRE.diesel[1], count: 60 }) },
@@ -94,13 +94,13 @@ export const RECIPES = {
   /** The whole car comes down. */
   land: { many: 4, make: (r) => {
     const w = samples(0.75); thud(w, 0, 130, between(r, 40, 48), 0.13, 1.2); burst(w, r, 0, 260, 0.7, 0.003, 0.07, 2.2, "low"); burst(w, r, 0, 620, 0.8, 0.002, 0.05, 1); burst(w, r, 0.02, 1500, 0.7, 0.01, 0.12, 0.3);
-    ring(w, 0.004, sheet(r, 9, 160, 1900, 0.09).map(([h, l, d]) => [h, l * 0.16, d])); for (let i = 0; i < 6; i++) ring(w, 0.05 + r() * 0.3, sheet(r, 3, 900, 4200, 0.02).map(([h, l, d]) => [h, l * 0.1, d])); return finish(w);
+    ring(w, 0.004, sheet(r, 9, 160, 1900, 0.09).map(([h, l, d]) => [h, l * 0.16, d])); for (let i = 0; i < 4; i++) burst(w, r, 0.06 + r() * 0.25, between(r, 350, 1100), 1.2, 0.001, 0.014, between(r, 0.15, 0.4)); return finish(w);
   } },
   /** Metal against something hard. */
   crash: { many: 5, make: (r) => {
-    const w = samples(1.15); thud(w, 0, 170, between(r, 48, 60), 0.1, 1.1); burst(w, r, 0, 1700, 0.5, 0.001, 0.045, 1.5); burst(w, r, 0.004, 420, 0.6, 0.002, 0.11, 1.5);
-    ring(w, 0, sheet(r, 22, 170, 3900, 0.17).map(([h, l, d]) => [h, l * 0.24, d])); ring(w, between(r, 0.05, 0.09), sheet(r, 12, 260, 3000, 0.12).map(([h, l, d]) => [h, l * 0.17, d]));
-    for (let i = 0; i < 16; i++) { const at = 0.1 + r() ** 1.6 * 0.8; ring(w, at, sheet(r, 3, 1300, 6500, 0.03).map(([h, l, d]) => [h, l * 0.16 * (1.1 - at), d])); } // bits that fall off
+    const w = samples(1.15); thud(w, 0, 170, between(r, 48, 60), 0.1, 1.1); burst(w, r, 0, 1200, 0.5, 0.0015, 0.04, 1.2); burst(w, r, 0.004, 420, 0.6, 0.002, 0.11, 1.7);
+    ring(w, 0, sheet(r, 20, 150, 2100, 0.1).map(([h, l, d]) => [h, l * 0.24, d])); ring(w, between(r, 0.05, 0.09), sheet(r, 10, 200, 1500, 0.07).map(([h, l, d]) => [h, l * 0.17, d]));
+    for (let i = 0; i < 7; i++) { const at = 0.1 + r() ** 1.6 * 0.5; burst(w, r, at, between(r, 400, 1300), 1.4, 0.001, 0.016, between(r, 0.15, 0.45) * (1.1 - at)); } // bits that fall off: dull, never clinking
     for (let i = 0; i < w.length; i++) w[i] = Math.tanh(w[i] * 1.3); return finish(w, 0.9, 0.0008, 0.08);
   } },
 
@@ -109,16 +109,16 @@ export const RECIPES = {
   growl: { many: 7, make: (r) => { const p = between(r, 74, 98), s = between(r, 0.9, 1.5); return finish(throat(r, { seconds: s, pitch: path([0, p], [0.35, p * between(r, 1.08, 1.3)], [1, p * 0.78]), loud: path([0, 0], [0.22, 0.8], [0.45, 1], [0.8, 0.6], [1, 0]), mouth: say(r() < 0.5 ? OH : NN, UH), size: between(r, 0.86, 1), rough: 0.75, breath: 0.4, wet: 0.2, drive: 2.2 })); } },
   hiss: { many: 6, make: (r) => { const p = between(r, 170, 230), s = between(r, 0.45, 0.8); return finish(throat(r, { seconds: s, pitch: path([0, p], [0.5, p * between(r, 1.15, 1.4)], [1, p * 0.85]), loud: path([0, 0], [0.12, 1], [0.6, 0.8], [1, 0]), mouth: say(NN, EH), size: 1.15, rough: 0.9, breath: 0.95, wet: 0.1, drive: 2.4 })); } },
   /** Chasing: louder, angrier, from the throat. */
-  snarl: { many: 7, make: (r) => { const p = between(r, 105, 140), s = between(r, 0.5, 0.95); return finish(throat(r, { seconds: s, pitch: path([0, p * 0.85], [0.3, p * between(r, 1.25, 1.5)], [0.7, p * 1.15], [1, p * 0.8]), loud: path([0, 0], [0.08, 1], [0.65, 0.9], [1, 0]), mouth: say(UH, r() < 0.5 ? AH : EH), size: between(r, 0.92, 1.05), rough: 0.95, breath: 0.55, wet: 0.15, drive: 4 })); } },
-  shriek: { many: 6, make: (r) => { const p = between(r, 270, 350), s = between(r, 0.4, 0.7); return finish(throat(r, { seconds: s, pitch: path([0, p * 0.8], [0.25, p * between(r, 1.3, 1.6)], [0.75, p * 1.2], [1, p * 0.85]), loud: path([0, 0], [0.07, 1], [0.7, 0.8], [1, 0]), mouth: say(EH, AH), size: 1.2, rough: 0.85, breath: 0.7, wet: 0, drive: 3.4 })); } },
+  snarl: { many: 7, make: (r) => { const p = between(r, 105, 140), s = between(r, 0.5, 0.95); return finish(throat(r, { seconds: s, pitch: path([0, p * 0.85], [0.3, p * between(r, 1.25, 1.5)], [0.7, p * 1.15], [1, p * 0.8]), loud: path([0, 0], [0.08, 1], [0.65, 0.9], [1, 0]), mouth: say(UH, r() < 0.5 ? AH : OH), size: between(r, 0.9, 1), rough: 0.8, breath: 0.5, wet: 0.15, drive: 2.6 })); } },
+  shriek: { many: 6, make: (r) => { const p = between(r, 230, 290), s = between(r, 0.4, 0.65); return finish(throat(r, { seconds: s, pitch: path([0, p * 0.85], [0.25, p * between(r, 1.2, 1.4)], [0.75, p * 1.1], [1, p * 0.8]), loud: path([0, 0], [0.12, 1], [0.6, 0.75], [1, 0]), mouth: say(EH, AH), size: 1.08, rough: 0.7, breath: 0.8, wet: 0, drive: 2 })); } },
   /** The giant: a chest as big as a car. */
   rumble: { many: 4, make: (r) => { const p = between(r, 44, 54), s = between(r, 1.7, 2.3); return finish(throat(r, { seconds: s, pitch: path([0, p], [0.4, p * 1.2], [1, p * 0.75]), loud: path([0, 0], [0.2, 0.9], [0.5, 1], [1, 0]), mouth: say(OH, UH), size: 0.62, rough: 0.85, breath: 0.45, wet: 0.25, drive: 3 })); } },
-  roar: { many: 4, make: (r) => { const p = between(r, 62, 74), s = between(r, 1.6, 2.1); return finish(throat(r, { seconds: s, pitch: path([0, p * 0.8], [0.18, p * 1.45], [0.6, p * 1.25], [1, p * 0.7]), loud: path([0, 0], [0.09, 1], [0.7, 0.9], [1, 0]), mouth: say(UH, AH), size: 0.68, rough: 1, breath: 0.6, wet: 0.1, drive: 5 })); } },
+  roar: { many: 4, make: (r) => { const p = between(r, 62, 74), s = between(r, 1.6, 2.1); return finish(throat(r, { seconds: s, pitch: path([0, p * 0.8], [0.18, p * 1.45], [0.6, p * 1.25], [1, p * 0.7]), loud: path([0, 0], [0.09, 1], [0.7, 0.9], [1, 0]), mouth: say(UH, AH), size: 0.68, rough: 0.9, breath: 0.55, wet: 0.1, drive: 3.4 })); } },
   /** Fingernails on the bodywork. */
   scratch: { many: 7, make: (r) => {
     const s = between(r, 0.45, 0.75), w = samples(s), strokes = 2 + Math.floor(r() * 3);
-    for (let j = 0; j < strokes; j++) { const at = (j + r() * 0.35) * (s / strokes) * 0.92, long = (s / strokes) * between(r, 0.55, 0.9), nails = [0, 1, 2].map(() => ({ hz: between(r, 1500, 4200), f: filter("band"), g: filter("band"), l: between(r, 0.3, 1) })), o = Math.round(at * RATE), n = Math.round(long * RATE), up = between(r, 0.85, 1.25); let stick = 0;
-      for (let i = 0; i < n && i + o < w.length; i++) { const k = i / n, x = r() * 2 - 1; if (r() < 0.012) stick = between(r, 0.3, 1); stick *= 0.9965; const e = Math.min(1, k * 12) * (1 - k) ** 0.7 * (0.35 + stick); let y = 0; for (const q of nails) y += q.f(x, q.hz * (1 + (up - 1) * k), 14) * q.l * 1.6 + q.g(x, q.hz * 0.31, 5) * q.l * 0.6; w[i + o] += y * e; } }
+    for (let j = 0; j < strokes; j++) { const at = (j + r() * 0.35) * (s / strokes) * 0.92, long = (s / strokes) * between(r, 0.55, 0.9), nails = [0, 1, 2].map(() => ({ hz: between(r, 700, 1900), f: filter("band"), g: filter("band"), l: between(r, 0.3, 1) })), o = Math.round(at * RATE), n = Math.round(long * RATE), up = between(r, 0.85, 1.25); let stick = 0;
+      for (let i = 0; i < n && i + o < w.length; i++) { const k = i / n, x = r() * 2 - 1; if (r() < 0.012) stick = between(r, 0.3, 1); stick *= 0.9965; const e = Math.min(1, k * 12) * (1 - k) ** 0.7 * (0.35 + stick); let y = 0; for (const q of nails) y += q.f(x, q.hz * (1 + (up - 1) * k), 5) * q.l * 1.2 + q.g(x, q.hz * 0.31, 3) * q.l * 0.8; w[i + o] += y * e; } }
     return finish(w);
   } },
 
@@ -132,10 +132,10 @@ export const RECIPES = {
   /** Layer 3: the voice, which breaks off. Walker: low and tired. */
   walker: { many: 7, make: (r, v) => { const p = between(r, 92, 124), s = between(r, 0.34, 0.6), wet = v % 3 === 1; return finish(throat(r, { seconds: s, pitch: path([0, p * 1.12], [0.2, p * between(r, 1.15, 1.35)], [1, p * between(r, 0.62, 0.8)]), loud: path([0, 0], [0.06, 1], [0.7, 0.85], [1, 0.75]), mouth: say(v % 2 ? AH : UH, OH), size: between(r, 0.88, 1), rough: 0.6, breath: 0.35, wet: wet ? 0.75 : 0.2, drive: 2.8 }), 0.9, 0.004, 0.012); } },
   /** Runner: a sharp screech. */
-  runner: { many: 7, make: (r, v) => { const p = between(r, 400, 540), s = between(r, 0.2, 0.34); return finish(throat(r, { seconds: s, pitch: path([0, p * 0.75], [0.3, p * between(r, 1.35, 1.7)], [1, p * between(r, 0.9, 1.3)]), loud: path([0, 0], [0.05, 1], [1, 0.9]), mouth: say(v % 2 ? EH : AH, EH), size: 1.28, rough: 0.7, breath: 0.65, wet: 0, drive: 3.6 }), 0.9, 0.003, 0.008); } },
+  runner: { many: 7, make: (r, v) => { const p = between(r, 320, 420), s = between(r, 0.2, 0.32); return finish(throat(r, { seconds: s, pitch: path([0, p * 0.8], [0.3, p * between(r, 1.25, 1.5)], [1, p * between(r, 0.85, 1.15)]), loud: path([0, 0], [0.07, 1], [1, 0.75]), mouth: say(v % 2 ? EH : AH, EH), size: 1.15, rough: 0.6, breath: 0.75, wet: 0, drive: 2.2 }), 0.9, 0.004, 0.012); } },
   /** Giant: falls in pitch for two seconds, then the ground shakes. */
   giant: { many: 5, make: (r) => {
-    const p = between(r, 82, 98), s = between(r, 1.75, 2.15), w = samples(s + 1.5); mix(w, throat(r, { seconds: s, pitch: path([0, p * 0.9], [0.1, p * 1.5], [0.45, p], [1, p * 0.36]), loud: path([0, 0], [0.05, 1], [0.7, 0.95], [1, 0.25]), mouth: say(AH, OH), size: 0.66, rough: 0.95, breath: 0.55, wet: 0.25, drive: 5 }), 0, 0.85);
+    const p = between(r, 82, 98), s = between(r, 1.75, 2.15), w = samples(s + 1.5); mix(w, throat(r, { seconds: s, pitch: path([0, p * 0.9], [0.1, p * 1.5], [0.45, p], [1, p * 0.36]), loud: path([0, 0], [0.05, 1], [0.7, 0.95], [1, 0.25]), mouth: say(AH, OH), size: 0.66, rough: 0.9, breath: 0.5, wet: 0.25, drive: 3.6 }), 0, 0.85);
     const at = s - 0.06; thud(w, at, 125, 36, 0.4, 0.95); thud(w, at + 0.02, 260, 92, 0.16, 0.8); burst(w, r, at, 280, 0.7, 0.004, 0.3, 3.4, "low"); burst(w, r, at, 700, 0.6, 0.002, 0.09, 2); for (let i = 0; i < 14; i++) burst(w, r, at + 0.06 + r() * 0.7, between(r, 500, 2200), 1.4, 0.001, 0.012, between(r, 0.1, 0.45)); // stones that fall back
     for (let i = 0; i < w.length; i++) w[i] = Math.tanh(w[i] * 1.2); return finish(w, 0.9, 0.004, 0.2);
   } },
@@ -143,8 +143,6 @@ export const RECIPES = {
   topple: { many: 5, make: (r) => { const w = samples(0.36); thud(w, 0, between(r, 105, 130), between(r, 46, 56), 0.06, 0.75); burst(w, r, 0, 380, 0.7, 0.004, 0.05, 3.2, "low"); burst(w, r, 0.13 + r() * 0.05, 340, 0.7, 0.006, 0.045, 1.8, "low"); return finish(w, 0.9, 0.002); } },
   /** and annoyed. */
   grunt: { many: 7, make: (r) => { const p = between(r, 100, 132), s = between(r, 0.2, 0.33); return finish(throat(r, { seconds: s, pitch: path([0, p * 1.1], [0.4, p * between(r, 1.2, 1.45)], [1, p * 0.9]), loud: path([0, 0], [0.12, 1], [0.5, 0.8], [1, 0]), mouth: say(NN, UH), size: 0.95, rough: 0.8, breath: 0.3, wet: 0, drive: 2.6 })); } },
-  /** The server has counted the kill. */
-  tick: { many: 1, make: (r) => { const w = samples(0.3); burst(w, r, 0, 3800, 1.2, 0.0003, 0.004, 1.2); ring(w, 0, [[880, 0.5, 0.035], [1320, 0.8, 0.06], [2640, 0.3, 0.035], [3960, 0.12, 0.02]]); return finish(w, 0.9, 0.0004); } },
 
   // ---------- the island ----------
   /** Wind over dry grass. It swells and dies down within its 9 seconds. */
@@ -154,11 +152,11 @@ export const RECIPES = {
     const n = RATE * 13, noise = hiss(r, n), a = filter("low"), b = filter("band"), c = filter("band"), waves = [[0.04, 1], [0.37, 0.75], [0.69, 0.9]];
     return cycle(n, (i) => { let roll = 0.12, foam = 0.05; for (const [at, big] of waves) { const t = (((i / n - at) % 1) + 1) % 1; const s = t * 13; roll += big * Math.min(1, s / 1.3) * Math.exp(-Math.max(0, s - 1.3) / 0.9); foam += big * (s < 1 ? 0 : Math.min(1, (s - 1) / 0.5) * Math.exp(-(s - 1) / 1.7)); } return a(noise[i], 260 + 500 * roll, 0.7) * roll * 1.2 + b(noise[i], 900 + 700 * roll, 0.6) * roll * 0.8 + c(noise[i], 3600, 0.6) * foam * 0.75; });
   } },
-  /** Small birds: a few whistled notes, a different little tune each. */
+  /** Small birds: a few whistled notes, a different little tune each. Every note glides and none comes exactly on time: even, straight ones sound like a computer game. */
   bird: { many: 10, make: (r, v) => {
-    const notes = 2 + Math.floor(r() * 5), w = samples(0.25 + notes * 0.17), base = between(r, 2300, 4300), same = r() < 0.45, step = between(r, 0.1, 0.17); let from = base, to = base * between(r, 0.75, 1.35);
-    for (let j = 0; j < notes; j++) { if (!same && j) { from = base * between(r, 0.8, 1.3); to = from * between(r, 0.75, 1.3); } const long = between(r, 0.05, 0.12), o = Math.round((0.01 + j * step) * RATE), n = Math.round(long * RATE), trill = v % 3 === 2 ? between(r, 40, 70) : 0; let turn = 0;
-      for (let i = 0; i < n && i + o < w.length; i++) { const k = i / n, hz = (from + (to - from) * k) * (1 + (trill ? 0.06 * Math.sin((i / RATE) * trill * TAU) : 0)); turn += hz / RATE; w[i + o] += (Math.sin(turn * TAU) + 0.12 * Math.sin(turn * 2 * TAU)) * Math.sin(k * Math.PI) ** 0.7 * between(r, 0.97, 1); } }
+    const notes = 2 + Math.floor(r() * 5), w = samples(0.25 + notes * 0.2), base = between(r, 2300, 4000), same = r() < 0.45, step = between(r, 0.1, 0.16), glide = () => (r() < 0.6 ? between(r, 0.58, 0.8) : between(r, 1.22, 1.5)); let from = base, to = base * glide(), late = 0;
+    for (let j = 0; j < notes; j++) { if (!same && j) { from = base * between(r, 0.8, 1.3); to = from * glide(); } late += r() * 0.035; const long = between(r, 0.05, 0.11), o = Math.round((0.01 + j * step + late) * RATE), n = Math.round(long * RATE), trill = v % 3 === 2 ? between(r, 40, 70) : 0; let turn = 0;
+      for (let i = 0; i < n && i + o < w.length; i++) { const k = i / n, hz = (from + (to - from) * k) * (1 + (trill ? 0.06 * Math.sin((i / RATE) * trill * TAU) : 0)); turn += hz / RATE; w[i + o] += (Math.sin(turn * TAU) + 0.12 * Math.sin(turn * 2 * TAU)) * Math.sin(k * Math.PI) ** 1.3 * between(r, 0.97, 1); } }
     return finish(w, 0.8);
   } },
   /** A crow: hoarse. */
@@ -171,8 +169,8 @@ export const RECIPES = {
   beep: { many: 1, make: (r) => { const w = samples(0.34); horn(w, r, 0, NOTE(12), 0.22, 1, 0.8); drum(w, r, 0, 0.8); return finish(w); } },
   /** Crush them! */
   go: { many: 1, make: (r) => { const w = samples(1.3); for (const n of [12, 19, 24, 28]) horn(w, r, 0, NOTE(n), 0.95, 0.6, 1.2); drum(w, r, 0, 1.4); drum(w, r, 0.16, 0.8); drum(w, r, 0.32, 1.1); return finish(w, 0.9, 0.0015, 0.1); } },
-  /** The last minute begins: an old air-raid siren far away. */
-  siren: { many: 1, make: (r) => { const w = samples(5), a = filter("low"), b = filter("band"); let t1 = 0, t2 = 0; for (let i = 0; i < w.length; i++) { const k = i / w.length, hz = 150 + 330 * Math.sin(Math.min(1, k * 1.05) * Math.PI) ** 0.7; t1 = (t1 + hz / RATE) % 1; t2 = (t2 + (hz * 1.189) / RATE) % 1; const x = (t1 < 0.5 ? 1 : -1) + (t2 < 0.5 ? 1 : -1); w[i] = (a(x, hz * 3.2, 0.8) * 0.5 + b(x, 1100, 1) * 0.4 + (r() * 2 - 1) * 0.015) * path([0, 0], [0.12, 1], [0.7, 0.9], [1, 0])(k); } return finish(w, 0.8, 0.01, 0.3); } },
+  /** The last minute begins: an old air-raid siren far away, short and soft. */
+  siren: { many: 1, make: (r) => { const w = samples(3.4), a = filter("low"), b = filter("band"); let t1 = 0, t2 = 0; for (let i = 0; i < w.length; i++) { const k = i / w.length, hz = 140 + 220 * Math.sin(Math.min(1, k * 1.05) * Math.PI) ** 0.7; t1 = (t1 + hz / RATE) % 1; t2 = (t2 + (hz * 1.189) / RATE) % 1; const x = (t1 < 0.5 ? 1 : -1) + (t2 < 0.5 ? 1 : -1); w[i] = (a(x, hz * 2, 0.7) * 0.6 + b(x, 800, 1) * 0.15 + (r() * 2 - 1) * 0.015) * path([0, 0], [0.25, 1], [0.6, 0.9], [1, 0])(k); } return finish(w, 0.8, 0.02, 0.4); } },
   /** Under the last minute: two strings that rub against each other. */
   dread: { many: 1, loop: true, make: (r) => { const n = RATE * 8, parts = [[55, 0.5], [110, 0.8], [116.5, 0.7], [220, 0.35], [233, 0.35], [349.5, 0.16]].map(([hz, l]) => ({ hz, l, t: r() })), noise = hiss(r, n), f = filter("band"); return cycle(n, (i) => { const t = i / n; let y = f(noise[i], 480, 2) * 0.25 * (0.6 + 0.4 * Math.sin(t * TAU * 2)); for (const p of parts) { const x = t * p.hz * 8 + p.t, s = Math.sin(x * TAU); y += (s + 0.45 * Math.sin(x * 2 * TAU) + 0.25 * Math.sin(x * 3 * TAU)) * p.l * (0.75 + 0.25 * Math.sin(t * TAU * (p.hz % 5 | 0) + p.t * 9)); } return y; }, 0.8); } },
   /** and a heartbeat, which gets faster. */

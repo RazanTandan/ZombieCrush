@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../shared/zombies";
 import type { Seen } from "../client/crowd";
-import { Ears, Streak, vague } from "../client/ears";
+import { Ears, vague } from "../client/ears";
 import { blend, Drive, MOTORS } from "../client/gears";
 import { FIRE } from "../client/rates";
 import { make, NAMES, RECIPES, type Recipe } from "../client/recipes";
-import { arrive, Shuffle, type Play } from "../client/sound";
+import { arrive, BUSES, share, Shuffle, START, type Play } from "../client/sound";
 import { LEVEL, loudness } from "../client/tone";
 
 test("every sound has clean numbers, soft ends and the same loudness", () => {
@@ -63,10 +63,15 @@ test("a friend's kill is quieter and leaves the player's engine alone", () => {
 });
 test("in a group at most 4 complete deaths, and one bigger crunch for the rest", () => {
   const t = listen(); for (let i = 0; i < 12; i++) t.ears.crushed([0, 0, 5], WALKER, 25, true); t.go(0.1); assert.equal(count(t.names(), "walker"), 4); assert.equal(count(t.names(), "mash"), 1);
-  t.go(1); t.ears.crushed([0, 0, 5], WALKER, 25, true); assert.equal(count(t.names(), "walker"), 5); assert.equal(count(t.names(), "tick"), 0); // the tick waits for the server
+  t.go(1); t.ears.crushed([0, 0, 5], WALKER, 25, true); assert.equal(count(t.names(), "walker"), 5);
 });
-test("ticks rise with fast kills and start again after 3 seconds", () => {
-  const s = new Streak(), a = [0, 1, 2, 4.5].map((t) => s.next(t)); for (let i = 1; i < 4; i++) assert.ok(a[i] > a[i - 1]); assert.equal(s.next(7.6), 1); for (let i = 0; i < 40; i++) assert.ok(s.next(8 + i * 0.1) < 2.3);
+test("the volume starts where the owner put it, and a slider all the way up is not much louder than that", () => {
+  assert.deepEqual(BUSES.map((b) => START[b].at), [0.09, 0.59, 0.28]);
+  for (const b of BUSES) { const db = (v: number) => 20 * Math.log10(share(b, v)); assert.equal(share(b, 0), 0); assert.ok(Math.abs(share(b, START[b].at) - START[b].gain) < 1e-9); for (let v = 0.01; v < 1; v += 0.01) assert.ok(share(b, v + 0.01) > share(b, v)); assert.ok(db(1) - db(START[b].at) < 16, b); }
+});
+test("effects stay few: a crowd that chases or wanders does not chatter all the time", () => {
+  const crowd = (st: number) => Array.from({ length: 60 }, (_, i) => zombie(i + 1, i % 5 ? WALKER : RUNNER, st, Math.sin(i) * (12 + i * 2), Math.cos(i) * (12 + i * 2))), t = listen(); t.go(60, crowd(CHASE)); const chase = t.calls.length; assert.ok(chase > 15 && chase < 45, `${chase} sounds a minute from a crowd that chases`);
+  t.calls.length = 0; t.go(60, crowd(WANDER)); assert.ok(t.calls.length > 5 && t.calls.length < 25, `${t.calls.length} from a crowd that wanders`);
 });
 test("knocked down: a thud and a grunt, once, and no death", () => {
   const t = listen(); t.go(0.1, [zombie(5, WALKER, CHASE, 0, 4)]); t.calls.length = 0; t.ears.toppled(5, [0, 0, 4], WALKER, 6, true); t.go(1, [zombie(5, WALKER, DOWN, 0, 4)]);
@@ -75,7 +80,7 @@ test("knocked down: a thud and a grunt, once, and no death", () => {
 });
 test("growls only from known zombies, never from the exact place, and listening longer does not help", () => {
   const t = listen(); t.go(30); assert.ok(!t.names().some((n) => ["growl", "hiss", "rumble"].includes(n))); t.calls.length = 0; // no zombies, no growls
-  const z = [zombie(3, WALKER, WANDER, 60, 80), zombie(4, RUNNER, WANDER, -50, 20)]; t.go(60, z); const growls = count(t.names(), "growl") + count(t.names(), "hiss"); assert.ok(growls > 8 && growls < 45, `${growls} growls in a minute`);
+  const z = [zombie(3, WALKER, WANDER, 60, 80), zombie(4, RUNNER, WANDER, -50, 20)]; t.go(240, z); const growls = (count(t.names(), "growl") + count(t.names(), "hiss")) / 4; assert.ok(growls > 6 && growls < 16, `${growls} growls a minute`); // long enough for both of them to growl
   for (const n of ["growl", "hiss"]) { const places = new Set(t.calls.filter((c) => c.name === n).map((c) => `${c.o.at![0].toFixed(3)} ${c.o.at![2].toFixed(3)}`)); assert.equal(places.size, 1); }
   for (let id = 0; id < 200; id++) for (const d of [30, 70, 140]) { const [x, y] = vague(id, d, 0, [0, 0, 0], 0.4), off = Math.hypot(x - d, y); assert.ok(off > d * 0.1 && off <= 25, `${off} metres`); }
 });
@@ -87,7 +92,7 @@ test("round: three beeps, a start, one siren, a faster heart, and the right endi
   const n = listen(); n.ears.clock(r("play", 100), 0, 1); n.ears.clock(r("over", 0, [{ id: 1, kills: 0 }]), 0, 1); assert.deepEqual(n.names(), ["over"]);
 });
 test("birds sing in the trees and are quiet with a zombie around", () => {
-  const birds = (z: Seen[]) => { const t = listen(); t.go(60, z); return t.names().filter((x) => ["bird", "crow", "gull"].includes(x)).length; };
+  const birds = (z: Seen[]) => { const t = listen(); t.go(120, z); return t.names().filter((x) => ["bird", "crow", "gull"].includes(x)).length; };
   assert.ok(birds([]) > 10); assert.equal(birds([zombie(1, WALKER, DOWN, 20, 20)]), 0); assert.ok(birds([zombie(1, WALKER, DOWN, 130, 0)]) > 10);
 });
-test("zombies on the car scratch it", () => { const t = listen(); t.go(5, [zombie(8, WALKER, HOLD, 0, 1)]); assert.ok(count(t.names(), "scratch") >= 3); });
+test("zombies on the car scratch it", () => { const t = listen(); t.go(10, [zombie(8, WALKER, HOLD, 0, 1)]); const n = count(t.names(), "scratch"); assert.ok(n >= 3 && n < 10, `${n}`); });

@@ -16,7 +16,7 @@ Keep both windows visible: browsers pause a game that is hidden.
 W A S D or arrows: drive. Space: handbrake. C: look back. R: back to the road. M: sound on or off.
 
 ## Sound
-It starts when you create or join a room. Three sliders set how loud the effects, your engine and the island are: in the menu, and during the game behind the "Sound" button at the top left. Headphones are best: you hear which side a zombie is on. When the birds are quiet, one may be near.
+It starts when you create or join a room. Three sliders set how loud the effects, your engine and the island are: in the menu, and during the game behind the "Sound" button at the top left. The effects start very quiet on purpose: push their slider up if you want more. Headphones are best: you hear which side a zombie is on. When the birds are quiet, one may be near.
 
 ## Cars
 Pick Old Buggy, Sanku ko Gadi or Dusti in the menu. They look different but drive the same. Everyone in a room gets their own colour.
