@@ -1,10 +1,13 @@
 // The sounds themselves (no broken numbers, no clicks, equally loud) and the rules for playing them. What they sound like can only be judged by ear: http://localhost:5757/?sounds
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../shared/zombies";
+import type { Seen } from "../client/crowd";
+import { Ears, Streak, vague } from "../client/ears";
 import { blend, Drive, MOTORS } from "../client/gears";
 import { FIRE } from "../client/rates";
 import { make, NAMES, RECIPES, type Recipe } from "../client/recipes";
-import { arrive, Shuffle } from "../client/sound";
+import { arrive, Shuffle, type Play } from "../client/sound";
 import { LEVEL, loudness } from "../client/tone";
 
 test("every sound has clean numbers, soft ends and the same loudness", () => {
@@ -37,3 +40,43 @@ test("sounds come from the right side, get quieter and duller far away, and end"
   assert.ok(at(-20, 0).side > 0.7 && at(20, 0).side < -0.7 && Math.abs(at(0, 20).side) < 1e-6); // looking to +z, the right hand is at -x
   assert.equal(at(0, 5).loud, 1); assert.ok(at(0, 30).loud < 0.3 && at(0, 30).loud > at(0, 90).loud); assert.equal(at(0, 151).loud, 0); assert.ok(at(0, 90).cut < at(0, 20).cut && at(0, -20).cut < at(0, 20).cut);
 });
+
+// ---------- zombies: a pretend mixer writes down what is played ----------
+type Call = { name: string; o: Play };
+function listen() {
+  const calls: Call[] = [], ducks: number[] = [], mixer = { play: (name: string, o: Play) => { calls.push({ name, o }); return true; }, hold: () => {}, frame: () => {}, duck: (db: number) => ducks.push(db) };
+  const ears = new Ears(mixer as any, { ground: () => ({ h: 0, n: [0, 1, 0] }) } as any); ears.me = 1; const go = (seconds: number, zombies: Seen[] = []) => { for (let i = 0; i < seconds * 60; i++) ears.frame([0, 2, 0], [0, 2, 10], 1 / 60, zombies); };
+  return { ears, calls, ducks, go, names: () => calls.map((c) => c.name) };
+}
+const zombie = (id: number, kind: number, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: 1, spot: 0, speed: 0 });
+const count = (names: string[], n: string) => names.filter((x) => x === n).length;
+
+test("a crush has three layers at once, louder and deeper at speed, and the engine steps back", () => {
+  const slow = listen(), fast = listen(); slow.ears.crushed([0, 0, 5], WALKER, 10, true); fast.ears.crushed([0, 0, 5], WALKER, 33, true);
+  assert.deepEqual(slow.names().sort(), ["crunch", "impact", "walker"]); for (const c of slow.calls) assert.ok((c.o.wait ?? 0) < 0.1); assert.equal(slow.ducks.length, 1);
+  const a = slow.calls.find((c) => c.name === "impact")!.o, b = fast.calls.find((c) => c.name === "impact")!.o; assert.ok(b.loud > a.loud && b.rate! < a.rate!);
+  const r = listen(); r.ears.crushed([0, 0, 5], RUNNER, 20, true); assert.ok(r.names().includes("runner")); const g = listen(); g.ears.crushed([0, 0, 5], GIANT, 20, false); assert.ok(g.calls.find((c) => c.name === "giant")!.o.far! > 200);
+});
+test("a friend's kill is quieter and leaves the player's engine alone", () => {
+  const own = listen(), friend = listen(); own.ears.crushed([0, 0, 5], WALKER, 20, true); friend.ears.crushed([0, 0, 5], WALKER, 20, false);
+  own.calls.forEach((c, i) => assert.ok(friend.calls[i].o.loud < c.o.loud)); assert.equal(friend.ducks.length, 0);
+});
+test("in a group at most 4 complete deaths, and one bigger crunch for the rest", () => {
+  const t = listen(); for (let i = 0; i < 12; i++) t.ears.crushed([0, 0, 5], WALKER, 25, true); t.go(0.1); assert.equal(count(t.names(), "walker"), 4); assert.equal(count(t.names(), "mash"), 1);
+  t.go(1); t.ears.crushed([0, 0, 5], WALKER, 25, true); assert.equal(count(t.names(), "walker"), 5); assert.equal(count(t.names(), "tick"), 0); // the tick waits for the server
+});
+test("ticks rise with fast kills and start again after 3 seconds", () => {
+  const s = new Streak(), a = [0, 1, 2, 4.5].map((t) => s.next(t)); for (let i = 1; i < 4; i++) assert.ok(a[i] > a[i - 1]); assert.equal(s.next(7.6), 1); for (let i = 0; i < 40; i++) assert.ok(s.next(8 + i * 0.1) < 2.3);
+});
+test("knocked down: a thud and a grunt, once, and no death", () => {
+  const t = listen(); t.go(0.1, [zombie(5, WALKER, CHASE, 0, 4)]); t.calls.length = 0; t.ears.toppled(5, [0, 0, 4], WALKER, 6, true); t.go(1, [zombie(5, WALKER, DOWN, 0, 4)]);
+  assert.equal(count(t.names(), "topple"), 1); assert.equal(count(t.names(), "grunt"), 1); assert.equal(count(t.names(), "walker"), 0);
+  const f = listen(); f.go(0.1, [zombie(5, WALKER, CHASE, 0, 40)]); f.go(1, [zombie(5, WALKER, DOWN, 0, 40)]); assert.equal(count(f.names(), "topple"), 1); // by a friend
+});
+test("growls only from known zombies, never from the exact place, and listening longer does not help", () => {
+  const t = listen(); t.go(30); assert.equal(t.calls.length, 0); // no zombies, no growls
+  const z = [zombie(3, WALKER, WANDER, 60, 80), zombie(4, RUNNER, WANDER, -50, 20)]; t.go(60, z); assert.ok(t.calls.length > 8 && t.calls.length < 45, `${t.calls.length} growls in a minute`);
+  for (const n of ["growl", "hiss"]) { const places = new Set(t.calls.filter((c) => c.name === n).map((c) => `${c.o.at![0].toFixed(3)} ${c.o.at![2].toFixed(3)}`)); assert.equal(places.size, 1); }
+  for (let id = 0; id < 200; id++) for (const d of [30, 70, 140]) { const [x, y] = vague(id, d, 0, [0, 0, 0], 0.4), off = Math.hypot(x - d, y); assert.ok(off > d * 0.1 && off <= 25, `${off} metres`); }
+});
+test("zombies on the car scratch it", () => { const t = listen(); t.go(5, [zombie(8, WALKER, HOLD, 0, 1)]); assert.ok(count(t.names(), "scratch") >= 3); });

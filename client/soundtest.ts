@@ -2,42 +2,68 @@
 // The same scenes can be played silently and very fast, to look for errors and clipping (test/sounds.ts).
 import { fromYaw, lerp, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
+import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../shared/zombies";
+import type { Seen } from "./crowd";
 import { Ears } from "./ears";
 import { NAMES, RECIPES, type Recipe, type SoundName } from "./recipes";
 import { MOST, type Sound } from "./sound";
 import { loudness, path } from "./tone";
 
+/** say: shows what is played now */
+interface Game { ears: Ears; at: Vec3; say: (text: string) => void }
 /** A short piece of the game, played with the real code. step is called for every picture. */
-interface Scene { name: string; hint: string; seconds: number; step: (t: number, dt: number, ears: Ears, at: Vec3, sound: Sound) => void }
+interface Scene { name: string; hint: string; seconds: number; step: (t: number, dt: number, g: Game) => void }
 const once = (t: number, dt: number, when: number) => t > when - 1e-6 && t - dt <= when - 1e-6;
 /** A drive straight ahead with the camera behind the car. speed, pedal, slide: over the time 0 to 1. */
 function ride(name: string, hint: string, type: number, seconds: number, speed: (k: number) => number, pedal: (k: number) => number, slide: (k: number) => number, more?: Scene["step"]): Scene {
-  let last = 0; return { name, hint, seconds, step: (t, dt, ears, at, sound) => {
-    const k = t / seconds, v = speed(k), push = dt ? (v - last) / dt : 0; last = v; ears.me = 1; ears.pedal = pedal(k); if (Math.random() < dt * v * 0.045) ears.bump(7 + Math.random() ** 2 * 32);
-    ears.car({ id: 1, type, p: at, q: fromYaw(0), v: [0, 0, v], slide: slide(k), push, down: true }); more?.(t, dt, ears, at, sound); ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt);
+  let last = 0; return { name, hint, seconds, step: (t, dt, g) => {
+    const { ears, at } = g, k = t / seconds, v = speed(k), push = dt ? (v - last) / dt : 0; last = v; ears.me = 1; ears.pedal = pedal(k); if (Math.random() < dt * v * 0.045) ears.bump(7 + Math.random() ** 2 * 32);
+    ears.car({ id: 1, type, p: at, q: fromYaw(0), v: [0, 0, v], slide: slide(k), push, down: true }); more?.(t, dt, g); ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt);
   } };
 }
 const trip = (type: number, name: string) => ride(name, "stands still, drives off, all gears, top speed, brakes, slides", type, 20, path([0, 0], [0.1, 0], [0.24, 13], [0.4, 22], [0.68, 32], [0.78, 9], [0.86, 14], [0.95, 3], [1, 0]), path([0, 0], [0.099, 0], [0.1, 1], [0.68, 1], [0.681, -1], [0.78, -1], [0.781, 1], [0.86, 1], [0.861, 0], [1, 0]), path([0, 0], [0.77, 0], [0.79, 0.9], [0.9, 0.8], [0.95, 0], [1, 0]));
 const still = (name: string, hint: string, seconds: number, more: Scene["step"]) => ride(name, hint, 0, seconds, () => 9, () => 0.3, () => 0, more);
 
-const scenes = (): Scene[] => [
-  trip(0, "Old Buggy"), trip(1, "Sanku ko Gadi"), trip(2, "Dusti"),
-  ...["Old Buggy", "Sanku ko Gadi", "Dusti"].map((n, type): Scene => ({ name: `A friend's ${n} drives past`, hint: "from the left to the right, 4 metres in front of you", seconds: 6, step: (t, dt, ears, at) => { ears.me = 1; ears.car({ id: 2, type, p: [at[0] + (3 - t) * 20, at[1], at[2] + 4], q: fromYaw(-Math.PI / 2), v: [-20, 0, 0], slide: 0, push: 0.5, down: true }); ears.frame(at, [at[0], at[1], at[2] + 5], dt); } })),
-  still("Landings", "three jumps, each one higher", 6, (t, dt, ears, at) => { [3, 6, 11].forEach((h, i) => { if (once(t, dt, 0.6 + i * 1.8)) ears.land(1, at, h); }); }),
-  still("Crashes", "four crashes, each one harder, then a friend's crash on the right", 9, (t, dt, ears, at) => { [2, 5, 10, 18].forEach((h, i) => { if (once(t, dt, 0.6 + i * 1.7)) ears.crash(1, at, h); }); if (once(t, dt, 7.4)) ears.crash(2, [at[0] - 22, at[1], at[2] + 10], 12); }),
-  { name: "Six cars crash together", hint: "the loudest moment there can be: it may not crackle", seconds: 5, step: (t, dt, ears, at) => {
-    ears.me = 1; ears.pedal = 1; for (let i = 1; i < 7; i++) { ears.car({ id: i, type: i % 3, p: i === 1 ? at : [at[0] + Math.sin(i) * 9, at[1], at[2] + Math.cos(i) * 9], q: fromYaw(0), v: [0, 0, 30], slide: 1, push: 3, down: true }); for (let j = 0; j < 4; j++) if (once(t, dt, 0.5 + j * 0.9 + i * 0.15)) { ears.crash(i, i === 1 ? at : [at[0] + Math.sin(i) * 9, at[1], at[2] + Math.cos(i) * 9], 20); ears.land(i, at, 12); } }
-    ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt); } },
-];
+/** Hits, one after the other, at the front of the moving car. */
+const hits = (name: string, hint: string, seconds: number, every: number, many: number, hit: (i: number, g: Game, p: Vec3) => void): Scene => still(name, hint, seconds, (t, dt, g) => { for (let i = 0; i < many; i++) if (once(t, dt, 0.7 + i * every)) hit(i, g, [g.at[0], g.at[1] - 0.8, g.at[2] + 2.6]); });
+const zombie = (id: number, kind: number, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: st === HOLD ? 1 : 0, spot: id % 4, speed: 2 });
+/** Standing still among zombies. */
+const among = (name: string, hint: string, seconds: number, zombies: (t: number) => Seen[], v = 0): Scene => ({ name, hint, seconds, step: (t, dt, { ears, at }) => { ears.me = 1; ears.pedal = v ? 1 : 0; ears.car({ id: 1, type: 0, p: at, q: fromYaw(0), v: [0, 0, v], slide: 0, push: 0, down: true }); ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt, zombies(t)); } });
+const ring = (n: number, near: number, far: number, st: number, kind = (i: number) => (i % 5 === 4 ? RUNNER : WALKER)) => Array.from({ length: n }, (_, i) => { const a = i * 2.4, d = near + ((far - near) * ((i * 7) % n)) / n; return zombie(10 + i, kind(i), st, PLACE[0] + Math.sin(a) * d, PLACE[2] + Math.cos(a) * d); });
 const PLACE: Vec3 = [0, 12, 0];
 
+const scenes = (): Scene[] => [
+  hits("Deaths one by one: walker", "7 voices, low and tired", 11, 1.4, 7, (i, g, p) => { g.say(`Walker ${i + 1}`); g.ears.crushed(p, WALKER, 20, true, i); }),
+  hits("Deaths one by one: runner", "7 voices, a sharp screech", 11, 1.4, 7, (i, g, p) => { g.say(`Runner ${i + 1}`); g.ears.crushed(p, RUNNER, 20, true, i); }),
+  hits("Deaths one by one: giant", "5 voices, a long roar and then the boom", 22, 4.2, 5, (i, g, p) => { g.say(`Giant ${i + 1}`); g.ears.crushed(p, GIANT, 22, true, i); }),
+  hits("Knocked down, not dead", "7 times: walkers, then runners, then a giant", 11, 1.4, 7, (i, g, p) => { const kind = i < 4 ? WALKER : i < 6 ? RUNNER : GIANT; g.say(`Knocked down ${i + 1}`); g.ears.toppled(100 + i, p, kind, 8, true); }),
+  hits("Slow and fast", "the same walker at 36, 60, 90 and 120 km/h: the thud gets louder and deeper", 7, 1.5, 4, (i, g, p) => { g.say(`${[36, 60, 90, 120][i]} km/h`); g.ears.crushed(p, WALKER, [10, 16.7, 25, 33][i], true, 0); }),
+  hits("A group of ten", "at most 4 complete death sounds, the rest is one bigger crunch, then ten ticks", 5, 0.05, 10, (i, g, p) => { g.ears.crushed([p[0] + (i % 3) - 1, p[1], p[2]], i % 4 ? WALKER : RUNNER, 25, true); if (i > 3) g.ears.tick(WALKER); }),
+  hits("Kill ticks", "eight kills with a tick that rises, then a pause of more than 3 seconds, and it is low again. The last one is a giant", 16, 0.8, 14, (i, g, p) => { if (i < 8) { g.ears.crushed(p, i % 3 ? WALKER : RUNNER, 20, true); g.ears.tick(WALKER); } else if (i === 12) g.ears.tick(WALKER); else if (i === 13) g.ears.tick(GIANT); }),
+  hits("Friends' kills", "left near, right near, right far, then a giant 90 metres ahead", 10, 1.5, 4, (i, g, p) => { g.say(["left, 15 metres", "right, 15 metres", "right, 50 metres", "a giant, 90 metres ahead"][i]); g.ears.crushed([p[0] + [15, -15, -50, 0][i], p[1], p[2] + [3, 3, 10, 90][i]], i === 3 ? GIANT : WALKER, 20, false); }),
+  among("Growls in the distance", "you stand still, 14 zombies wander between 30 and 140 metres away", 20, () => ring(14, 30, 140, WANDER)),
+  among("Chased", "ten zombies come after you, two of them runners, while you drive slowly", 10, (t) => ring(10, 14, 40, t < 1 ? WANDER : CHASE), 6),
+  among("Grabbed", "one zombie hangs on your car, then four", 10, (t) => [0, 1, 2, 3].map((i) => zombie(10 + i, i === 3 ? RUNNER : WALKER, t > 1 + (i ? 4 : 0) ? HOLD : CHASE, i * 3, 9))),
+  among("The giant", "wanders 60 metres away, then comes closer and chases you", 22, (t) => [zombie(10, GIANT, t < 9 ? WANDER : CHASE, 12, t < 9 ? 60 : Math.max(8, 60 - (t - 9) * 5))]),
+  trip(0, "Old Buggy"), trip(1, "Sanku ko Gadi"), trip(2, "Dusti"),
+  ...["Old Buggy", "Sanku ko Gadi", "Dusti"].map((n, type): Scene => ({ name: `A friend's ${n} drives past`, hint: "from the left to the right, 4 metres in front of you", seconds: 6, step: (t, dt, { ears, at }) => { ears.me = 1; ears.car({ id: 2, type, p: [at[0] + (3 - t) * 20, at[1], at[2] + 4], q: fromYaw(-Math.PI / 2), v: [-20, 0, 0], slide: 0, push: 0.5, down: true }); ears.frame(at, [at[0], at[1], at[2] + 5], dt); } })),
+  still("Landings", "three jumps, each one higher", 6, (t, dt, { ears, at }) => { [3, 6, 11].forEach((h, i) => { if (once(t, dt, 0.6 + i * 1.8)) ears.land(1, at, h); }); }),
+  still("Crashes", "four crashes, each one harder, then a friend's crash on the right", 9, (t, dt, { ears, at }) => { [2, 5, 10, 18].forEach((h, i) => { if (once(t, dt, 0.6 + i * 1.7)) ears.crash(1, at, h); }); if (once(t, dt, 7.4)) ears.crash(2, [at[0] - 22, at[1], at[2] + 10], 12); }),
+  { name: "Six cars crash together", hint: "the loudest moment there can be: it may not crackle", seconds: 5, step: (t, dt, { ears, at }) => {
+    ears.me = 1; ears.pedal = 1; for (let i = 1; i < 7; i++) { ears.car({ id: i, type: i % 3, p: i === 1 ? at : [at[0] + Math.sin(i) * 9, at[1], at[2] + Math.cos(i) * 9], q: fromYaw(0), v: [0, 0, 30], slide: 1, push: 3, down: true }); for (let j = 0; j < 4; j++) if (once(t, dt, 0.5 + j * 0.9 + i * 0.15)) { ears.crash(i, i === 1 ? at : [at[0] + Math.sin(i) * 9, at[1], at[2] + Math.cos(i) * 9], 20); ears.land(i, at, 12); } }
+    ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt); } },
+  { name: "Crowded final minute", hint: "6 cars, 105 zombies, a giant, and kills all the time", seconds: 12, step: (t, dt, { ears, at }) => {
+    ears.me = 1; ears.pedal = 1; for (let i = 1; i < 7; i++) ears.car({ id: i, type: i % 3, p: i === 1 ? at : [at[0] + Math.sin(i + t) * 16, at[1], at[2] + Math.cos(i + t) * 16], q: fromYaw(0), v: [0, 0, 24], slide: Math.max(0, Math.sin(t * 2 + i)), push: 2, down: true });
+    if (Math.random() < dt * 1.5) { ears.crushed([at[0], at[1], at[2] + 2.6], WALKER, 24, true); ears.tick(WALKER); } if (Math.random() < dt * 2) ears.crushed([at[0] + Math.random() * 40 - 20, at[1], at[2] + 20], RUNNER, 24, false); if (once(t, dt, 5)) ears.crushed([at[0], at[1], at[2] + 2.6], GIANT, 24, true); if (Math.random() < dt * 0.25) ears.crash(1, at, 12);
+    ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt, [...ring(60, 15, 140, CHASE), ...ring(44, 15, 140, WANDER).map((z) => ({ ...z, id: z.id + 100 })), zombie(300, GIANT, CHASE, 20, 20), zombie(301, WALKER, HOLD, 0, 0)]); } },
+];
 export interface Report { name: string; /** the highest value, 1 = the speaker's limit */ peak: number; /** before the limiter */ raw: number; /** loudest and average half second, in decibels */ loud: number; mean: number; /** the most the limiter took away, in decibels */ pressed: number; sounds: number; left: number; bad: boolean }
 /** Plays a scene without a speaker, as fast as the computer can, and measures it. */
 export async function check(sound: Sound, world: World, scene: Scene): Promise<Report & { pcm: Float32Array[] }> {
-  const rate = 32000, ctx = new OfflineAudioContext(4, scene.seconds * rate, rate), mix = sound.copy(), ears = new Ears(mix, world), join = ctx.createChannelMerger(4), a = ctx.createChannelSplitter(2), b = ctx.createChannelSplitter(2); let sounds = 0;
+  const rate = 32000, ctx = new OfflineAudioContext(4, scene.seconds * rate, rate), mix = sound.copy(), ears = new Ears(mix, world), game: Game = { ears, at: PLACE, say: () => {} }, join = ctx.createChannelMerger(4), a = ctx.createChannelSplitter(2), b = ctx.createChannelSplitter(2); let sounds = 0;
   mix.start(ctx); mix.out!.disconnect(); mix.out!.connect(a); mix.master!.connect(b); [0, 1].forEach((i) => { a.connect(join, i, i); b.connect(join, i, i + 2); }); join.connect(ctx.destination); mix.master!.gain.cancelScheduledValues(0); mix.master!.gain.value = 1;
-  const dt = 1 / 60; for (let i = 1; i < scene.seconds * 60 - 1; i++) ctx.suspend(i * dt).then(() => { scene.step(i * dt, dt, ears, PLACE, mix); sounds = Math.max(sounds, mix.playing); ctx.resume(); });
-  scene.step(0, 0, ears, PLACE, mix); const out = await ctx.startRendering(), [L, R, l, r] = [0, 1, 2, 3].map((i) => out.getChannelData(i)); let peak = 0, raw = 0, bad = false, el = 0, er = 0, pressed = 0; const n = rate / 2, halves: number[] = [];
+  const dt = 1 / 60; for (let i = 1; i < scene.seconds * 60 - 1; i++) ctx.suspend(i * dt).then(() => { scene.step(i * dt, dt, game); sounds = Math.max(sounds, mix.playing); ctx.resume(); });
+  scene.step(0, 0, game); const out = await ctx.startRendering(), [L, R, l, r] = [0, 1, 2, 3].map((i) => out.getChannelData(i)); let peak = 0, raw = 0, bad = false, el = 0, er = 0, pressed = 0; const n = rate / 2, halves: number[] = [];
   for (let i = 0; i < L.length; i++) { peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i])); raw = Math.max(raw, Math.abs(l[i]), Math.abs(r[i])); bad ||= !Number.isFinite(L[i] + R[i]); el += L[i] ** 2; er += R[i] ** 2; }
   for (let i = 0; i + n <= L.length; i += n) halves.push(10 * Math.log10((10 ** (loudness(L.slice(i, i + n), true) / 10) + 10 ** (loudness(R.slice(i, i + n), true) / 10)) + 1e-9));
   for (let i = 0; i + 1600 <= L.length; i += 1600) { let x = 0, y = 0; for (let j = i; j < i + 1600; j++) { x += L[Math.min(L.length - 1, j + 192)] ** 2 + R[Math.min(L.length - 1, j + 192)] ** 2; y += l[j] ** 2 + r[j] ** 2; } if (y > 1) pressed = Math.max(pressed, 10 * Math.log10(y / (x + 1e-9))); }
@@ -50,7 +76,7 @@ export function soundTest(sound: Sound, world: World) {
   const button = (text: string, to: HTMLElement, go: () => void) => { const b = el("button", text, to) as HTMLButtonElement; b.className = "btn"; b.style.cssText = "padding:6px 12px;font-size:14px;margin:0 6px 6px 0"; b.onclick = go; return b; };
   let run = 0, ears = new Ears(sound, world), scene: Scene | undefined, from = 0, last = 0, now = el("p"); const play = (n: SoundName, version: number, wait = 0) => { const r: Recipe = RECIPES[n]; if (r.loop) { held = { n, until: performance.now() + 3000 }; } else sound.play(n, { bus: "effects", loud: -14, version, vary: 0, wait }); };
   let held: { n: SoundName; until: number } | undefined; const quiet: Ears["frame"] = (e, l, d) => ears.frame(e, l, d);
-  const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (held && t < held.until) sound.hold("test", held.n, { bus: "effects", loud: -18 }); if (scene) { const s = (t - from) / 1000; if (s < scene.seconds) return scene.step(s, dt, ears, PLACE, sound); scene = undefined; now.textContent = "Ready"; } quiet([0, 0, 0], [0, 0, 1], dt); };
+  const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (held && t < held.until) sound.hold("test", held.n, { bus: "effects", loud: -18 }); if (scene) { const s = (t - from) / 1000; if (s < scene.seconds) return scene.step(s, dt, { ears, at: PLACE, say: (x) => { now.textContent = x; } }); scene = undefined; now.textContent = "Ready"; } quiet([0, 0, 0], [0, 0, 1], dt); };
   el("h1", "Sounds"); page.append(now); now.textContent = "Making the sounds…"; sound.onMade = () => { now.textContent = "Ready"; }; if (sound.made) sound.onMade(); now.style.cssText = "margin:12px 0;color:#ffc27a;position:sticky;top:-28px;background:#1c1511;padding:8px 0";
   page.append(document.getElementById("mix")!); document.getElementById("mix")!.style.cssText = "max-width:420px;margin-bottom:18px";
   const SCENES = scenes(); el("h2", "Short scenes"); for (const s of SCENES) { const p = el("p"); button("Play", p, () => { sound.start(); ears = new Ears(sound, world); scene = s; from = last = performance.now(); run++; now.textContent = `Playing: ${s.name}`; }); el("b", s.name + ": ", p); el("span", s.hint, p); }

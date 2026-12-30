@@ -130,7 +130,8 @@ net.onGiant = () => ui.note("A giant is somewhere on the island. Worth 5 kills, 
 net.onHit = (h) => {
   const mine = h.by === net.id, by = net.remotes.get(h.by)?.sample(net.now());
   const p = crowd.crush(h.z, performance.now(), mine ? car.v : by?.v ?? [0, 0, 0], world);
-  if (p) dust.splat(p, mine ? car.v : by?.v ?? [0, 0, 0], h.kind);
+  if (p) { const v = mine ? car.v : by?.v ?? [0, 0, 0]; dust.splat(p, v, h.kind); ears.crushed(p, h.kind, Math.hypot(...v), mine); }
+  if (mine) ears.tick(h.kind);
   if (mine) ui.pop(h.kind === GIANT ? "+5 GIANT" : "+1");
   ui.players();
 };
@@ -204,9 +205,9 @@ function hitZombies(seen: ReturnType<typeof crowd.sample>, now: number) {
     const what = impact(s.kind, s.st === DOWN, speed);
     if (what === "crush") {
       const p = crowd.crush(s.id, now, car.v, world, s);
-      if (p) { dust.splat(p, car.v, s.kind); jolt(s.kind === GIANT ? 0.8 : 0.32); const k = s.kind === GIANT ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
+      if (p) { dust.splat(p, car.v, s.kind); ears.crushed(p, s.kind, speed, true); jolt(s.kind === GIANT ? 0.8 : 0.32); const k = s.kind === GIANT ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
     } else if (what === "knock" && s.st !== DOWN && now - l.bumped > 1500) {
-      l.bumped = now; const k = s.kind === GIANT ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
+      l.bumped = now; ears.toppled(s.id, [s.x, world.ground(s.x, s.z).h, s.z], s.kind, speed, true); const k = s.kind === GIANT ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
     }
   }
 }
@@ -362,7 +363,7 @@ function frame(now: number) {
   }
 
   shake *= Math.exp(-6.5 * dt); if (shake < 0.01) shake = 0;
-  if (playing) ears.frame(eye, look, dt);
+  if (playing) ears.frame(eye, look, dt, net.round.phase === "play" ? zombies.filter((z) => !crowd.hidden(z.id, now)) : []);
   if (shake && wants.shake) { // a few centimetres, quick, in both directions
     const t = now / 1000, a = shake * 0.09, dy = (Math.sin(t * 61) + 0.5 * Math.sin(t * 97)) * a, dx = (Math.sin(t * 53 + 2) + 0.5 * Math.sin(t * 83)) * a * 0.6, sx = look[2] - eye[2], sz = eye[0] - look[0], l = Math.hypot(sx, sz) || 1;
     look = [look[0] + (sx / l) * dx * 1.6, look[1] + dy * 1.6, look[2] + (sz / l) * dx * 1.6]; eye = [eye[0], eye[1] - dy * 0.5, eye[2]];
