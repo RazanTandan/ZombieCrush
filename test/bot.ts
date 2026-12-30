@@ -3,7 +3,8 @@ import { newCar, stepCar, STEP, forwardSpeed } from "../shared/car";
 import { rotate, type Vec3 } from "../shared/math";
 import { pack } from "../shared/protocol";
 import { World } from "../shared/world";
-import { HOLD, KINDS } from "../shared/zombies";
+import { HOLD } from "../shared/zombies";
+import { ZOMBIES } from "../zombies/list";
 import { hidingSpots } from "../server/horde";
 const world = new World(), spots = hidingSpots(world);
 
@@ -40,7 +41,7 @@ export class Bot {
     const c = this.car, Z = this.zombies, f = rotate(c.q, [0, 0, 1]), v = forwardSpeed(c);
     let best = 1e9, load = 0, aim: [number, number] | null = null;
     for (let i = 0; i < Z.length; i += 7) {
-      if ((Z[i + 1] & 7) === HOLD) { if (Z[i + 5] === this.id) load += KINDS[Z[i + 1] >> 3].weight; continue; }
+      if ((Z[i + 1] & 7) === HOLD) { if (Z[i + 5] === this.id) load += ZOMBIES[Z[i + 1] >> 3].weight; continue; }
       const d = Math.hypot(Z[i + 2] / 10 - c.p[0], Z[i + 3] / 10 - c.p[2]); if (d < best) { best = d; aim = [Z[i + 2] / 10, Z[i + 3] / 10]; }
     }
     this.held = Math.max(this.held, load);

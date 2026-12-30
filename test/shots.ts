@@ -4,7 +4,8 @@
 import { mkdirSync } from "node:fs";
 import { fromYaw } from "../shared/math";
 import { World } from "../shared/world";
-import { CHASE, DOWN, GIANT, RUNNER, WALKER, WANDER } from "../shared/zombies";
+import { CHASE, DOWN, WANDER } from "../shared/zombies";
+import { ZOMBIES, zombieInfo, type ZombieInfo } from "../zombies/list";
 import { browser, stage, wait } from "./stage";
 
 const [dir = "shots", label = "now", levels = "low", gpu = "fast"] = process.argv.slice(2);
@@ -44,13 +45,14 @@ const PLACES: Record<string, Place> = {
 
 // ---------- the scene ----------
 let here = PLACES.road;
-const cast: [number, number, number, number][] = [[WALKER, CHASE, 10, 3], [RUNNER, CHASE, 12, -2.5], [WALKER, DOWN, 8, 4.5], [WALKER, WANDER, 24, 5], [WALKER, WANDER, 38, -9], [RUNNER, WANDER, 55, 6], [GIANT, CHASE, 21, -1]];
+const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
+const cast: [ZombieInfo, number, number, number][] = [[WALKER, CHASE, 10, 3], [RUNNER, CHASE, 12, -2.5], [WALKER, DOWN, 8, 4.5], [WALKER, WANDER, 24, 5], [WALKER, WANDER, 38, -9], [RUNNER, WANDER, 55, 6], [GIANT, CHASE, 21, -1]];
 const carAt = (x: number, z: number, yaw: number) => [x, h([x, z]) + 0.85, z, ...fromYaw(yaw), 0, 0, 0, 0, 0];
 const server = await stage({
   players: [{ name: "You", color: 0, car: "buggy", kills: 3 }, { name: "Friend", color: 1, car: "dusti", kills: 8 }], left: 300,
   scene: () => ({
     cars: [[2, carAt(...ahead(here, 9, -5), here.yaw + 2.5)]],
-    z: cast.flatMap(([kind, st, f, l], i) => { const [x, y] = ahead(here, f, l); return [i + 1, kind * 8 + st, Math.round(x * 10), Math.round(y * 10), Math.round(((here.yaw + Math.PI) / 6.2832) * 64) & 63, 0, 0]; }),
+    z: cast.flatMap(([kind, st, f, l], i) => { const [x, y] = ahead(here, f, l); return [i + 1, ZOMBIES.indexOf(kind) * 8 + st, Math.round(x * 10), Math.round(y * 10), Math.round(((here.yaw + Math.PI) / 6.2832) * 64) & 63, 0, 0]; }),
   }),
 });
 

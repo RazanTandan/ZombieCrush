@@ -13,7 +13,8 @@ import { RoundUi } from "./round";
 import { BUSES, Sound, START } from "./sound/mixer";
 import { soundTest } from "./sound/soundtest";
 import { Clock, Tuner, type Pick } from "./graphics/tune";
-import { DOWN, GIANT, HOLD, impact, KINDS, touches, ZOMBIE_DELAY } from "../shared/zombies";
+import { DOWN, HOLD, impact, touches, ZOMBIE_DELAY } from "../shared/zombies";
+import { zombieInfo } from "../zombies/list";
 
 declare const DEV: boolean; // false in the build for the public site
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -129,12 +130,12 @@ net.onRound = (was) => {
   if (phase !== "play") { crowd.clear(); escapeAt = 0; }
   ui.changed();
 };
-net.onGiant = () => ui.note(`A giant is somewhere on the island. Worth ${KINDS[GIANT].worth} kills, but hit it at 60 km/h or more.`, 5000);
+net.onRare = (id) => { const { name, worth, crush } = zombieInfo(id); ui.note(`A ${name.toLowerCase()} is somewhere on the island. Worth ${worth} kills, but hit it at ${Math.round(crush * 0.36) * 10} km/h or more.`, 5000); };
 net.onHit = (h) => {
-  const mine = h.by === net.id, by = net.remotes.get(h.by)?.sample(net.now());
+  const mine = h.by === net.id, kind = zombieInfo(h.kind), by = net.remotes.get(h.by)?.sample(net.now());
   const p = crowd.crush(h.z, performance.now(), mine ? car.v : by?.v ?? [0, 0, 0], world);
-  if (p) { const v = mine ? car.v : by?.v ?? [0, 0, 0]; dust.splat(p, v, h.kind); ears.crushed(p, h.kind, Math.hypot(...v), mine); }
-  if (mine) ui.pop(`+${KINDS[h.kind].worth}${h.kind === GIANT ? " GIANT" : ""}`);
+  if (p) { const v = mine ? car.v : by?.v ?? [0, 0, 0]; dust.splat(p, v, kind); ears.crushed(p, kind, Math.hypot(...v), mine); }
+  if (mine) ui.pop(`+${kind.worth}${kind.rare ? ` ${kind.name.toUpperCase()}` : ""}`);
   ui.players();
 };
 net.onPlayers = () => {
@@ -207,9 +208,9 @@ function hitZombies(seen: ReturnType<typeof crowd.sample>, now: number) {
     const what = impact(s.kind, s.st === DOWN, speed);
     if (what === "crush") {
       const p = crowd.crush(s.id, now, car.v, world, s);
-      if (p) { dust.splat(p, car.v, s.kind); ears.crushed(p, s.kind, speed, true); jolt(s.kind === GIANT ? 0.8 : 0.32); const k = s.kind === GIANT ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
+      if (p) { dust.splat(p, car.v, s.kind); ears.crushed(p, s.kind, speed, true); jolt(s.kind.big ? 0.8 : 0.32); const k = s.kind.big ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
     } else if (what === "knock" && s.st !== DOWN && now - l.bumped > 1500) {
-      l.bumped = now; ears.toppled(s.id, [s.x, world.ground(s.x, s.z).h, s.z], s.kind, speed, true); const k = s.kind === GIANT ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
+      l.bumped = now; ears.toppled(s.id, [s.x, world.ground(s.x, s.z).h, s.z], s.kind, speed, true); const k = s.kind.big ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
     }
   }
 }

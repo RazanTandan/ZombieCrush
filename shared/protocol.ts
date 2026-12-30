@@ -26,8 +26,10 @@ export type ToClient =
   | { t: "welcome"; id: number; code: string; players: Player[] }
   | { t: "players"; players: Player[] }
   | { t: "round"; at: number; round: Round }
-  | { t: "hit"; z: number; kind: number; by: number; kills: number }
-  | { t: "giant" }
+  /** kind: the id of a type from zombies/list.ts */
+  | { t: "hit"; z: number; kind: string; by: number; kills: number }
+  /** a rare one has appeared */
+  | { t: "rare"; kind: string }
   /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message. */
   | { t: "snap"; at: number; cars: [number, Wire][]; z?: number[] }
   | { t: "fix"; s: Wire }

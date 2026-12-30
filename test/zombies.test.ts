@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { newCar, forwardSpeed, stepCar, STEP } from "../shared/car";
 import { fromYaw, rng, rotate, type Vec3 } from "../shared/math";
 import { World } from "../shared/world";
-import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER } from "../shared/zombies";
+import { CHASE, DOWN, HOLD } from "../shared/zombies";
+import { zombieInfo, type ZombieInfo } from "../zombies/list";
 import { hidingSpots, Horde, type CarView } from "../server/horde";
 
 const world = new World(), spots = hidingSpots(world);
@@ -14,7 +15,8 @@ const empty = () => new Horde(world, spots, 0, rng(5));
 /** Runs the horde without adding new zombies. */
 const run = (h: Horde, from: number, sec: number, cars: CarView[], each?: () => void) => { let t = from; for (; t < from + sec * 1000; t += 50) { h.tick(t, 0.05, cars, 0, false); each?.(); } return t; };
 /** Drives a car over one zombie at a speed, and returns the zombie and what was crushed. */
-function hit(kind: number, speed: number, down = false) {
+const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
+function hit(kind: ZombieInfo, speed: number, down = false) {
   const h = empty(), p = here(), z = h.add(kind, p[0], p[2] + 6);
   z.until = 1e9; h.tick(1000, 0.001, [], 0, false);
   if (down) { z.st = DOWN; z.until = 1e9; }
@@ -90,7 +92,7 @@ test("runners dodge some fast cars", () => {
 
 test("one giant at a time, first after about a minute or two", () => {
   const h = empty(), c = view({ safeUntil: 1e12 }); let first = 0;
-  for (let t = 0; t < 300000; t += 50) { h.tick(t, 0.05, [c], 40, false); const n = h.list.filter((z) => z.kind === GIANT).length; assert.ok(n <= 1); if (n && !first) { first = t; assert.ok(h.giantSpawned); } }
+  for (let t = 0; t < 300000; t += 50) { h.tick(t, 0.05, [c], 40, false); const n = h.list.filter((z) => z.kind === GIANT).length; assert.ok(n <= 1); if (n && !first) { first = t; assert.deepEqual(h.arrived, [GIANT]); } }
   assert.ok(first >= 60000 && first <= 110000, `first at ${first}`);
 });
 

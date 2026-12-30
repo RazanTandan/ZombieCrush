@@ -3,7 +3,7 @@ import { carInfo } from "../../cars/list";
 import { forwardSpeed, HX, HZ } from "../../shared/car";
 import { add, clamp, dot, lerp, rotate, type Quat, type Vec3 } from "../../shared/math";
 import { HALF, N, type World } from "../../shared/world";
-import { GIANT } from "../../shared/zombies";
+import type { ZombieInfo } from "../../zombies/list";
 import { CLOD, CLOUD, FIRE, SMOKE, SPECK } from "./trail";
 
 const DUST: Vec3 = [0.66, 0.48, 0.35], GOO: Vec3 = [0.2, 0.3, 0.07], DARK: Vec3 = [0.23, 0.14, 0.1];
@@ -133,8 +133,8 @@ export class Dust {
       this.add(p[0] + jit() * 0.3, p[1] + 0.08, p[2] + jit() * 0.3, v[0] * (0.35 + Math.random() * 0.4) + jit() * 3.4, 1.8 + Math.random() * 3, v[2] * (0.35 + Math.random() * 0.4) + jit() * 3.4, 0.5 + Math.random() * 0.5, 0.06 + Math.random() * Math.random() * 0.17, 0, 0.95, [s.col[0] * c, s.col[1] * c, s.col[2] * c], 14);
     }
   }
-  splat(p: Vec3, v: Vec3, kind: number) {
-    const big = kind === GIANT ? 2.2 : 1;
+  splat(p: Vec3, v: Vec3, kind: ZombieInfo) {
+    const big = kind.big ? 2.2 : 1;
     if (this.rich) this.puff(p, [v[0] * 0.35, 0, v[2] * 0.35], big * 1.1, 9);
     for (let i = 0; i < 16 * big; i++) this.add(p[0] + jit() * big, p[1] + (0.4 + Math.random()) * big, p[2] + jit() * big, v[0] * 0.6 + jit() * 9, 2 + Math.random() * 5, v[2] * 0.6 + jit() * 9,
       0.5 + Math.random() * 0.5, (0.14 + Math.random() * 0.22) * big * (this.rich ? 0.5 : 1), 0, 0.95, this.rich ? DARK : GOO, 15);

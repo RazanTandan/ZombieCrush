@@ -1,7 +1,8 @@
 // The sounds themselves (no broken numbers, no clicks, equally loud) and the rules for playing them. What they sound like can only be judged by ear: http://localhost:5757/?sounds
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../shared/zombies";
+import { CHASE, DOWN, HOLD, WANDER } from "../shared/zombies";
+import { zombieInfo, type ZombieInfo } from "../zombies/list";
 import { CARS } from "../cars/list";
 import type { Seen } from "../client/crowd";
 import { Ears, vague } from "../client/sound/ears";
@@ -49,7 +50,8 @@ function listen() {
   const ears = new Ears(mixer as any, { ground: () => ({ h: 0, n: [0, 1, 0] }), height: new Float32Array(257 * 257).fill(5), props: [[30, 10], [-20, 40], [50, -30]].map(([x, z]) => ({ type: "pine", x, y: 5, z })) } as any); ears.me = 1; const go = (seconds: number, zombies: Seen[] = []) => { for (let i = 0; i < seconds * 60; i++) ears.frame([0, 2, 0], [0, 2, 10], 1 / 60, zombies); };
   return { ears, calls, ducks, go, names: () => calls.map((c) => c.name) };
 }
-const zombie = (id: number, kind: number, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: 1, spot: 0, speed: 0 });
+const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
+const zombie = (id: number, kind: ZombieInfo, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: 1, spot: 0, speed: 0 });
 const count = (names: string[], n: string) => names.filter((x) => x === n).length;
 
 test("a crush has three layers at once, louder and deeper at speed, and the engine steps back", () => {

@@ -1,10 +1,12 @@
-// Is every car complete, is it in its list, and does no other car use its id? npm test runs this first, so a mistake gets a clear message here instead of a strange error later.
+// Is every car and every type of zombie complete, is it in its list, and does no other one use its id? npm test runs this first, so a mistake gets a clear message here instead of a strange error later.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { PAINT, type CarModel } from "../cars/parts";
 import { Shape } from "../client/graphics/shape";
+import { RECIPES } from "../client/sound/recipes";
 import { COLOR_NAMES } from "../shared/protocol";
+import type { ZombieInfo } from "../zombies/list";
 
 /** Shows all mistakes at once, one on each line, and nothing else. */
 const report = (wrong: string[]) => { if (wrong.length) { const e = new Error(`\n\n  ${wrong.join("\n  ")}\n`); e.stack = e.message; throw e; } };
@@ -46,6 +48,20 @@ test("every car is complete, and no two share an id", async () => {
     for (const [n, r] of [["plainWheel", Math.max(...round.pos.map((y, i) => (i % 3 === 1 ? Math.hypot(y, round.pos[i + 1]) : 0)))], ["wheel", wheel.r]] as const) if (Math.abs(r - wheelRadius) > 0.03) wrong.push(`${at}/model.ts: the radius of ${n} is ${r.toFixed(2)}, but wheelRadius is ${wheelRadius}. The car would float or sink into the ground.`);
     return wrong;
   }));
+});
+
+test("every type of zombie is complete, and no two share an id", async () => {
+  const all = await parts("zombies", "ZOMBIES"), first = (await import("../zombies/list")).ZOMBIES[0].id, sum = all.reduce((s, { info }) => s + (info.share ?? 0), 0);
+  report(all.flatMap(({ f, at, info, model }: { f: string; at: string; info: ZombieInfo; model: any }) => {
+    const wrong = (["r", "scale", "speed", "crush", "knock", "worth", "weight", "grip"] as const).filter((n) => !(info[n] > 0)).map((n) => `${at}/info.ts has no ${n}. It has to be a number above 0.`);
+    for (const n of ["shirts", "plainShirts", "tall", "broad"]) if (!model[n]?.length) wrong.push(`${at}/model.ts has no ${n}`);
+    for (const n of ["wander", "chase", "hang", "fall", "death"] as const) if (!RECIPES[info.voice?.[n]?.[0]]) wrong.push(`${at}/info.ts: voice has no ${n} with the name of a sound from client/sound/recipes.ts`);
+    if (f !== first && !info.share && !info.rare) wrong.push(`${at}/info.ts: this type never appears. Give it a share or rare.`);
+    if (f === first && (info.share || info.rare)) wrong.push(`${at}/info.ts: the first type in zombies/list.ts is all the rest, so it can't have share or rare`);
+    if (info.knock > info.crush) wrong.push(`${at}/info.ts: knock has to be lower than crush`);
+    return wrong;
+  }));
+  report(sum < 1 ? [] : [`zombies/: all shares together are ${sum.toFixed(2)}. They have to stay below 1, because the first type is all the rest.`]);
 });
 
 test("the server never loads drawing code", async () => {

@@ -54,7 +54,7 @@ function tabKey() {
 
 export class Net {
   crowd = new Crowd(); round: Round = { phase: "lobby", until: 0, mins: 5, frenzy: 0, host: 0 }; private key = tabKey();
-  onRound = (_was: Round["phase"]) => {}; onHit = (_: { z: number; kind: number; by: number; kills: number }) => {}; onGiant = () => {};
+  onRound = (_was: Round["phase"]) => {}; onHit = (_: { z: number; kind: string; by: number; kills: number }) => {}; onRare = (_kind: string) => {};
   ws?: WebSocket; id = 0; code = ""; players: Player[] = []; remotes = new Map<number, Remote>();
   ping = 0; private offset: number | null = null; private who = { name: "", color: 0, car: "" }; private tries = 0;
   onJoin = () => {}; onError = (_: string) => {}; onPlayers = () => {}; onLink = (_: boolean) => {}; onFix = (_: Wire) => {};
@@ -104,7 +104,7 @@ export class Net {
     } else if (m.t === "hit") {
       const p = this.players.find((x) => x.id === m.by); if (p) p.kills = m.kills;
       this.onHit(m);
-    } else if (m.t === "giant") this.onGiant();
+    } else if (m.t === "rare") this.onRare(m.kind);
     else if (m.t === "pong") this.ping = Math.round(performance.now() - m.at);
     else if (m.t === "fix") this.onFix(m.s);
     else if (m.t === "error") {

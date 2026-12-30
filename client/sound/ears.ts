@@ -5,9 +5,10 @@ import { add, clamp, lerp, rotate, type Quat, type Vec3 } from "../../shared/mat
 import { HALF, N, type World } from "../../shared/world";
 import { blend, Drive } from "./gears";
 import { FIRE } from "./rates";
-import type { Ear, Sound } from "./mixer";
+import type { Ear, Play, Sound } from "./mixer";
 import type { Round } from "../../shared/protocol";
-import { CHASE, DOWN, GIANT, HOLD, RUNNER, SPOTS, WANDER } from "../../shared/zombies";
+import { CHASE, DOWN, HOLD, SPOTS, WANDER } from "../../shared/zombies";
+import type { Voice, ZombieInfo } from "../../zombies/list";
 import type { Seen } from "../crowd";
 
 const ramp = (a: number, b: number, x: number) => clamp((x - a) / (b - a), 0, 1);
@@ -64,49 +65,51 @@ export class Ears {
   private states = new Map<number, number>(); private growlAt = 1; private snarlAt = 0; private giantAt = 0; private scratchAt = 0; private hitAt = new Map<number, number>();
   private deaths: number[] = []; private rest = 0; private restAt: Vec3 = [0, 0, 0]; private mashAt = -9;
 
+  /** Plays the voice of a zombie: as loud as o says, and a little different for some types. */
+  private say([name, louder = 0, rate = 1]: Voice, o: Play) { this.sound.play(name, { ...o, loud: o.loud + louder, rate }); }
   /** A zombie is crushed. own: by the player, then it is played at once and full. speed: of the car, in m/s. version: which voice, only for the test page. */
-  crushed(p: Vec3, kind: number, speed: number, own: boolean, version?: number) {
-    const S = this.sound, k = ramp(8, 33, speed), at: Vec3 = [p[0], p[1] + 1, p[2]], place = { bus: "effects" as const, at, near: own ? 14 : 9, far: 130 }, less = own ? 0 : -8; if (own) { this.lastCrash = { t: this.time, p: [...p] }; S.duck(kind === GIANT ? 11 : 7, kind === GIANT ? 0.9 : 0.4); }
+  crushed(p: Vec3, { big, voice }: ZombieInfo, speed: number, own: boolean, version?: number) {
+    const S = this.sound, k = ramp(8, 33, speed), at: Vec3 = [p[0], p[1] + 1, p[2]], place = { bus: "effects" as const, at, near: own ? 14 : 9, far: 130 }, less = own ? 0 : -8; if (own) { this.lastCrash = { t: this.time, p: [...p] }; S.duck(big ? 11 : 7, big ? 0.9 : 0.4); }
     this.deaths = this.deaths.filter((t) => t > this.time - 0.5);
-    if (kind === GIANT) { // worth many kills: everyone around hears it
-      S.play("giant", { ...place, near: own ? 20 : 32, far: 230, loud: -10, vary: 0.04, version, keep: true }); S.play("impact", { ...place, loud: -10 + less, rate: 0.7 }); S.play("mash", { ...place, loud: -12 + less, rate: 0.8 }); return;
+    if (big) { // everyone around hears it
+      this.say(voice.death, { ...place, near: own ? 20 : 32, far: 230, loud: -10, vary: 0.04, version, keep: true }); S.play("impact", { ...place, loud: -10 + less, rate: 0.7 }); S.play("mash", { ...place, loud: -12 + less, rate: 0.8 }); return;
     }
     if (this.deaths.length >= (own ? DEATHS : DEATHS - 1)) { this.rest++; this.restAt = at; return; } // the rest becomes one bigger crunch
-    this.deaths.push(this.time); const runner = kind === RUNNER, late = 0.015 + Math.random() * 0.05;
+    this.deaths.push(this.time); const late = 0.015 + Math.random() * 0.05;
     S.play("impact", { ...place, loud: lerp(-14, -9, k) + less, rate: lerp(1.22, 0.78, k), keep: own });
     S.play("crunch", { ...place, loud: -14 + less, vary: 0.1, wait: 0.008 + Math.random() * 0.02, keep: own });
-    S.play(runner ? "runner" : "walker", { ...place, loud: (runner ? -19 : -15) + less, vary: 0.08, wait: late, version });
+    this.say(voice.death, { ...place, loud: -15 + less, vary: 0.08, wait: late, version });
   }
   /** Run over too slowly: it is down, but not dead. */
-  toppled(id: number, p: Vec3, kind: number, speed: number, own: boolean) {
-    if (this.time - (this.hitAt.get(id) ?? -9) < 1.6) return; this.hitAt.set(id, this.time); const S = this.sound, big = kind === GIANT, place = { bus: "effects" as const, at: [p[0], p[1] + 1, p[2]] as Vec3, near: own ? 14 : 9, far: big ? 150 : 90 }, less = own ? 0 : -8;
+  toppled(id: number, p: Vec3, { big, voice }: ZombieInfo, speed: number, own: boolean) {
+    if (this.time - (this.hitAt.get(id) ?? -9) < 1.6) return; this.hitAt.set(id, this.time); const S = this.sound, place = { bus: "effects" as const, at: [p[0], p[1] + 1, p[2]] as Vec3, near: own ? 14 : 9, far: big ? 150 : 90 }, less = own ? 0 : -8;
     if (own) { this.lastCrash = { t: this.time, p: [...p] }; S.duck(4, 0.25); }
-    S.play("topple", { ...place, loud: lerp(-19, -14, ramp(3, 12, speed)) + less, rate: big ? 0.7 : 1 }); S.play(big ? "rumble" : "grunt", { ...place, loud: (big ? -14 : -17) + less, rate: big ? 1.35 : kind === RUNNER ? 1.55 : 1, vary: 0.08, wait: 0.07 + Math.random() * 0.06 });
+    S.play("topple", { ...place, loud: lerp(-19, -14, ramp(3, 12, speed)) + less, rate: big ? 0.7 : 1 }); this.say(voice.fall, { ...place, loud: -17 + less, vary: 0.08, wait: 0.07 + Math.random() * 0.06 });
   }
 
   /** All zombies this player knows about: they growl, chase and scratch. */
   private horde(zombies: Seen[], dt: number) {
     const S = this.sound, [ex, , ez] = this.ear.p, far = (z: Seen) => Math.hypot(z.x - ex, z.z - ez), quiet: Seen[] = [], angry: Seen[] = [], hanging: Seen[] = [], giants: Seen[] = [], states = new Map<number, number>();
     const at = (z: Seen, share: number): Vec3 => { const [x, y] = vague(z.id, z.x, z.z, this.ear.p, share); return [x, this.world.ground(x, y).h + 1.5, y]; }, some = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
-    const voice = (z: Seen, loud: number) => S.play(z.kind === RUNNER ? "shriek" : "snarl", { bus: "effects", at: at(z, 0.12), near: 12, far: 70, loud: z.kind === RUNNER ? loud - 4 : loud, vary: 0.1 });
+    const voice = (z: Seen, loud: number) => this.say(z.kind.voice.chase, { bus: "effects", at: at(z, 0.12), near: 12, far: 70, loud, vary: 0.1 });
     for (const z of zombies) {
       const was = this.states.get(z.id); states.set(z.id, z.st);
-      if (z.kind === GIANT) giants.push(z); else if (z.st === WANDER) quiet.push(z); else if (z.st === CHASE) angry.push(z); if (z.st === HOLD) hanging.push(z);
+      if (z.kind.big) giants.push(z); else if (z.st === WANDER) quiet.push(z); else if (z.st === CHASE) angry.push(z); if (z.st === HOLD) hanging.push(z);
       if (was === undefined || was === z.st) continue;
       if (z.st === DOWN) this.toppled(z.id, [z.x, this.world.ground(z.x, z.z).h, z.z], z.kind, 6, false);
-      else if (z.st === CHASE && was === WANDER && z.kind !== GIANT && far(z) < 50 && this.snarlAt < 0.8) { voice(z, -15); this.snarlAt = 1.6 + Math.random(); }
+      else if (z.st === CHASE && was === WANDER && !z.kind.big && far(z) < 50 && this.snarlAt < 0.8) { voice(z, -15); this.snarlAt = 1.6 + Math.random(); }
       else if (z.st === HOLD) S.play("impact", { bus: "effects", at: this.on(z), near: 9, far: 80, loud: -20, rate: 1.3, cut: 2000 });
-      if (z.kind === GIANT && z.st === CHASE && was === WANDER) this.giantAt = Math.min(this.giantAt, 0.2);
+      if (z.kind.big && z.st === CHASE && was === WANDER) this.giantAt = Math.min(this.giantAt, 0.2);
     }
     this.states = states; if (this.hitAt.size > 60) for (const [id, t] of this.hitAt) if (this.time - t > 5) this.hitAt.delete(id);
     // Wandering ones: a growl now and then, more often when there are many. The nearer of two is chosen.
     if ((this.growlAt -= dt) <= 0) {
-      this.growlAt = (3.5 + 8 / (quiet.length + 2)) * (0.7 + Math.random() * 0.7); if (quiet.length) { const a = some(quiet), b = some(quiet), z = far(a) < far(b) ? a : b; S.play(z.kind === RUNNER ? "hiss" : "growl", { bus: "effects", at: at(z, 0.4), near: 24, far: 175, loud: -12, vary: 0.1 }); }
+      this.growlAt = (3.5 + 8 / (quiet.length + 2)) * (0.7 + Math.random() * 0.7); if (quiet.length) { const a = some(quiet), b = some(quiet), z = far(a) < far(b) ? a : b; this.say(z.kind.voice.wander, { bus: "effects", at: at(z, 0.4), near: 24, far: 175, loud: -12, vary: 0.1 }); }
     }
     if ((this.snarlAt -= dt) <= 0) { const close = angry.filter((z) => far(z) < 45); this.snarlAt = close.length ? (1.8 + 4 / (close.length + 1)) * (0.7 + Math.random() * 0.6) : 0.2; if (close.length) voice(some(close), -16); }
-    if ((this.giantAt -= dt) <= 0) { this.giantAt = 0.5; const z = some(giants); if (z && z.st !== DOWN) { const wild = z.st !== WANDER; S.play(wild ? "roar" : "rumble", { bus: "effects", at: at(z, wild ? 0.12 : 0.4), near: wild ? 26 : 34, far: 200, loud: wild ? -13 : -10, vary: 0.06, keep: true }); this.giantAt = (wild ? 3.5 : 7) + Math.random() * 4; } }
+    if ((this.giantAt -= dt) <= 0) { this.giantAt = 0.5; const z = some(giants); if (z && z.st !== DOWN) { const wild = z.st !== WANDER; this.say(wild ? z.kind.voice.chase : z.kind.voice.wander, { bus: "effects", at: at(z, wild ? 0.12 : 0.4), near: wild ? 26 : 34, far: 200, loud: wild ? -13 : -10, vary: 0.06, keep: true }); this.giantAt = (wild ? 3.5 : 7) + Math.random() * 4; } }
     // The ones that hang on a car scratch on its metal
-    if ((this.scratchAt -= dt) <= 0) { this.scratchAt = 0.15; const z = some(hanging); if (z) { const own = z.car === this.me; S.play("scratch", { bus: "effects", at: this.on(z), near: own ? 12 : 6, far: 70, loud: own ? -20 : -26, rate: z.kind === GIANT ? 0.6 : 1, vary: 0.15 }); if (Math.random() < 0.25) S.play(z.kind === GIANT ? "roar" : z.kind === RUNNER ? "shriek" : "snarl", { bus: "effects", at: this.on(z), near: own ? 12 : 6, far: 70, loud: z.kind === RUNNER ? -24 : -21, vary: 0.1, wait: 0.15 }); this.scratchAt = (0.9 + 0.9 / hanging.length) * (0.7 + Math.random() * 0.6); } }
+    if ((this.scratchAt -= dt) <= 0) { this.scratchAt = 0.15; const z = some(hanging); if (z) { const own = z.car === this.me; S.play("scratch", { bus: "effects", at: this.on(z), near: own ? 12 : 6, far: 70, loud: own ? -20 : -26, rate: z.kind.big ? 0.6 : 1, vary: 0.15 }); if (Math.random() < 0.25) this.say(z.kind.voice.hang, { bus: "effects", at: this.on(z), near: own ? 12 : 6, far: 70, loud: -21, vary: 0.1, wait: 0.15 }); this.scratchAt = (0.9 + 0.9 / hanging.length) * (0.7 + Math.random() * 0.6); } }
     // More deaths than fit: one bigger crunch, which grows with their number
     if (this.rest && this.time - this.mashAt > 0.2) { S.play("mash", { bus: "effects", at: this.restAt, near: 14, far: 130, loud: -16 + Math.min(4, this.rest), keep: true }); this.rest = 0; this.mashAt = this.time; }
   }

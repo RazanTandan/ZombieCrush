@@ -134,7 +134,7 @@ function move(room: Room, c: Conn, s: unknown, seen: unknown, reset: boolean) {
   const at = typeof seen === "number" && Number.isFinite(seen) ? Math.min(now, Math.max(now - 700, seen)) : now;
   for (const h of room.horde.strike(c, from, at, now)) {
     c.kills += h.worth;
-    all(room, { t: "hit", z: h.z, kind: h.kind, by: c.id, kills: c.kills });
+    all(room, { t: "hit", z: h.z, kind: h.kind.id, by: c.id, kills: c.kills });
   }
 }
 
@@ -188,7 +188,7 @@ setInterval(() => {
     if (horde && active.length) {
       const frenzy = round.until - at < round.frenzy, target = (34 + 6 * active.length) * (frenzy ? 1.5 : 1) * TEST_ZOMBIES;
       horde.tick(at, dt, active, target, frenzy);
-      if (horde.giantSpawned) all(room, { t: "giant" });
+      for (const kind of horde.arrived) all(room, { t: "rare", kind: kind.id });
     }
     const cars = active.map((c): [number, Wire] => [c.id, c.state!]), plain = JSON.stringify({ t: "snap", at, cars } satisfies ToClient);
     // Skip anyone whose connection is backed up, instead of queueing old positions.

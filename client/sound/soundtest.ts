@@ -4,13 +4,15 @@ import { CARS, type CarInfo } from "../../cars/list";
 import { fromYaw, lerp, type Vec3 } from "../../shared/math";
 import type { Round } from "../../shared/protocol";
 import type { World } from "../../shared/world";
-import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../../shared/zombies";
+import { CHASE, DOWN, HOLD, WANDER } from "../../shared/zombies";
+import { zombieInfo, type ZombieInfo } from "../../zombies/list";
 import type { Seen } from "../crowd";
 import { Ears } from "./ears";
 import { NAMES, RECIPES, type Recipe, type SoundName } from "./recipes";
 import { MOST, START, type Bus, type Sound } from "./mixer";
 import { loudness, path } from "./tone";
 
+const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
 /** say: shows what is played now */
 interface Game { ears: Ears; at: Vec3; world: World; say: (text: string) => void }
 /** A short piece of the game, played with the real code. step is called for every picture. */
@@ -28,7 +30,7 @@ const still = (name: string, hint: string, seconds: number, more: Scene["step"])
 
 /** Hits, one after the other, at the front of the moving car. */
 const hits = (name: string, hint: string, seconds: number, every: number, many: number, hit: (i: number, g: Game, p: Vec3) => void): Scene => still(name, hint, seconds, (t, dt, g) => { for (let i = 0; i < many; i++) if (once(t, dt, 0.7 + i * every)) hit(i, g, [g.at[0], g.at[1] - 0.8, g.at[2] + 2.6]); });
-const zombie = (id: number, kind: number, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: st === HOLD ? 1 : 0, spot: id % 4, speed: 2 });
+const zombie = (id: number, kind: ZombieInfo, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: st === HOLD ? 1 : 0, spot: id % 4, speed: 2 });
 /** Standing still among zombies. */
 const among = (name: string, hint: string, seconds: number, zombies: (t: number) => Seen[], v = 0): Scene => ({ name, hint, seconds, step: (t, dt, { ears, at }) => { ears.me = 1; ears.pedal = v ? 1 : 0; ears.car({ id: 1, type: "buggy", p: at, q: fromYaw(0), v: [0, 0, v], slide: 0, push: 0, down: true }); ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt, zombies(t)); } });
 const ring = (n: number, near: number, far: number, st: number, kind = (i: number) => (i % 5 === 4 ? RUNNER : WALKER)) => Array.from({ length: n }, (_, i) => { const a = i * 2.4, d = near + ((far - near) * ((i * 7) % n)) / n; return zombie(10 + i, kind(i), st, PLACE[0] + Math.sin(a) * d, PLACE[2] + Math.cos(a) * d); });

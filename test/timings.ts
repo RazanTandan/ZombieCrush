@@ -10,7 +10,8 @@ import { newCar, STEP, stepCar } from "../shared/car";
 import { fromYaw } from "../shared/math";
 import { pack } from "../shared/protocol";
 import { World } from "../shared/world";
-import { CHASE, GIANT, RUNNER, WALKER, WANDER } from "../shared/zombies";
+import { CHASE, WANDER } from "../shared/zombies";
+import { ZOMBIES, zombieInfo, type ZombieInfo } from "../zombies/list";
 import { browser, stage, wait } from "./stage";
 
 const [label = "now", levels = "low,medium,high", gpu = "fast", dir] = process.argv.slice(2), world = new World(), W = 1920, H = 1080;
@@ -20,7 +21,8 @@ const start = { x: 6, z: -66, yaw: 0 }, mid = { x: 14, z: -78 }, ride: number[][
 for (let i = 0; i < 80 / STEP; i++) { if (i % 6 === 0) ride.push(pack(car.p, car.q, car.v, car.steer, car.slide) as number[]); stepCar(car, { throttle: 1, steer: 1, handbrake: false }, world); }
 
 // ---------- the zombies: the most the server ever makes for 6 players. The same every time. ----------
-let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), horde: { a: number; r: number; kind: number }[] = [];
+const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), horde: { a: number; r: number; kind: ZombieInfo }[] = [];
 while (horde.length < 106) {
   const n = horde.length, r = n < 30 ? 14 + rnd() * 24 : n < 66 ? 38 + rnd() * 35 : 73 + rnd() * 60, a = rnd() * 6.28;
   if (world.ground(mid.x + Math.sin(a) * r, mid.z + Math.cos(a) * r).h > 1) horde.push({ a, r, kind: n === 5 ? GIANT : rnd() < 0.22 ? RUNNER : WALKER });
@@ -36,7 +38,7 @@ const server = await stage({
       cars: players.slice(1).map((_, i): [number, number[]] => [i + 2, SLIDE ? slid(t, i + 1) : at(t + [0.75, 1.3, 1.9, -0.9, 3][i])]),
       z: horde.flatMap(({ a, r, kind }, i) => { // they walk in circles around the cars
         const speed = i < 30 ? 4 : 1.2, b = a + (((i & 1) * 2 - 1) * t * speed) / r, x = mid.x + Math.sin(b) * r, z = mid.z + Math.cos(b) * r;
-        return [i + 1, kind * 8 + (i < 30 ? CHASE : WANDER), Math.round(x * 10), Math.round(z * 10), Math.round(((b + ((i & 1) * 2 - 1) * 1.57) / 6.2832) * 64) & 63, 0, 0];
+        return [i + 1, ZOMBIES.indexOf(kind) * 8 + (i < 30 ? CHASE : WANDER), Math.round(x * 10), Math.round(z * 10), Math.round(((b + ((i & 1) * 2 - 1) * 1.57) / 6.2832) * 64) & 63, 0, 0];
       }),
     };
   },

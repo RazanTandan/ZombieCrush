@@ -1,0 +1,53 @@
+// All types of zombies.
+// To add one: copy a folder next to this file, change it, and add one line at the end of the list below. CONTRIBUTING.md explains every step.
+// The server reads this file too, so there is no drawing code here. That is in the model.ts of each type. What zombies do is in server/horde.ts.
+import type { SoundName } from "../client/sound/recipes";
+
+/** What every info.ts must contain: the facts about one type. The server decides with these numbers, and the browser shows a hit with the same ones. */
+export interface ZombieInfo {
+  /** The name of the folder. */
+  id: string;
+  /** What players read when it is a rare one. */
+  name: string;
+
+  /** How many of all zombies are of this type: 0.22 is 22 of 100. The first type in the list has no number: it is all the rest. */
+  share?: number;
+  /** Instead of a share: it comes alone, one at a time, and everyone is told. In seconds: the first one comes between the two numbers of first, the next one when the last one has been gone for as long as again. */
+  rare?: { first: [number, number]; again: number };
+
+  /** Half its width in metres, for hits. */
+  r: number;
+  /** Its size: 1 is a grown-up. */
+  scale: number;
+  /** How fast it chases a car, in m/s. */
+  speed: number;
+  /** It jumps out of the way of a fast car. */
+  dodges?: boolean;
+  /** Heavy: slow in everything it does, heard from far away, and hitting it takes much of the car's speed. */
+  big?: boolean;
+
+  /** The speed in m/s that crushes it (10 is 36 km/h), and the speed that only knocks it over. */
+  crush: number; knock: number;
+  /** The speed that crushes it while it lies on the ground. Without this line it is the same as crush. */
+  crushDown?: number;
+  /** How many kills it counts as. */
+  worth: number;
+  /** How much it drags on a car. All zombies on one car together can weigh 4. */
+  weight: number;
+  /** How hard it is to shake off. */
+  grip: number;
+
+  /** What it sounds like: far away, close behind a car, on a car, knocked over, crushed. Keep them soft: the owner wants few and quiet effects. */
+  voice: { wander: Voice; chase: Voice; hang: Voice; fall: Voice; death: Voice };
+}
+/** A sound from client/sound/recipes.ts, how much louder it is in decibels (below 0 is quieter), and how much higher (below 1 is lower). */
+export type Voice = [sound: SoundName, louder?: number, higher?: number];
+
+/** One line for every type. */
+export const ZOMBIES: ZombieInfo[] = [];
+import walker from "./walker/info"; ZOMBIES.push(walker);
+import runner from "./runner/info"; ZOMBIES.push(runner);
+import giant from "./giant/info"; ZOMBIES.push(giant);
+
+/** The facts about one type. An id that doesn't exist becomes the first type. */
+export const zombieInfo = (id: string) => ZOMBIES.find((z) => z.id === id) ?? ZOMBIES[0];
