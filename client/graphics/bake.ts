@@ -2,6 +2,7 @@
 // and the soft darkness on the ground around trees, rocks and houses. Only for looks.
 import { clamp, smooth, type Vec3 } from "../../shared/math";
 import { CELL, HALF, N, type RoadPoint, type World } from "../../shared/world";
+import { OBJECT_MODELS } from "./models";
 
 export const HILL_N = 512, AO_N = 1024, ROAD_N = 1024; // pixels along one side of each map; all cover the whole island square
 
@@ -41,16 +42,11 @@ export function bakeGround(w: World, sun: Vec3): GroundLight {
       open[j * AO_N + i] *= 1 - dark((i + 0.5) * size - HALF - px, (j + 0.5) * size - HALF - pz);
   };
   for (const p of w.props) {
-    const s = p.s, cs = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+    const cs = Math.cos(p.yaw), sn = Math.sin(p.yaw);
     const round = (inner: number, outer: number, most: number) => stamp(p.x, p.z, outer, (x, z) => most * (1 - smooth(inner, outer, Math.hypot(x, z))));
     const box = (hx: number, hz: number, reach: number, most: number) => stamp(p.x, p.z, Math.hypot(hx, hz) + reach, (x, z) =>
       most * (1 - smooth(0, reach, Math.hypot(Math.max(0, Math.abs(x * cs - z * sn) - hx), Math.max(0, Math.abs(x * sn + z * cs) - hz)))));
-    if (p.type === "pine") { round(0, 2.6 * s, 0.5); round(0.25 * s, 0.9 * s, 0.4); }
-    else if (p.type === "palm") { round(0, 3.4 * s, 0.22); round(0.25 * s, 0.9 * s, 0.4); }
-    else if (p.type === "dead") round(0.25 * s, 1.1 * s, 0.5);
-    else if (p.type === "rock") round(0.75 * s, 1.9 * s, 0.6);
-    else if (p.type === "house") box(3.6 * s, 2.8 * s, 2.4, 0.65);
-    else box(0.95, 2.05, 0.9, 0.75);
+    OBJECT_MODELS[p.type].dark(p.s, round, box);
   }
   const M = N + 1, land = new Float32Array(M * M * 4), h = (i: number, j: number) => H[clamp(j, 0, N) * M + clamp(i, 0, N)];
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {

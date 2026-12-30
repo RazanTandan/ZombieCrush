@@ -1,11 +1,16 @@
-// Is every car and every type of zombie complete, is it in its list, and does no other one use its id? npm test runs this first, so a mistake gets a clear message here instead of a strange error later.
+// Is every car, every type of zombie and every object complete, is it in its list, and does no other one use its id? npm test runs this first, so a mistake gets a clear message here instead of a strange error later.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { PAINT, type CarModel } from "../cars/parts";
+import { Mesh } from "../client/graphics/mesh";
 import { Shape } from "../client/graphics/shape";
 import { RECIPES } from "../client/sound/recipes";
+import type { ObjectInfo } from "../objects/list";
+import type { ObjectModel } from "../objects/parts";
+import { rng } from "../shared/math";
 import { COLOR_NAMES } from "../shared/protocol";
+import { World } from "../shared/world";
 import type { ZombieInfo } from "../zombies/list";
 
 /** Shows all mistakes at once, one on each line, and nothing else. */
@@ -14,8 +19,11 @@ const missing = (o: any, names: string[]) => names.filter((n) => typeof o[n] !==
 /** Measures a detailed model instead of drawing it. r: how far it reaches from the axis of a wheel. */
 class Probe extends Shape {
   r = 0; used = new Set<number>(); broken = false;
+  get state() { return !this.verts ? "draws nothing" : this.broken ? "has a corner whose place is not a number" : ""; }
   vert(...a: Parameters<Shape["vert"]>) { const q = this.xf(a[0]); this.r = Math.max(this.r, Math.hypot(q[1], q[2])); this.used.add(this.mat); this.broken ||= !q.every(Number.isFinite); return super.vert(...a); }
 }
+
+const state = (m: Mesh) => !m.pos.length ? "draws nothing" : m.pos.every(Number.isFinite) ? "" : "has a corner whose place is not a number";
 
 /** Looks at all folders in dir and returns the info.ts and model.ts of each. */
 async function parts(dir: string, list: string) {
@@ -43,7 +51,7 @@ test("every car is complete, and no two share an id", async () => {
     if (twin.info !== info) wrong.push(`${at} and ${twin.at} have the same name in the menu, "${info.name}"`);
     if (!COLOR_NAMES.includes(info.color)) wrong.push(`${at}/info.ts: there is no colour "${info.color}". Choose one of ${COLOR_NAMES.join(", ")}.`);
     const { plainBody, plainWheel, wheelRadius } = model as CarModel, body = new Probe(), wheel = new Probe(), plain = plainBody(), round = plainWheel(); (model as CarModel).body(body); (model as CarModel).wheel(wheel);
-    for (const [n, empty, broken] of [["plainBody", !plain.pos.length, !plain.pos.every(Number.isFinite)], ["plainWheel", !round.pos.length, !round.pos.every(Number.isFinite)], ["body", !body.verts, body.broken], ["wheel", !wheel.verts, wheel.broken]] as const) if (empty || broken) wrong.push(`${at}/model.ts: ${n} ${empty ? "draws nothing" : "has a corner whose place is not a number"}`);
+    for (const [n, s] of [["plainBody", state(plain)], ["plainWheel", state(round)], ["body", body.state], ["wheel", wheel.state]]) if (s) wrong.push(`${at}/model.ts: ${n} ${s}`);
     if (!body.used.has(PAINT) || !plain.col.some((v, i) => i % 4 === 3 && v > 0)) wrong.push(`${at}/model.ts: nobody can see the player's colour. Use PAINT in body, and paint 1 in plainBody.`);
     for (const [n, r] of [["plainWheel", Math.max(...round.pos.map((y, i) => (i % 3 === 1 ? Math.hypot(y, round.pos[i + 1]) : 0)))], ["wheel", wheel.r]] as const) if (Math.abs(r - wheelRadius) > 0.03) wrong.push(`${at}/model.ts: the radius of ${n} is ${r.toFixed(2)}, but wheelRadius is ${wheelRadius}. The car would float or sink into the ground.`);
     return wrong;
@@ -62,6 +70,18 @@ test("every type of zombie is complete, and no two share an id", async () => {
     return wrong;
   }));
   report(sum < 1 ? [] : [`zombies/: all shares together are ${sum.toFixed(2)}. They have to stay below 1, because the first type is all the rest.`]);
+});
+
+test("every object is complete, stands somewhere, and no two share an id", async () => {
+  const all = await parts("objects", "OBJECTS"); let world: World; try { world = new World(); } catch (e) { return report([`shared/world.ts: ${(e as Error).message}`]); }
+  report(all.flatMap(({ f, at, info, model }: { f: string; at: string; info: ObjectInfo; model: ObjectModel }) => {
+    const wrong = [...missing(info, ["solid"]).map((n) => `${at}/info.ts has no ${n}`), ...missing(model, ["plain", "detailed", "dark"]).map((n) => `${at}/model.ts has no ${n}`)]; if (wrong.length) return wrong;
+    const solid = info.solid(1), size = "r" in solid ? [solid.r] : solid.box ?? [], plain = new Mesh(), fine = new Probe(), one = { type: f, x: 0, y: 0, z: 0, yaw: 0, s: 1, seed: 1 };
+    if (!size.length || ![...size, solid.top].every((n) => n > 0)) wrong.push(`${at}/info.ts: solid needs r or box, and top. All of them have to be above 0.`);
+    model.plain(plain, rng(1), one); model.detailed(fine, rng(1), one); for (const [n, s] of [["plain", state(plain)], ["detailed", fine.state]]) if (s) wrong.push(`${at}/model.ts: ${n} ${s}`);
+    if (!world.props.some((p) => p.type === f)) wrong.push(`${at} stands nowhere on the island. Say where at the end of scatter() in shared/world.ts.`);
+    return wrong;
+  }));
 });
 
 test("the server never loads drawing code", async () => {

@@ -1,4 +1,5 @@
-// The island. Built from a fixed seed, so every player and the server get the same map.
+// The island. Built from a fixed seed, so every player and the server get the same map. What stands on it is in objects/, and where it stands is in scatter() below.
+import { objectInfo } from "../objects/list";
 import { clamp, lerp, norm, rng, smooth, type Vec3 } from "./math";
 
 export const CELL = 2, N = 256, HALF = (CELL * N) / 2, ISLAND_R = 236;
@@ -58,8 +59,8 @@ function buildRoads(): RoadPoint[] {
 export type Collider =
   | { kind: "circle"; x: number; z: number; r: number; top: number }
   | { kind: "box"; x: number; z: number; hx: number; hz: number; yaw: number; top: number };
-export type PropType = "pine" | "dead" | "palm" | "rock" | "house" | "wreck";
-export interface Prop { type: PropType; x: number; y: number; z: number; yaw: number; s: number; seed: number }
+/** One tree, rock, house or wreck. type: its folder in objects/. s: its size. seed: decides the small differences between two of the same type. */
+export interface Prop { type: string; x: number; y: number; z: number; yaw: number; s: number; seed: number }
 export interface Ground { h: number; n: Vec3 }
 
 export class World {
@@ -138,16 +139,18 @@ export class World {
     }
   }
 
+  /**
+   * Puts everything in its place. The order of the random numbers decides where things stand, so a change in the middle moves the whole island.
+   * New objects therefore go at the end, each in a loop of its own with random numbers of its own.
+   */
   private scatter() {
     const r = rng(20261230), TAU = Math.PI * 2;
     const free = (x: number, z: number, gap: number) => this.props.every((p) => Math.hypot(p.x - x, p.z - z) > gap);
-    const put = (type: PropType, x: number, z: number, yaw: number, s: number) => {
-      const y = this.ground(x, z).h;
+    const put = (type: string, x: number, z: number, yaw: number, s: number) => {
+      const y = this.ground(x, z).h, solid = objectInfo(type).solid(s), top = y + solid.top;
       this.props.push({ type, x, y, z, yaw, s, seed: Math.floor(r() * 1e6) });
-      if (type === "house") this.addCollider({ kind: "box", x, z, hx: 3.6 * s, hz: 2.8 * s, yaw, top: y + 5 }, 5 * s);
-      else if (type === "wreck") this.addCollider({ kind: "box", x, z, hx: 1, hz: 2.1, yaw, top: y + 1.6 }, 2.5);
-      else if (type === "rock") this.addCollider({ kind: "circle", x, z, r: 0.95 * s, top: y + s }, s);
-      else this.addCollider({ kind: "circle", x, z, r: 0.32 * s, top: y + 5 * s }, s);
+      if ("r" in solid) this.addCollider({ kind: "circle", x, z, r: solid.r, top }, Math.max(solid.r, s));
+      else this.addCollider({ kind: "box", x, z, hx: solid.box[0], hz: solid.box[1], yaw, top }, Math.hypot(...solid.box) * 1.1);
     };
     // Abandoned village around the centre crossroads, plus lonely houses by the main road.
     for (let t = 0, n = 0; t < 600 && n < 17; t++) {
@@ -171,8 +174,8 @@ export class World {
       const forest = noise(x / 45, z / 45, 11), k = r();
       if (g.h < 3.2 && coast(x, z) < 0.93) { if (k < 0.5 && free(x, z, 4)) put("palm", x, z, r() * TAU, 0.85 + r() * 0.5); }
       else if (k < 0.16 || g.n[1] < 0.84) { if (free(x, z, 5)) put("rock", x, z, r() * TAU, 0.7 + r() * 1.9); }
-      else if (forest > 0.02 && free(x, z, 3.6)) put(k < 0.82 ? "pine" : "dead", x, z, r() * TAU, 0.8 + r() * 0.7);
-      else if (k > 0.86 && free(x, z, 8)) put("dead", x, z, r() * TAU, 0.8 + r() * 0.6);
+      else if (forest > 0.02 && free(x, z, 3.6)) put(k < 0.82 ? "pine" : "deadtree", x, z, r() * TAU, 0.8 + r() * 0.7);
+      else if (k > 0.86 && free(x, z, 8)) put("deadtree", x, z, r() * TAU, 0.8 + r() * 0.6);
     }
   }
 }

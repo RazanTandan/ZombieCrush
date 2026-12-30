@@ -1,6 +1,7 @@
 // All zombies of one round. Runs only on the server, so nobody can fake kills.
 import { clamp, lerp, rotate, unrotate, type Quat, type Vec3 } from "../shared/math";
 import { HX, HZ } from "../shared/car";
+import { objectInfo } from "../objects/list";
 import type { World } from "../shared/world";
 import { CHASE, DOWN, GRAB_SPEED, HOLD, impact, MAX_HOLD, SEE, SPOTS, touches, WANDER } from "../shared/zombies";
 import { ZOMBIES, type ZombieInfo } from "../zombies/list";
@@ -17,7 +18,7 @@ export interface Hit { z: number; kind: ZombieInfo; worth: number }
 
 /** Hiding places: in the woods, in the village or behind a hill, and always off the roads. */
 export function hidingSpots(world: World): [number, number][] {
-  const out: [number, number][] = [], trees = world.props.filter((p) => p.type === "pine" || p.type === "dead" || p.type === "palm"), houses = world.props.filter((p) => p.type === "house");
+  const out: [number, number][] = [], trees = world.props.filter((p) => objectInfo(p.type).tree), houses = world.props.filter((p) => objectInfo(p.type).building);
   const near = (list: typeof trees, x: number, z: number, r: number) => { let n = 0; for (const p of list) if ((p.x - x) ** 2 + (p.z - z) ** 2 < r * r) n++; return n; };
   for (let x = -230; x <= 230; x += 4) for (let z = -230; z <= 230; z += 4) {
     const g = world.ground(x, z);

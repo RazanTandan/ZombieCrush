@@ -13,7 +13,7 @@ const world = new World();
 
 // ---------- the 4 places: searched on the fixed island, so they are the same every time ----------
 interface Place { x: number; z: number; yaw: number }
-const trees = world.props.filter((p) => p.type === "pine" || p.type === "dead"), houses = world.props.filter((p) => p.type === "house");
+const trees = world.props.filter((p) => p.type === "pine" || p.type === "deadtree"), houses = world.props.filter((p) => p.type === "house");
 const ahead = (s: Place, f: number, left: number): [number, number] => [s.x + Math.sin(s.yaw) * f + Math.cos(s.yaw) * left, s.z + Math.cos(s.yaw) * f - Math.sin(s.yaw) * left];
 const clear = (x: number, z: number, r: number) => world.props.every((p) => Math.hypot(p.x - x, p.z - z) > r + (p.type === "house" ? 4 : 0));
 const inView = (list: typeof trees, s: Place, from: number, to: number) => list.filter((p) => {

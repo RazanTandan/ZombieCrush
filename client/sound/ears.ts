@@ -1,5 +1,6 @@
 // Decides what the player hears: it looks at what the game already knows (cars, zombies, the round) and tells the mixer (mixer.ts) what to play. It changes nothing in the game.
 import { carInfo } from "../../cars/list";
+import { objectInfo } from "../../objects/list";
 import { forwardSpeed, TOP_SPEED } from "../../shared/car";
 import { add, clamp, lerp, rotate, type Quat, type Vec3 } from "../../shared/math";
 import { HALF, N, type World } from "../../shared/world";
@@ -58,7 +59,7 @@ export class Ears {
     if (this.coast) S.hold("sea", "sea", { bus: "island", loud: -30, at: this.coast.at, near: 16, far: 130 });
     if ((this.birdAt -= dt) > 0) return; this.birdAt = 2 + Math.random() * 6;
     // Birds sit in the trees. None of them sings with a zombie around, so silence is a warning.
-    this.trees ??= W.props.filter((p) => p.type !== "house" && p.type !== "wreck" && p.type !== "rock").map((p): Vec3 => [p.x, p.y + 4, p.z]); const sea = this.coast && this.coast.far < 55 && Math.random() < 0.45, near = (a: number, b: number, d: number) => zombies.some((q) => Math.hypot(q.x - a, q.z - b) < d); if (near(x, z, 40)) return;
+    this.trees ??= W.props.filter((p) => objectInfo(p.type).tree).map((p): Vec3 => [p.x, p.y + 4, p.z]); const sea = this.coast && this.coast.far < 55 && Math.random() < 0.45, near = (a: number, b: number, d: number) => zombies.some((q) => Math.hypot(q.x - a, q.z - b) < d); if (near(x, z, 40)) return;
     let at: Vec3 | undefined; if (sea) { const a = Math.random() * 6.28; at = [this.coast!.at[0] + Math.sin(a) * 25, 12, this.coast!.at[2] + Math.cos(a) * 25]; } else for (let i = 0; i < 12 && !at; i++) { const t = this.trees[Math.floor(Math.random() * this.trees.length)], d = t ? Math.hypot(t[0] - x, t[2] - z) : 0; if (t && d > 8 && d < 85) at = t; }
     if (at && !near(at[0], at[2], 45)) S.play(sea ? "gull" : Math.random() < 0.14 ? "crow" : "bird", { bus: "island", at, near: 18, far: 110, loud: sea ? -33 : -29, vary: 0.08 });
   }

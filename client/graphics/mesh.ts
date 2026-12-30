@@ -1,7 +1,7 @@
-// Low-poly model builder: every model in the game is made of coloured triangles here.
+// Builder for the simple models of Low, made of coloured triangles. Also the ground and the simple zombie.
 import type { Block } from "./cull";
-import { mix, rng, type Vec3 } from "../../shared/math";
-import { CELL, HALF, N, noise, type Prop, type World } from "../../shared/world";
+import { mix, type Vec3 } from "../../shared/math";
+import { CELL, HALF, N, noise, type World } from "../../shared/world";
 
 export const hex = (h: string): Vec3 => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as Vec3;
 type Xf = (v: Vec3) => Vec3;
@@ -90,80 +90,7 @@ export function terrainMesh(w: World) {
   return { pos, col, idx, blocks };
 }
 
-const BARK = hex("#5b4433"), DEADWOOD = hex("#7d6a58"), PINE = [hex("#4a5238"), hex("#59603c"), hex("#3f4b35")], PALM = [hex("#6f7d38"), hex("#8a8c40")];
-const STONE = [hex("#8b7f73"), hex("#75695f"), hex("#9b8d7c")], WALL = [hex("#c9b594"), hex("#a9b0a0"), hex("#b98f72"), hex("#b8ab98")], ROOF = [hex("#7b3f2f"), hex("#5a4a42"), hex("#6d5136")];
-const DARK = hex("#241f1d"), PLANK = hex("#6e543c"), RUST = hex("#8a4a2b"), RUST2 = hex("#6b3a24");
-
-function addProp(m: Mesh, p: Prop) {
-  const r = rng(p.seed), pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
-  m.xf = at(p.x, p.y, p.z, p.yaw, p.s);
-  if (p.type === "pine") {
-    const c = pick(PINE), lean = (r() - 0.5) * 0.5;
-    m.cone(0, -0.5, 0, 0.3, 2.2, 0.2, 5, BARK);
-    m.cone(0, 1.4, 0, 1.9, 4.0, 0, 7, c, lean * 0.3);
-    m.cone(lean * 0.2, 2.9, 0, 1.45, 5.4, 0, 7, mix(c, GRASS, 0.18), lean * 0.4);
-    m.cone(lean * 0.4, 4.4, 0, 0.95, 6.8, 0, 6, mix(c, GRASS, 0.34), lean * 0.5);
-  } else if (p.type === "dead") {
-    m.cone(0, -0.5, 0, 0.32, 3.4, 0.15, 5, DEADWOOD, 0.3, 0.1);
-    for (let i = 0; i < 5; i++) {
-      const a = r() * 6.28, y = 1.6 + r() * 1.7, l = 1 + r() * 1.2, k = y / 3.4;
-      m.bar([0.3 * k, y, 0.1 * k], [0.3 * k + Math.cos(a) * l, y + 0.7 + r(), Math.sin(a) * l], 0.07, DEADWOOD);
-    }
-  } else if (p.type === "palm") {
-    let x = 0; const bend = 0.2 + r() * 0.35;
-    for (let i = 0; i < 5; i++) { m.cone(x, i * 1.15 - 0.4, 0, 0.27 - i * 0.025, i * 1.15 + 0.8, 0.21 - i * 0.02, 5, i % 2 ? BARK : DEADWOOD, bend * i * 0.28); x += bend * i * 0.28; }
-    const y = 5.35, c = pick(PALM);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * 6.28 + r() * 0.3, C = Math.cos(a), S = Math.sin(a), dr = 0.7 + r() * 0.8, w = 0.38;
-      const a0: Vec3 = [x, y, 0], mid: Vec3 = [x + C * 1.4, y + 0.45, S * 1.4], tip: Vec3 = [x + C * 2.9, y - dr, S * 2.9];
-      for (const s of [-1, 1]) {
-        const e: Vec3 = [mid[0] - S * w * s, mid[1] - 0.22, mid[2] + C * w * s];
-        m.tri(a0, e, mid, c); m.tri(mid, e, tip, mix(c, DRY, 0.35));
-      }
-    }
-  } else if (p.type === "rock") {
-    const c = pick(STONE), n = 7, ring = (y: number, k: number, j: number): Vec3[] => Array.from({ length: n }, (_, i) => {
-      const a = ((i + j * 0.5) / n) * 6.28, q = k * (0.82 + r() * 0.32); return [Math.cos(a) * q, y + (r() - 0.5) * 0.2, Math.sin(a) * q];
-    });
-    const A = ring(-0.5, 1.05, 0), B = ring(0.45, 0.95, 1), D = ring(1, 0.5, 2), top: Vec3 = [0, 1.15, 0];
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      m.quad(A[i], B[i], B[j], A[j], c); m.quad(B[i], D[i], D[j], B[j], c); m.tri(D[i], top, D[j], mix(c, SAND, 0.2));
-    }
-  } else if (p.type === "house") {
-    const wall = pick(WALL), roof = pick(ROOF), H = 2.9;
-    m.box(0, H / 2 - 0.7, 0, 3.6, H / 2 + 0.7, 2.8, wall);
-    const L = 4, W = 3.25, hole = r() < 0.6;
-    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { // roof in strips, some missing
-      if (hole && r() < 0.28) continue;
-      const x0 = -L + (i * L) / 2, x1 = x0 + L / 2 - 0.04;
-      m.quad([x0, H - 0.25, W * s], [x1, H - 0.25, W * s], [x1, H + 1.75, 0], [x0, H + 1.75, 0], mix(roof, DARK, r() * 0.3));
-    }
-    for (const x of [-3.6, 3.6]) m.tri([x, H, -2.8], [x, H, 2.8], [x, H + 1.6, 0], mix(wall, DARK, 0.12));
-    m.box(0.4, 0.95, 2.82, 0.55, 1.1, 0.05, DARK);
-    for (const [x, z] of [[-2, 2.82], [2.3, 2.82], [-1.8, -2.82], [1.8, -2.82]]) {
-      m.box(x, 1.6, z, 0.6, 0.5, 0.05, DARK);
-      if (r() < 0.6) m.bar([x - 0.75, 1.35 + r() * 0.5, z * 1.03], [x + 0.75, 1.35 + r() * 0.5, z * 1.03], 0.1, PLANK);
-    }
-  } else {
-    m.box(0, 0.5, 0, 0.95, 0.32, 2.05, RUST, 0, [0.88, 1.95, 0]);
-    m.box(0, 1.05, -0.2, 0.82, 0.28, 1.0, DARK, 0, [0.62, 0.7, -0.05]);
-    m.box(0, 1.36, -0.25, 0.64, 0.04, 0.72, RUST2);
-    m.box(0.2, 0.86, 1.3, 0.7, 0.05, 0.6, RUST2);
-  }
-}
-/** Every tree, rock, house and wreck, in blocks of 32 metres. */
-export function propsMesh(w: World) {
-  const m = new Mesh(), blocks: Block[] = [], squares = new Map<string, Prop[]>();
-  for (const p of w.props) { const k = Math.floor(p.x / 32) + "," + Math.floor(p.z / 32); if (!squares.has(k)) squares.set(k, []); squares.get(k)!.push(p); }
-  for (const list of squares.values()) {
-    const from = m.pos.length / 3; for (const p of list) addProp(m, p);
-    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = from * 3; i < m.pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3], m.pos[i]); hi[i % 3] = Math.max(hi[i % 3], m.pos[i]); }
-    blocks.push({ x: (lo[0] + hi[0]) / 2, y: (lo[1] + hi[1]) / 2, z: (lo[2] + hi[2]) / 2, r: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, from, count: m.pos.length / 3 - from });
-  }
-  return Object.assign(m, { blocks });
-}
-
+const DARK = hex("#241f1d");
 const WHITE: Vec3 = [1, 1, 1];
 
 /** A zombie standing up, facing +z, 1.85 m tall. Parts with paint 1 take the colour of its clothes. */

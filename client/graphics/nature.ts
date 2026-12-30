@@ -1,153 +1,34 @@
-// Trees, rocks, houses, wrecks, grass and bushes of Medium and High. Every solid thing stands in the same place
-// and has the same solid size as in Low, because collisions depend on it.
+// Trees, rocks, houses, wrecks, grass and bushes: puts them in their places and draws them. What each object looks like is in its folder in objects/.
+// The simple objects of Low and the detailed ones of Medium and High have the same solid size, because collisions depend on it.
 import { blocksIn, inView, type Block } from "./cull";
-import { add, clamp, cross, dot, len, mix, mul, norm, rng, sub, type Vec3 } from "../../shared/math";
-import { HALF, noise, type Prop, type World } from "../../shared/world";
+import { add, clamp, cross, mul, norm, rng, type Vec3 } from "../../shared/math";
+import { HALF, type Prop, type World } from "../../shared/world";
+import type { Area } from "../../objects/list";
+import { BARK, GONE, LEAVES, PLANK, RUSTED, SHEET, STONE, turnAround, WALL } from "../../objects/parts";
 import type { Mat4 } from "./gl";
 import { LEAF, LEAF_GLSL, paintLeaves } from "./leaves";
 import type { Prog } from "./light";
-import { at, hex } from "./mesh";
+import { at, Mesh } from "./mesh";
+import { OBJECT_MODELS } from "./models";
 import { LAND } from "./ground";
 import { LIGHT, SCENE, SHADE } from "./shade";
 import { Shape, type Fine } from "./shape";
 import { SURF_GLSL, SURF_N, SURFACES } from "./surfaces";
 
-const BARK = 0, LEAVES = 1, STONE = 2, WALL = 3, SHEET = 4, PLANK = 5, INSIDE = 6, RUSTED = 7, GONE = 8; // materials, see PROP_FS. GONE: bare grey wood
-const V = (x: number, y: number, z: number): Vec3 => [x, y, z];
-
-// ---------- models ----------
-/** A flat picture of a branch, bent downwards. dir: where it points, side: across it. */
-function card(m: Shape, from: Vec3, dir: Vec3, side: Vec3, long: number, wide: number, drop: number, leaf: keyof typeof LEAF, puff: Vec3, parts = 2, start = 0) {
-  const [lu, lv] = LEAF[leaf], row: number[] = []; m.unit = 1;
-  for (let i = 0; i <= parts; i++) {
-    const t = i / parts, mid = add(add(from, mul(dir, long * t)), [0, -drop * t * t, 0]), n = norm(add(puff, mul(dir, 0.5)));
-    for (const s of [-1, 1]) row.push(m.vert(add(mid, mul(side, s * wide * 0.5)), n, lu + 0.004 + (start + (1 - start) * t) * 0.492, lv + 0.25 + s * 0.246, 0.15 + t * 0.85));
+// ---------- Low ----------
+/** Every object in its simple form, in blocks of 32 metres. */
+export function propsMesh(w: World) {
+  const m = new Mesh(), blocks: Block[] = [], squares = new Map<string, Prop[]>();
+  for (const p of w.props) { const k = Math.floor(p.x / 32) + "," + Math.floor(p.z / 32); if (!squares.has(k)) squares.set(k, []); squares.get(k)!.push(p); }
+  for (const list of squares.values()) {
+    const from = m.pos.length / 3; for (const p of list) { m.xf = at(p.x, p.y, p.z, p.yaw, p.s); OBJECT_MODELS[p.type].plain(m, rng(p.seed), p); }
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = from * 3; i < m.pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3], m.pos[i]); hi[i % 3] = Math.max(hi[i % 3], m.pos[i]); }
+    blocks.push({ x: (lo[0] + hi[0]) / 2, y: (lo[1] + hi[1]) / 2, z: (lo[2] + hi[2]) / 2, r: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, from, count: m.pos.length / 3 - from });
   }
-  for (let i = 0; i < parts; i++) { const a = i * 2; m.tri(row[a], row[a + 1], row[a + 2]); m.tri(row[a + 1], row[a + 3], row[a + 2]); }
-}
-const turnAround = (axis: Vec3, v: Vec3, a: number): Vec3 => add(add(mul(v, Math.cos(a)), mul(cross(axis, v), Math.sin(a))), mul(axis, dot(axis, v) * (1 - Math.cos(a))));
-
-function pine(m: Shape, p: Prop, r: () => number) {
-  const kind = r(), thin = kind > 0.62, sick = kind < 0.14, lean = (r() - 0.5) * 0.3, top = 6.8;
-  m.unit = p.s; m.mat = BARK; m.tint = [0.95, 0.85, 0.78];
-  const trunk = (y: number): Vec3 => [lean * (y / top) ** 2 * 1.6, y, lean * 0.6 * Math.sin(y * 0.8) * 0.4];
-  m.tube([V(0, -0.6, 0), trunk(0.1), trunk(1.6), trunk(3.4), trunk(5.2), trunk(top - 0.15)], [0.42, 0.29, 0.23, 0.17, 0.1, 0.02], 8);
-  const green = sick ? V(1.3, 0.95, 0.6) : mix(V(0.74, 0.86, 0.66), V(1.02, 1.0, 0.72), r()), levels = thin ? 9 : 13, low = thin ? 2.3 + r() * 0.5 : 0.95 + r() * 0.3;
-  for (let i = 0; i < levels; i++) {
-    const t = i / (levels - 1), y = low + (top - 0.75 - low) * Math.pow(t, 0.92), reach = (thin ? 1.85 * (1 - t * t * 0.75) * (0.75 + 0.3 * Math.sin(t * 3.1)) : 2.0 * (1 - t) ** 0.85 + 0.28), n = Math.round(thin ? 5 + r() * 2 : 8 - t * 3), from = r() * 6.28;
-    for (let k = 0; k < n; k++) {
-      if (r() < (sick ? 0.45 : thin ? 0.12 : 0.05)) continue;
-      const a = from + (k / n) * 6.28 + (r() - 0.5) * 0.5, up = (thin ? 0.1 : -0.12) + t * 0.55 + (r() - 0.5) * 0.25, l = reach * (0.8 + r() * 0.36), d = norm([Math.cos(a), up, Math.sin(a)]), side = norm(cross(d, [0, 1, 0]));
-      const b = trunk(y + (r() - 0.5) * 0.25); m.mat = LEAVES; const c = 0.8 + r() * 0.35; m.tint = mul(green, c) as Vec3;
-      const roll = (r() - 0.5) * 0.9, puff = norm(V(d[0], 0.55, d[2]));
-      card(m, b, d, turnAround(d, side, roll), l, l * 0.92, l * (thin ? 0.12 : 0.26), "pine", puff);
-      if (i % 2 || !thin) { m.tint = mul(green, c * 0.86) as Vec3; card(m, b, d, turnAround(d, side, roll + 1.25 + r() * 0.4), l * 0.9, l * 0.62, l * 0.2, "pine", puff, 1); }
-    }
-  }
-  m.mat = LEAVES; m.tint = green; for (const a of [0, 1.05, 2.1]) card(m, trunk(top - 1.15), V(0, 1, 0), V(Math.cos(a), 0, Math.sin(a)), 1.3, 0.85, 0, "pine", V(Math.cos(a), 0.8, Math.sin(a)), 1);
-}
-function dead(m: Shape, p: Prop, r: () => number) {
-  m.unit = p.s; m.mat = GONE; m.tint = mix(V(0.95, 0.9, 0.85), V(0.75, 0.68, 0.62), r());
-  const limb = (from: Vec3, d: Vec3, l: number, w: number, n: number) => {
-    const pts: Vec3[] = [from], rad = [w]; let q = from, e = d; const parts = n > 2 ? 5 : 3;
-    for (let i = 1; i <= parts; i++) { e = norm(add(e, [(r() - 0.5) * 0.5, (r() - 0.3) * 0.28, (r() - 0.5) * 0.5])); q = add(q, mul(e, l / parts)); pts.push(q); rad.push(w * (1 - (i / parts) * (n > 2 ? 0.8 : n ? 0.65 : 0.85))); }
-    m.tube(pts, rad, n > 2 ? 8 : n > 1 ? 6 : 4, () => 0, true);
-    if (n) for (let i = 0; i < (n > 2 ? 5 : 3); i++) { const k = 1 + Math.floor((0.35 + r() * 0.65) * (parts - 1)), a = r() * 6.28; limb(pts[k], norm(add(mul(e, 0.55), [Math.cos(a) * 0.9, 0.25 + r() * 0.5, Math.sin(a) * 0.9])), l * (0.34 + r() * 0.22), Math.max(rad[k] * 0.62, w * 0.3), n - 1); }
-    if (n > 1) for (const s of [-1, 1]) limb(q, norm(add(e, [s * 0.5, 0.2, s * (r() - 0.5)])), l * 0.3, rad[parts] * 0.95, n - 2);
-  };
-  m.tube([V(0, -0.6, 0), V(0, 0, 0), V(0.05, 0.5, 0.02)], [0.46, 0.34, 0.27], 8); limb(V(0.05, 0.45, 0.02), norm([0.08, 1, 0.03]), 3.4, 0.27, 3);
-}
-function palm(m: Shape, p: Prop, r: () => number) {
-  m.unit = p.s; const bend = 0.2 + r() * 0.35, pts: Vec3[] = [V(0, -0.6, 0)], rad = [0.36]; let x = 0;
-  for (let i = 0; i <= 14; i++) { const t = i / 14; x = bend * 2.8 * t * t; pts.push(V(x, t * 5.4 - 0.1, 0)); rad.push((0.25 - t * 0.1) * (i % 2 ? 1.09 : 0.94)); }
-  m.mat = BARK; m.tint = V(1.25, 1.1, 0.92); m.tube(pts, rad, 9);
-  const y = 5.3, n = 13, off = r() * 6; const tone = mix(V(0.85, 0.95, 0.7), V(1.05, 1, 0.75), r());
-  for (let i = 0; i < n + 4; i++) { // green leaves, and a few dry ones hanging down
-    const old = i >= n, a = off + (i / n) * 6.28 * (old ? 2.7 : 1) + (r() - 0.5) * 0.3, up = old ? -0.9 : 0.75 - (i % 3) * 0.36, d = norm([Math.cos(a), up, Math.sin(a)]), l = old ? 1.7 : 2.7 + r() * 0.5, side = norm(cross(d, [0, 1, 0]));
-    m.mat = LEAVES; m.tint = old ? V(1.15, 0.82, 0.55) : (mul(tone, 0.85 + r() * 0.3) as Vec3);
-    card(m, V(x, y, 0), d, turnAround(d, side, (r() - 0.5) * 0.6), l, old ? 0.8 : 1.25, old ? 0.5 : l * (0.42 + r() * 0.22), "palm", norm(V(d[0], 0.7, d[2])), 4);
-  }
-}
-/** The same boulder as in Low, with every face divided and roughened. Nothing sticks out further than before. */
-function rock(m: Shape, p: Prop, r: () => number) {
-  m.unit = p.s; m.mat = STONE; r(); const n = 7, seed = p.seed % 97;
-  const ring = (y: number, k: number, j: number): Vec3[] => Array.from({ length: n }, (_, i) => { const a = ((i + j * 0.5) / n) * 6.28, q = k * (0.82 + r() * 0.32); return [Math.cos(a) * q, y + (r() - 0.5) * 0.2, Math.sin(a) * q]; });
-  let P: Vec3[] = [...ring(-0.5, 1.05, 0), ...ring(0.45, 0.95, 1), ...ring(1, 0.5, 2), [0, 1.15, 0]], T: number[][] = [];
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n, A = i, B = n + i, C = 2 * n + i, a = j, b = n + j, c = 2 * n + j; T.push([A, B, b], [A, b, a], [B, C, c], [B, c, b], [C, 3 * n, c]); }
-  for (let pass = 0; pass < 2; pass++) {
-    const half = new Map<string, number>(), mid = (a: number, b: number) => { const k = a < b ? a + "," + b : b + "," + a; let i = half.get(k); if (i === undefined) { i = P.length; P.push(mul(add(P[a], P[b]), 0.5)); half.set(k, i); } return i; };
-    T = T.flatMap(([a, b, c]) => { const x = mid(a, b), y = mid(b, c), z = mid(c, a); return [[a, x, z], [x, b, y], [z, y, c], [x, y, z]]; });
-  }
-  P = P.map((v) => { const q = noise(v[0] * 1.9 + v[1] * 1.3 + seed, v[2] * 1.9 - v[1] * 1.1, 61), f = noise(v[0] * 4.3 - v[1] * 3.1 + seed, v[2] * 4.3 + v[1] * 2.7, 62); return mul(v, 1 - 0.05 * (1 + q) - 0.03 * Math.abs(f)); });
-  const N: Vec3[] = P.map(() => [0, 0, 0]); for (const [a, b, c] of T) { const k = cross(sub(P[b], P[a]), sub(P[c], P[a])); for (const i of [a, b, c]) N[i] = add(N[i], k); }
-  m.tint = mix(V(1, 0.97, 0.93), V(0.86, 0.84, 0.86), r()); const id = P.map((v, i) => m.vert(v, dot(N[i], sub(v, [0, 0.2, 0])) < 0 ? mul(N[i], -1) : N[i], v[0], v[1])); for (const [a, b, c] of T) m.tri(id[a], id[b], id[c]);
+  return Object.assign(m, { blocks });
 }
 
-const WALLS = [hex("#c9b594"), hex("#a9b0a0"), hex("#b98f72"), hex("#b8ab98")], ROOFS = [V(1.05, 0.72, 0.58), V(0.8, 0.8, 0.82), V(1, 0.9, 0.75)], PLANKS = V(0.95, 0.85, 0.74), DARK = V(0.2, 0.18, 0.17);
-/** A wall with openings: corner o, direction u, height h. holes: [from, to, bottom, top] along the wall. */
-function wall(m: Shape, o: Vec3, u: Vec3, long: number, low: number, high: number, holes: [number, number, number, number][], tint: Vec3) {
-  const n = norm(cross(u, [0, 1, 0])), at = (a: number, y: number, d = 0): Vec3 => add(add(o, mul(u, a)), add([0, y, 0], mul(n, -d)));
-  const xs = [...new Set([0, long, ...holes.flatMap((h) => [h[0], h[1]])])].sort((a, b) => a - b), ys = [...new Set([low, high, ...holes.flatMap((h) => [h[2], h[3]])])].sort((a, b) => a - b);
-  for (let i = 0; i + 1 < xs.length; i++) for (let j = 0; j + 1 < ys.length; j++) {
-    const [a, b, c, d] = [xs[i], xs[i + 1], ys[j], ys[j + 1]]; if (holes.some((h) => a >= h[0] - 1e-6 && b <= h[1] + 1e-6 && c >= h[2] - 1e-6 && d <= h[3] + 1e-6)) continue;
-    m.mat = WALL; m.tint = tint; flat(m, at(a, c), at(b, c), at(b, d), at(a, d), n, a, c);
-    m.mat = INSIDE; m.tint = mul(tint, 0.42) as Vec3; flat(m, at(a, c, 0.16), at(b, c, 0.16), at(b, d, 0.16), at(a, d, 0.16), mul(n, -1), a, c);
-  }
-  for (const [a, b, c, d] of holes) { // the thickness of the wall, seen in the openings
-    m.mat = WALL; m.tint = mul(tint, 0.8) as Vec3; m.quad(at(a, c), at(a, d), at(a, d, 0.16), at(a, c, 0.16)); m.quad(at(b, c), at(b, d), at(b, d, 0.16), at(b, c, 0.16)); m.quad(at(a, c), at(b, c), at(b, c, 0.16), at(a, c, 0.16)); m.quad(at(a, d), at(b, d), at(b, d, 0.16), at(a, d, 0.16));
-  }
-}
-function flat(m: Shape, a: Vec3, b: Vec3, c: Vec3, d: Vec3, n: Vec3, u: number, v: number) { const l = len(sub(b, a)), h = len(sub(d, a)), i = m.vert(a, n, u, v), j = m.vert(b, n, u + l, v), k = m.vert(c, n, u + l, v + h), o = m.vert(d, n, u, v + h); m.tri(i, j, k); m.tri(i, k, o); }
-/** A plank from a to b. */
-function plank(m: Shape, a: Vec3, b: Vec3, wide: Vec3, thick: Vec3, tint: Vec3) {
-  m.mat = PLANK; m.tint = tint; const W = mul(wide, 0.5), T = mul(thick, 0.5), l = len(sub(b, a)), u = Math.abs(a[0] * 3.1 + a[1] * 1.7 + a[2]) % 1.6;
-  for (const [n, s] of [[thick, wide], [wide, thick]] as [Vec3, Vec3][]) for (const k of [-1, 1]) { const o = mul(n, 0.5 * k), h = mul(s, 0.5), i = [sub(a, h), add(a, h), add(b, h), sub(b, h)].map((q, e) => m.vert(add(q, o), mul(n, k), u + (e === 1 || e === 2 ? 0.14 : 0), e > 1 ? l : 0)); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); }
-  for (const [q, k] of [[a, -1], [b, 1]] as [Vec3, number][]) { const i = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => m.vert(add(q, add(mul(W, x), mul(T, y))), mul(sub(b, a), k), u, 0)); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); }
-}
-function house(m: Shape, p: Prop, r: () => number) {
-  m.unit = p.s; const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)], paint = pick(WALLS), roof = pick(ROOFS), H = 2.9, X = 3.6, Z = 2.8, low = -1.4; const tint = mul(paint, 1.12) as Vec3, R = rng(p.seed + 5);
-  const win = (a: number): [number, number, number, number] => [a - 0.6, a + 0.6, 1.1, 2.1];
-  wall(m, V(-X, 0, Z), V(1, 0, 0), 2 * X, low, H, [win(X - 2), [X - 0.15, X + 0.95, -0.02, 2.05], win(X + 2.3)], tint); wall(m, V(X, 0, -Z), V(-1, 0, 0), 2 * X, low, H, [win(X - 1.8), win(X + 1.8)], tint);
-  wall(m, V(-X, 0, -Z), V(0, 0, 1), 2 * Z, low, H, [], tint); wall(m, V(X, 0, Z), V(0, 0, -1), 2 * Z, low, H, [], tint);
-  m.mat = INSIDE; m.tint = V(0.22, 0.17, 0.13); m.quad(V(-X, 0.02, -Z), V(X, 0.02, -Z), V(X, 0.02, Z), V(-X, 0.02, Z)); // floor
-  const L = 4, W = 3.25, hole = r() < 0.6, y0 = H - 0.25, y1 = H + 1.75;
-  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { // the same roof strips are missing as in Low
-    if (hole && r() < 0.28) continue; const shade = r() * 0.3;
-    for (let k = 0; k < 2; k++) { // every strip is two rusty sheets that lie a little crooked
-      const x0 = -L + (i * L) / 2 + k * (L / 4) - 0.03, x1 = x0 + L / 4 + 0.08, j = (R() - 0.5) * 0.09, lift = R() * 0.05, slip = R() < 0.12 ? 0.3 : R() * 0.06, n = norm([0, W, (y1 - y0) * s] as Vec3), e = (x: number, t: number): Vec3 => add(V(x + j * (1 - t), y0 + (y1 - y0) * (t - slip * 0.3), W * s * (1 - t + slip * 0.3)), mul(n, lift + 0.02 + k * 0.012));
-      m.mat = SHEET; m.tint = mul(roof, 1 - shade) as Vec3; const id = [[x0, 0, 0], [x1, 1, 0], [x1, 1, 1], [x0, 0, 1]].map(([x, u, t]) => m.vert(e(x, t), n, x0 + u * (L / 4), t * 3.8 + i)); m.tri(id[0], id[1], id[2]); m.tri(id[0], id[2], id[3]);
-    }
-  }
-  for (const x of [-3.5, -2.1, -0.7, 0.7, 2.1, 3.5]) for (const s of [-1, 1]) plank(m, V(x, y0 - 0.02, W * s * 0.985), V(x, y1 - 0.07, 0), V(0.1, 0, 0), V(0, 0.12, 0), V(0.6, 0.52, 0.46)); // rafters
-  plank(m, V(-L + 0.05, y1 - 0.06, 0), V(L - 0.05, y1 - 0.06, 0), V(0, 0, 0.12), V(0, 0.12, 0), V(0.6, 0.52, 0.46));
-  for (const x of [-X, X]) for (let i = 0; i < 14; i++) { // boarded gable ends, a few boards gone
-    const z = -2.8 + (i + 0.5) * 0.4, top = H + 1.6 * (1 - Math.abs(z) / 2.8); if (R() < 0.1 || top - H < 0.08) continue; plank(m, V(x, H - 0.05 + R() * 0.03, z), V(x, top - 0.02, z), V(0, 0, 0.385), V(0.05, 0, 0), mix(PLANKS, V(0.55, 0.5, 0.46), R()));
-  }
-  m.unit = p.s; for (const [a, b, z] of [[-2, 1, 1], [2.3, 1, 1], [-1.8, 0, -1], [1.8, 0, -1]] as [number, number, number][]) {
-    const f = z * (Z + 0.02), wood = mix(PLANKS, V(0.6, 0.55, 0.5), R());
-    for (const y of [1.07, 2.13]) plank(m, V(a - 0.68, y, f), V(a + 0.68, y, f), V(0, 0.09, 0), V(0, 0, 0.07), wood); for (const x of [-0.64, 0.64]) plank(m, V(a + x, 1.1, f), V(a + x, 2.1, f), V(0.09, 0, 0), V(0, 0, 0.07), wood);
-    if (R() < 0.6) { plank(m, V(a, 1.1, z * (Z - 0.06)), V(a, 2.1, z * (Z - 0.06)), V(0.05, 0, 0), V(0, 0, 0.05), wood); plank(m, V(a - 0.6, 1.62, z * (Z - 0.06)), V(a + 0.6, 1.62, z * (Z - 0.06)), V(0, 0.05, 0), V(0, 0, 0.05), wood); }
-    if (r() < 0.6) { const n = 1 + Math.floor(R() * 3), t = 1.35 + r() * 0.5, q = 1.35 + r() * 0.5; for (let i = 0; i < n; i++) plank(m, V(a - 0.75 + R() * 0.1, (i ? 1.2 + R() * 0.8 : t), f * 1.02), V(a + (R() < 0.2 ? 0.2 : 0.75), (i ? 1.2 + R() * 0.8 : q), f * 1.02), V(0, 0.16, 0), V(0, 0, 0.035), mix(PLANKS, V(0.7, 0.6, 0.5), R())); }
-  }
-  for (const x of [-0.15, 0.95]) plank(m, V(x, 0, Z + 0.02), V(x, 2.1, Z + 0.02), V(0.1, 0, 0), V(0, 0, 0.07), PLANKS); plank(m, V(-0.2, 2.1, Z + 0.02), V(1, 2.1, Z + 0.02), V(0, 0.1, 0), V(0, 0, 0.07), PLANKS);
-  const open = 0.35 + R() * 1.1, dx = Math.cos(open), dz = -Math.sin(open); // the door hangs open to the inside
-  for (let i = 0; i < 5; i++) if (R() > 0.12) plank(m, V(-0.13 + dx * (i + 0.5) * 0.21, 0.04, Z - 0.12 + dz * (i + 0.5) * 0.21), V(-0.13 + dx * (i + 0.5) * 0.21, 1.98 - (R() < 0.2 ? 0.5 : 0), Z - 0.12 + dz * (i + 0.5) * 0.21), V(dx * 0.2, 0, dz * 0.2), V(-dz * 0.035, 0, dx * 0.035), mix(V(0.62, 0.72, 0.68), PLANKS, R() * 0.6));
-  m.mat = STONE; m.tint = V(0.9, 0.86, 0.82); for (const [x, z, a, b] of [[0, Z, X + 0.05, 0.05], [0, -Z, X + 0.05, 0.05], [X, 0, 0.05, Z + 0.05], [-X, 0, 0.05, Z + 0.05]]) m.box(x, -0.62, z, a, 0.72, b, 0.03); // foundation
-}
-function wreck(m: Shape, p: Prop) {
-  const R = rng(p.seed), rust = mix(V(1, 0.95, 0.9), V(0.9, 0.7, 0.55), R()); m.unit = 1; m.mat = RUSTED; m.tint = rust;
-  m.box(0, 0.48, 1.33, 0.9, 0.24, 0.7, 0.07, [0.82, 0.62, -0.03]); m.box(0, 0.5, -1.45, 0.9, 0.26, 0.58, 0.07, [0.8, 0.5, 0.03]); m.box(0, 0.24, 0, 0.86, 0.07, 1.9, 0.03);
-  for (const s of [-1, 1]) {
-    m.box(s * 0.88, 0.5, -0.05, 0.05, 0.26, 0.82, 0.03); // sills and doors
-    m.tube([V(s * 0.84, 0.74, 0.78), V(s * 0.62, 1.32, 0.3)], [0.045, 0.04], 6); m.tube([V(s * 0.62, 1.32, -0.62), V(s * 0.8, 0.76, -1.15)], [0.05, 0.05], 6); m.tube([V(s * 0.86, 0.74, -0.15), V(s * 0.64, 1.32, -0.18)], [0.04, 0.04], 6);
-    for (const z of [1.28, -1.3]) { m.tint = V(0.5, 0.45, 0.42); m.tube([V(s * 0.62, 0.26, z), V(s * 0.9, 0.26, z)], [0.24, 0.24], 12, () => 0, true); m.tint = rust; }
-    m.mat = INSIDE; m.tint = V(0.3, 0.24, 0.2); m.box(s * 0.38, 0.55, 0.05, 0.24, 0.1, 0.26, 0.05); m.box(s * 0.38, 0.86, -0.26, 0.23, 0.28, 0.07, 0.05); m.mat = RUSTED; m.tint = rust;
-  }
-  m.box(0, 1.35, -0.16, 0.65, 0.035, 0.5, 0.03); m.tint = mul(rust, 0.8) as Vec3; const y = R() < 0.5 ? 0.3 : 0.02; m.quad(V(-0.78, 0.76, 0.75), V(0.78, 0.76, 0.75), V(0.74, 0.74 + y, 1.9), V(-0.74, 0.74 + y, 1.9)); // bonnet, sometimes left open
-  m.mat = INSIDE; m.tint = DARK; m.box(0, 0.62, 1.95, 0.62, 0.08, 0.06, 0.02); m.box(0, 0.7, 0.62, 0.78, 0.1, 0.12, 0.04);
-}
-
-// ---------- drawing ----------
+// ---------- Medium and High ----------
 /** Position, tilt and texture place of the detailed models. Leaves move in the wind. */
 const PROP_VS = `#version 300 es
 precision highp float;
@@ -241,16 +122,15 @@ interface Chunk extends Block { solid: number }
 
 export class Nature {
   private prop; private solidDepth; private leaf; private leafDepth; private grass; private mesh: Fine; private chunks: Chunk[] = []; private leaves: WebGLTexture;
-  private tiles = new Map<number, Tile>(); private slots: number[] = []; private buf: WebGLBuffer; private vaos: [WebGLVertexArrayObject, WebGLVertexArrayObject][] = []; private counts = [0, 0]; private clouds: Uint8Array; private tick = 0; private solid: Prop[];
+  private tiles = new Map<number, Tile>(); private slots: number[] = []; private buf: WebGLBuffer; private vaos: [WebGLVertexArrayObject, WebGLVertexArrayObject][] = []; private counts = [0, 0]; private clouds: Uint8Array; private tick = 0; private solid: (Prop & { bare: Area })[];
 
   constructor(private gl: WebGL2RenderingContext, program: (vs: string, fs: string) => Prog, private world: World, surf: WebGLTexture) {
-    this.prop = program(PROP_VS, PROP_FS); this.leaf = program(PROP_VS, LEAF_FS); this.solidDepth = program(PROP_VS, NOTHING_FS); this.leafDepth = program(PROP_VS, LEAF_DEPTH_FS); this.grass = program(GRASS_VS, GRASS_FS); this.leaves = paintLeaves(gl); this.clouds = this.readClouds(surf); this.solid = world.props.filter((p) => p.type !== "palm" && p.type !== "pine" && p.type !== "dead");
+    this.prop = program(PROP_VS, PROP_FS); this.leaf = program(PROP_VS, LEAF_FS); this.solidDepth = program(PROP_VS, NOTHING_FS); this.leafDepth = program(PROP_VS, LEAF_DEPTH_FS); this.grass = program(GRASS_VS, GRASS_FS); this.leaves = paintLeaves(gl); this.clouds = this.readClouds(surf); this.solid = world.props.flatMap((p) => { const bare = OBJECT_MODELS[p.type].bare?.(p.s); return bare ? [{ ...p, bare }] : []; });
     const m = new Shape(), key = (p: Prop) => Math.floor((p.x + HALF) / 32) * 100 + Math.floor((p.z + HALF) / 32), groups = new Map<number, Prop[]>();
     for (const p of world.props) { const k = key(p); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(p); }
-    const make = { pine, palm, dead, rock, house, wreck };
     for (const g of groups.values()) {
       const from = m.count, mid = mul(g.reduce((a, p) => add(a, [p.x, p.y + 3, p.z]), [0, 0, 0] as Vec3), 1 / g.length);
-      for (const p of g) { m.xf = at(p.x, p.y, p.z, p.yaw, p.s); make[p.type](m, p, rng(p.seed)); }
+      for (const p of g) { m.xf = at(p.x, p.y, p.z, p.yaw, p.s); m.unit = p.s; OBJECT_MODELS[p.type].detailed(m, rng(p.seed), p); }
       this.chunks.push({ x: mid[0], y: mid[1], z: mid[2], r: Math.max(...g.map((p) => Math.hypot(p.x - mid[0], p.y + 3 - mid[1], p.z - mid[2]) + 7.5 * p.s)), from, solid: m.last(LEAVES, from), count: m.count - from });
     }
     this.mesh = m.upload(gl); this.buf = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, SLOTS * KEEP * 32, gl.DYNAMIC_DRAW);
@@ -297,12 +177,12 @@ export class Nature {
       const g = w.ground(x, z), here = clamp((kx * 0.45 + kz * 0.55 - 0.36) / 0.2, 0, 1), sand = clamp((2.5 - g.h - (kw - 0.5) * 1.6) / 0.8, 0, 1), rock = clamp((0.87 - g.n[1] - (kw - 0.5) * 0.12) / 0.1, 0, 1), bush = t.bushes < BUSHES && q < 0.022;
       const want = bush ? 0.7 : (0.03 + here * 0.97) * (1 - sand * 0.96) * (1 - rock); if (g.h < 1 || a > want) continue;
       if (roads.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (bush ? 45 : 19 + kz * 9))) continue; // roads stay clear
-      if (solid.some((p) => { const l = Math.hypot(p.x - x, p.z - z); return p.type === "rock" ? l < 1.02 * p.s : p.type === "wreck" ? l < 2.2 : this.inHouse(p, x, z); })) continue;
+      if (solid.some((p) => "r" in p.bare ? Math.hypot(p.x - x, p.z - z) < p.bare.r : this.inBox(p, p.bare.box, x, z))) continue;
       const at = (bush ? PER + t.bushes++ : t.grass++) * 8; data.set([x, g.h - 0.02, z, b * 6.28, bush ? 0.34 + a * 0.2 : 0.17 + b * 0.11 + here * 0.04, 0.78 + r() * 0.4, -g.n[0] / g.n[1], -g.n[2] / g.n[1]], at); t.y = Math.max(t.y, g.h);
     }
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buf); this.gl.bufferSubData(this.gl.ARRAY_BUFFER, slot * KEEP * 32, data); return t;
   }
-  private inHouse(p: Prop, x: number, z: number) { const c = Math.cos(p.yaw), s = Math.sin(p.yaw), dx = x - p.x, dz = z - p.z; return Math.abs(dx * c - dz * s) < 3.75 * p.s && Math.abs(dx * s + dz * c) < 2.95 * p.s; }
+  private inBox(p: Prop, [hx, hz]: [number, number], x: number, z: number) { const c = Math.cos(p.yaw), s = Math.sin(p.yaw), dx = x - p.x, dz = z - p.z; return Math.abs(dx * c - dz * s) < hx && Math.abs(dx * s + dz * c) < hz; }
   private reuse() { let old = -1, t = Infinity; for (const [k, v] of this.tiles) if (v.used < t) { t = v.used; old = k; } const s = this.tiles.get(old)!.slot; this.tiles.delete(old); return s; }
 
   /** All blocks in view, the nearest first: their solid parts, then their leaves. solid, leaves: turn the right program on. */
