@@ -1,0 +1,41 @@
+# Zombie Crush
+
+A multiplayer car game for 2 to 6 friends, played in the browser.
+Crush the most zombies before the timer ends. The player who made the room picks 5 or 10 minutes and starts the round.
+
+## Play on this computer
+You need [Node.js](https://nodejs.org) 22 or newer. In this folder, run:
+
+    npm install
+    npm run play
+
+Open the link it prints, normally http://localhost:5757. To test multiplayer alone, use "Copy invite link" and open it in a second window.
+Keep both windows visible: browsers pause a game that is hidden.
+
+## Controls
+W A S D or arrows: drive. Space: handbrake. C: look back. R: back to the road.
+
+## Cars
+Pick Old Buggy, Sanku ko Gadi or Dusti in the menu. They look different but drive the same. Everyone in a room gets their own colour.
+
+## Rules
+- Hit a zombie at 36 km/h or more to crush it. Slower hits only knock it over.
+- Zombies hide in woods, in the village and behind hills. Slow or stopped cars get grabbed: drive fast or swerve to shake them off.
+- Red shirts are runners: fast, and they dodge. A giant is worth 5 kills but needs 60 km/h.
+- In the final minute there are more zombies, and they are faster.
+
+## Option 1: put it online with Render
+1. Put this folder in a GitHub repository.
+2. On render.com choose New > Blueprint and pick the repository. `render.yaml` already sets the free plan and Singapore.
+3. Send your friends the link Render gives you. After 15 quiet minutes the first visit takes about a minute.
+
+## Option 2: host it from your own PC
+1. Install `cloudflared` from Cloudflare and run `npm run play`.
+2. In a second terminal run `cloudflared tunnel --url http://localhost:5757` (use the port the game printed)
+3. Send your friends the trycloudflare.com link it prints. It changes every time you start it.
+
+## Where things are
+- `shared/world.ts` the island, `shared/car.ts` how the car drives (tuning numbers at the top)
+- `shared/zombies.ts` zombie speeds and scores, `server/horde.ts` how zombies behave
+- `client/` graphics, controls and screens, `server/` rooms, rounds and position checks
+- `npm test` runs the tests, `npm run check` checks the types

@@ -1,0 +1,40 @@
+import type { Quat, Vec3 } from "./math";
+export const MAX_PLAYERS = 6, SEND_HZ = 20, NAME_MAX = 14;
+export const COLORS = ["#d8432b", "#2f7fd6", "#e8b021", "#3f9c52", "#9b54c8", "#e8e2d2", "#2a2c33"];
+/** The cars to choose from. color: the one it gets until the player picks another. Models are in client/cars.ts. */
+export const CARS = [{ name: "Old Buggy", color: 0 }, { name: "Sanku ko Gadi", color: 6 }, { name: "Dusti", color: 1 }];
+/** px,py,pz, qx,qy,qz,qw, vx,vy,vz, steer, slide */
+export type Wire = number[];
+export interface Player { id: number; name: string; color: number; car: number; slot: number; kills: number }
+/** until: server time when this phase ends. frenzy: length of the wild last part, in ms. */
+export interface Round {
+  phase: "lobby" | "countdown" | "play" | "over"; until: number; mins: number; frenzy: number; host: number;
+  results?: Pick<Player, "id" | "name" | "color" | "kills">[];
+}
+export const LENGTHS = [5, 10];
+export type ToServer =
+  /** key: a random number of this browser tab, so a player who drops out gets their kills back */
+  | { t: "create"; name: string; color: number; car: number; key: string }
+  | { t: "join"; code: string; name: string; color: number; car: number; key: string; rejoin?: boolean }
+  /** seen: the server time of the zombies on this player's screen */
+  | { t: "s"; s: Wire; seen: number; reset?: boolean }
+  | { t: "start"; mins: number }
+  | { t: "ping"; at: number };
+export type ToClient =
+  | { t: "welcome"; id: number; code: string; players: Player[] }
+  | { t: "players"; players: Player[] }
+  | { t: "round"; at: number; round: Round }
+  | { t: "hit"; z: number; kind: number; by: number; kills: number }
+  | { t: "giant" }
+  /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message. */
+  | { t: "snap"; at: number; cars: [number, Wire][]; z?: number[] }
+  | { t: "fix"; s: Wire }
+  | { t: "pong"; at: number }
+  | { t: "error"; msg: string };
+
+const r = (v: number, k: number) => Math.round(v * k) / k;
+export const pack = (p: Vec3, q: Quat, v: Vec3, steer: number, slide: number): Wire =>
+  [...p.map((x) => r(x, 100)), ...q.map((x) => r(x, 10000)), ...v.map((x) => r(x, 100)), r(steer, 100), r(slide, 10)];
+export const unpack = (s: Wire) => ({
+  p: [s[0], s[1], s[2]] as Vec3, q: [s[3], s[4], s[5], s[6]] as Quat, v: [s[7], s[8], s[9]] as Vec3, steer: s[10], slide: s[11],
+});

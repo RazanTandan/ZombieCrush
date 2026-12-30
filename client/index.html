@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zombie Crush</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect y='12' width='32' height='11' rx='3' fill='%23d8432b'/><path d='M7 12l4-6h10l4 6z' fill='%232b3a40'/><circle cx='8' cy='23' r='5'/><circle cx='24' cy='23' r='5'/></svg>">
+<style>
+  :root { --ink:#1c1511; --bone:#f3e6cc; --rust:#c8492a; --dust:#c9a877; }
+  * { box-sizing:border-box; margin:0; }
+  [hidden] { display:none !important; }
+  html,body { height:100%; overflow:hidden; background:#b0764d; color:var(--bone); font:500 15px/1.4 "Bahnschrift","DIN Alternate","Segoe UI",system-ui,sans-serif; }
+  #view { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  h1 { font:400 clamp(52px,min(9vw,11vh),104px)/.86 Impact,"Haettenschweiler","Arial Narrow Bold",sans-serif; text-transform:uppercase; letter-spacing:-.005em; text-shadow:0 3px 0 rgba(28,21,17,.55); }
+  #menu { position:fixed; inset:0; display:flex; align-items:center; padding:clamp(14px,3vh,60px) clamp(20px,6vw,96px); background:linear-gradient(90deg,rgba(28,21,17,.86),rgba(28,21,17,.5) 45%,transparent 75%); overflow:auto; }
+  #form { width:min(380px,100%); margin:auto 0; display:grid; gap:clamp(8px,1.6vh,18px); }
+  #form p { color:#dccbaa; max-width:34ch; }
+  label,.lab { display:block; margin-bottom:6px; color:var(--dust); font-size:14px; }
+  input { width:100%; padding:11px 13px; font:inherit; font-size:17px; color:var(--bone); background:rgba(28,21,17,.7); border:2px solid #7a614a; border-radius:3px; }
+  input::placeholder { color:#94806a; }
+  #cars { display:flex; gap:7px; } #cars .btn { flex:1 1 auto; padding:10px 9px; font-size:15px; } #cars .btn[aria-pressed=true] { background:var(--dust); color:var(--ink); }
+  #colors { display:flex; gap:9px; }
+  #colors button { width:42px; height:30px; border:2px solid var(--ink); border-radius:3px; cursor:pointer; }
+  #colors button[aria-pressed=true] { outline:3px solid var(--bone); outline-offset:1px; }
+  .btn { padding:12px 18px; font:inherit; font-size:17px; font-weight:700; color:var(--bone); background:#4b3a2d; border:0; border-radius:3px; cursor:pointer; white-space:nowrap; }
+  .btn:hover { background:#5d4939; } .btn.primary { background:var(--rust); } .btn.primary:hover { background:#dc5733; }
+  :focus-visible { outline:3px solid #ffd98a; outline-offset:2px; }
+  .row { display:flex; gap:9px; } #code { text-transform:uppercase; letter-spacing:.2em; }
+  #error { min-height:22px; color:#ffc27a; }
+  #hud { display:none; } .playing #hud { display:block; } .playing #menu { display:none; }
+  #hud > * { position:fixed; text-shadow:0 1px 3px rgba(28,21,17,.9); }
+  #room { top:18px; left:20px; } #room b { font:400 34px/1 Impact,"Arial Narrow Bold",sans-serif; letter-spacing:.06em; }
+  #room small { display:block; font-size:14px; }
+  #invite { margin-top:8px; padding:7px 12px; font-size:14px; }
+  #players { list-style:none; padding:0; margin-top:14px; display:grid; gap:5px; }
+  #players li { display:flex; align-items:center; } #players b { margin-left:10px; font:400 20px/1 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
+  .crown { margin-left:6px; color:#ffd23e; font-size:19px; line-height:1; }
+  .tag.lead::before { content:"♛ "; color:#ffd23e; }
+  #clock { top:12px; left:50%; transform:translateX(-50%); font:400 54px/1 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
+  #clock.hot { color:#ff7a4d; }
+  #score { left:50%; top:66px; transform:translateX(-50%); font-size:17px; } #score b { font:400 24px/1 Impact,"Arial Narrow Bold",sans-serif; }
+  #pops { left:50%; top:34%; pointer-events:none; } #pops span { position:absolute; transform:translateX(-50%); white-space:nowrap; font:400 46px/1 Impact,"Arial Narrow Bold",sans-serif; color:#ffe08a; animation:rise .9s ease-out forwards; }
+  @keyframes rise { to { transform:translate(-50%,-70px); opacity:0; } }
+  #count { left:50%; top:30%; transform:translate(-50%,-50%); pointer-events:none; white-space:nowrap; font:400 clamp(70px,13vw,170px)/1 Impact,"Arial Narrow Bold",sans-serif; animation:thump .35s ease-out; }
+  @keyframes thump { from { transform:translate(-50%,-50%) scale(1.5); opacity:0; } }
+  #note,#grab { left:50%; transform:translateX(-50%); padding:9px 16px; border-radius:3px; font-size:17px; font-weight:700; text-align:center; max-width:60vw; }
+  #grab { top:104px; background:var(--rust); } #note { top:152px; background:rgba(28,21,17,.8); }
+  #panel { left:50%; top:16px; transform:translateX(-50%); width:min(440px,calc(100vw - 40px)); padding:18px 22px 20px; background:rgba(28,21,17,.86); border-radius:4px; display:grid; gap:12px; text-shadow:none; }
+  #panel.over { top:46%; transform:translate(-50%,-50%); }
+  #ptitle { font:400 34px/1 Impact,"Arial Narrow Bold",sans-serif; text-transform:uppercase; overflow-wrap:anywhere; } .over #ptitle { font-size:58px; line-height:.95; }
+  #ptext,#wait { color:#dccbaa; }
+  #ranking { list-style:none; padding:0; display:grid; gap:2px; }
+  #ranking li { display:flex; align-items:center; gap:10px; padding:7px 0; border-top:1px solid #5a4838; font-size:17px; }
+  #ranking i { width:14px; height:14px; border-radius:2px; } #ranking em { width:18px; font-style:normal; color:var(--dust); }
+  #ranking b { margin-left:auto; font:400 24px/1 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
+  #hostrow { display:flex; flex-wrap:wrap; gap:9px; justify-content:space-between; } #lengths { display:flex; gap:6px; }
+  #lengths .btn { padding:12px 11px; font-size:15px; } #lengths .btn[aria-pressed=true] { background:var(--dust); color:var(--ink); }
+  #players i { flex:none; display:inline-block; width:12px; height:12px; margin-right:8px; border:1.5px solid var(--ink); border-radius:2px; vertical-align:-1px; }
+  #speed { right:26px; bottom:20px; text-align:right; } #kmh { font:400 76px/.9 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
+  #map { top:14px; right:16px; width:180px; height:180px; filter:drop-shadow(0 2px 5px rgba(28,21,17,.7)); }
+  #ping { left:20px; bottom:18px; font-size:14px; }
+  #help { left:50%; bottom:26px; transform:translateX(-50%); padding:10px 16px; background:rgba(28,21,17,.78); border-radius:3px; text-align:center; width:max-content; max-width:min(760px,60vw); }
+  #lost { left:50%; top:22%; transform:translateX(-50%); padding:12px 20px; background:var(--rust); border-radius:3px; font-size:18px; font-weight:700; }
+  #tags { inset:0; pointer-events:none; overflow:hidden; }
+  .tag { position:absolute; left:0; top:0; padding:1px 8px 2px; font-size:14px; font-weight:700; white-space:nowrap; background:rgba(28,21,17,.72); border-bottom:3px solid var(--c); border-radius:2px; will-change:transform; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="menu"><form id="form" autocomplete="off">
+  <h1>Zombie<br>Crush</h1>
+  <p>A deserted island, a beat-up car and up to 5 friends. Crush the most zombies before time runs out.</p>
+  <div><label for="name">Your name</label><input id="name" maxlength="14" placeholder="Name your friends will see"></div>
+  <div><span class="lab">Your car</span><div id="cars" role="group" aria-label="Your car"></div></div>
+  <div><span class="lab">Car colour</span><div id="colors"></div></div>
+  <button class="btn primary" id="create" type="button">Create a room</button>
+  <div><label for="code">Or join a friend's room</label><div class="row"><input id="code" maxlength="4" placeholder="CODE"><button class="btn" id="join" type="button">Join room</button></div></div>
+  <div id="error" role="status"></div>
+</form></div>
+<div id="hud">
+  <div id="tags"></div>
+  <div id="room"><small>Room code</small><b id="roomcode"></b><br><button class="btn" id="invite" type="button">Copy invite link</button><ul id="players"></ul></div>
+  <canvas id="map"></canvas>
+  <div id="clock" role="timer" hidden></div>
+  <div id="score" hidden><b id="mykills">0</b> crushed</div>
+  <div id="pops"></div><div id="count" hidden></div><div id="note" role="status" hidden></div><div id="grab" hidden></div>
+  <div id="panel" hidden><h2 id="ptitle"></h2><p id="ptext"></p><ol id="ranking" hidden></ol>
+    <div id="hostrow"><div id="lengths" role="group" aria-label="Round length"></div><button class="btn primary" id="go" type="button">Start round</button></div>
+    <p id="wait"></p></div>
+  <div id="speed"><span id="kmh">0</span> km/h</div>
+  <div id="ping"></div>
+  <div id="help" hidden>W A S D or arrow keys to drive. Space: handbrake. C: look back. R: back to the road.<br>Hit zombies at 36 km/h or more to crush them. Slow down and they grab you.</div>
+  <div id="lost" hidden>Connection lost. Reconnecting…</div>
+</div>
+<script src="/game.js"></script>
+</body>
+</html>

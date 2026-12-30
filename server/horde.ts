@@ -1,0 +1,231 @@
+// All zombies of one round. Runs only on the server, so nobody can fake kills.
+import { clamp, lerp, rotate, unrotate, type Quat, type Vec3 } from "../shared/math";
+import { HX, HZ } from "../shared/car";
+import type { World } from "../shared/world";
+import { CHASE, DOWN, GIANT, GRAB_SPEED, HOLD, impact, KINDS, MAX_HOLD, RUNNER, SEE, SPOTS, touches, WALKER, WANDER } from "../shared/zombies";
+
+export interface CarView { id: number; p: Vec3; q: Quat; v: Vec3; speed: number; swerve: number; safeUntil: number }
+export interface Zombie {
+  id: number; kind: number; st: number; x: number; z: number; yaw: number; vx: number; vz: number;
+  home: [number, number]; goal: [number, number]; until: number; // until: end of the current state or walk
+  car: number; spot: number; grip: number; noGrab: number; immune: number;
+  dodgeUntil: number; dodgeNext: number; dodge: [number, number];
+  trail: [number, number, number][]; // recent [time, x, z], to check hits as the player saw them
+}
+export interface Hit { z: number; kind: number; worth: number }
+
+/** Hiding places: in the woods, in the village or behind a hill, and always off the roads. */
+export function hidingSpots(world: World): [number, number][] {
+  const out: [number, number][] = [], trees = world.props.filter((p) => p.type === "pine" || p.type === "dead" || p.type === "palm"), houses = world.props.filter((p) => p.type === "house");
+  const near = (list: typeof trees, x: number, z: number, r: number) => { let n = 0; for (const p of list) if ((p.x - x) ** 2 + (p.z - z) ** 2 < r * r) n++; return n; };
+  for (let x = -230; x <= 230; x += 4) for (let z = -230; z <= 230; z += 4) {
+    const g = world.ground(x, z);
+    if (g.h < 1.2 || g.n[1] < 0.8) continue;
+    const rp = world.nearestRoad(x, z), d = Math.hypot(rp.x - x, rp.z - z);
+    if (d < 13 || near(world.props, x, z, 2.2) || near(houses, x, z, 6)) continue;
+    let ridge = -99;
+    for (let k = 1; k < 8; k++) ridge = Math.max(ridge, world.ground(lerp(x, rp.x, k / 8), lerp(z, rp.z, k / 8)).h);
+    const hill = ridge > Math.max(g.h, rp.h) + 1.5;
+    if (hill || near(trees, x, z, 13) >= 4 || near(houses, x, z, 15)) out.push([x, z]);
+  }
+  return out;
+}
+
+export class Horde {
+  list: Zombie[] = [];
+  giantSpawned = false; // set for one tick when a giant appears, so the server can announce it
+  private nextId = 1; private spawnAt = 0; private giantAt: number;
+
+  constructor(private world: World, private spots: [number, number][], now: number, private rand: () => number = Math.random) {
+    this.giantAt = now + 60000 + rand() * 50000;
+  }
+
+  add(kind: number, x: number, z: number): Zombie {
+    const n: Zombie = { id: this.nextId++, kind, st: WANDER, x, z, yaw: this.rand() * 6.28, vx: 0, vz: 0, home: [x, z], goal: [x, z], until: 0, car: 0, spot: 0,
+      grip: 0, noGrab: 0, immune: 0, dodgeUntil: 0, dodgeNext: 0, dodge: [0, 0], trail: [] };
+    this.list.push(n);
+    return n;
+  }
+  /** Adds a small group in a hiding place far from every car. */
+  private group(cars: CarView[], room: number) {
+    let best = this.spots[0], far = -1;
+    for (let t = 0; t < 14; t++) {
+      const s = this.spots[Math.floor(this.rand() * this.spots.length)], d = Math.min(...cars.map((c) => Math.hypot(c.p[0] - s[0], c.p[2] - s[1])), 999);
+      if (d > far) { far = d; best = s; }
+      if (d > 65) break;
+    }
+    const n = Math.min(room, 1 + Math.floor(this.rand() * 4));
+    for (let i = 0; i < n; i++) {
+      const x = best[0] + (this.rand() - 0.5) * 7, z = best[1] + (this.rand() - 0.5) * 7;
+      this.add(this.rand() < 0.22 ? RUNNER : WALKER, ...(i && this.world.roadDist(x, z) > 9 && this.world.ground(x, z).h > 1 ? [x, z] : best) as [number, number]);
+    }
+  }
+
+  tick(now: number, dt: number, cars: CarView[], target: number, frenzy: boolean) {
+    this.giantSpawned = false;
+    if (now >= this.spawnAt || this.list.length < target * 0.6) {
+      this.spawnAt = now + (frenzy ? 350 : 900);
+      do { if (this.list.length < target) this.group(cars, target - this.list.length); } while (this.list.length < target * 0.6);
+    }
+    const giant = this.list.some((z) => z.kind === GIANT);
+    if (giant) this.giantAt = Math.max(this.giantAt, now + 60000);
+    else if (now >= this.giantAt) {
+      this.group(cars, 1); this.list.at(-1)!.kind = GIANT;
+      this.giantAt = now + 60000; this.giantSpawned = true;
+    }
+    for (const z of this.list) {
+      if (z.st === HOLD) this.hang(z, now, dt, cars); else this.walk(z, now, dt, cars, frenzy);
+      z.trail.push([now, z.x, z.z]); if (z.trail.length > 18) z.trail.shift();
+    }
+    this.separate();
+  }
+
+  /** Total weight hanging on a car. */
+  weight(car: number) { let w = 0; for (const z of this.list) if (z.st === HOLD && z.car === car) w += KINDS[z.kind].weight; return w; }
+  /** Drops every zombie from a car (the player respawned or left). */
+  release(car: number, now: number) { for (const z of this.list) if (z.st === HOLD && z.car === car) this.fall(z, now, 0, 0); }
+
+  private fall(z: Zombie, now: number, vx: number, vz: number) {
+    z.st = DOWN; z.car = 0; z.vx = vx; z.vz = vz; z.trail = [];
+    z.until = now + 2200; z.immune = now + 900; z.noGrab = now + 3500;
+  }
+
+  private hang(z: Zombie, now: number, dt: number, cars: CarView[]) {
+    const c = cars.find((k) => k.id === z.car);
+    if (!c) return this.fall(z, now, 0, 0);
+    const [sx, sz] = SPOTS[z.spot], o = rotate(c.q, [sx, 0, sz]);
+    z.x = c.p[0] + o[0]; z.z = c.p[2] + o[2]; z.yaw = Math.atan2(-o[0], -o[2]);
+    // Speed and swerving loosen the grip; otherwise it slowly recovers.
+    const loss = Math.max(0, (c.speed - 8) / 6) + Math.max(0, (c.swerve - 5) / 9);
+    z.grip = Math.min(KINDS[z.kind].grip, z.grip + (loss > 0 ? -loss : 0.3) * dt);
+    if (z.grip <= 0) { const l = Math.hypot(o[0], o[2]) || 1; this.fall(z, now, c.v[0] * 0.4 + (o[0] / l) * 5, c.v[2] * 0.4 + (o[2] / l) * 5); }
+  }
+
+  private walk(z: Zombie, now: number, dt: number, cars: CarView[], frenzy: boolean) {
+    const k = KINDS[z.kind], speed = k.speed * (frenzy ? 1.3 : 1);
+    if (z.st === DOWN) {
+      z.vx *= 1 - 3 * dt; z.vz *= 1 - 3 * dt;
+      if (now >= z.until) { z.st = WANDER; z.until = 0; }
+      return this.move(z, dt);
+    }
+    let c: CarView | undefined, d = (z.st === CHASE ? 55 : 34) * (frenzy ? 1.4 : 1);
+    for (const o of cars) { const e = Math.hypot(o.p[0] - z.x, o.p[2] - z.z); if (e < d) { d = e; c = o; } }
+    let tx: number, tz: number, want: number;
+    if (c) {
+      z.st = CHASE;
+      const l = unrotate(c.q, [z.x - c.p[0], 0, z.z - c.p[2]]);
+      const gap = Math.hypot(Math.max(0, Math.abs(l[0]) - HX), Math.max(0, Math.abs(l[2]) - HZ)) - k.r;
+      const level = Math.abs(c.p[1] - this.world.ground(z.x, z.z).h) < 2.5;
+      if (gap < 0.6 && level && c.speed < GRAB_SPEED && now > z.noGrab && now > c.safeUntil && this.grab(z, c)) return;
+      tx = c.p[0] - z.x; tz = c.p[2] - z.z; want = gap < 0.3 ? 0 : speed;
+      if (z.kind === RUNNER) this.dodge(z, c, now, -tx, -tz);
+      if (now < z.dodgeUntil) { [tx, tz] = z.dodge; want = 9.5; }
+    } else {
+      if (z.st === CHASE || now >= z.until) {
+        z.st = WANDER; z.until = now + 3000 + this.rand() * 5000;
+        const a = this.rand() * 6.28, r = this.rand() * 9;
+        z.goal = [z.home[0] + Math.cos(a) * r, z.home[1] + Math.sin(a) * r];
+        if (this.world.roadDist(...z.goal) < 9) z.goal = z.home;
+      }
+      tx = z.goal[0] - z.x; tz = z.goal[1] - z.z;
+      const far = Math.hypot(tx, tz); want = far < 0.8 ? 0 : far > 15 ? 2.6 : 1.1;
+    }
+    const l = Math.hypot(tx, tz) || 1, e = 1 - Math.exp(-(now < z.dodgeUntil ? 14 : 5) * dt);
+    z.vx = lerp(z.vx, (tx / l) * want, e); z.vz = lerp(z.vz, (tz / l) * want, e);
+    if (c || want) z.yaw = Math.atan2(tx, tz);
+    this.move(z, dt);
+    if (c && c.speed < 3.5) { // a slow car is solid: walk around it, not through it
+      const m = unrotate(c.q, [z.x - c.p[0], 0, z.z - c.p[2]]), ox = HX + k.r - Math.abs(m[0]), oz = HZ + k.r - Math.abs(m[2]);
+      if (ox > 0 && oz > 0) {
+        const o = rotate(c.q, ox < oz ? [Math.sign(m[0] || 1) * ox, 0, 0] : [0, 0, Math.sign(m[2] || 1) * oz]);
+        z.x += o[0]; z.z += o[2];
+      }
+    }
+  }
+
+  private grab(z: Zombie, c: CarView) {
+    const w = KINDS[z.kind].weight;
+    if (this.weight(c.id) + w > MAX_HOLD) return false;
+    const used = new Set(this.list.filter((o) => o.st === HOLD && o.car === c.id).map((o) => o.spot)), l = unrotate(c.q, [z.x - c.p[0], 0, z.z - c.p[2]]);
+    let best = -1, d = 1e9;
+    SPOTS.forEach(([x, y], i) => { const e = Math.hypot(l[0] - x, l[2] - y); if (!used.has(i) && e < d) { d = e; best = i; } });
+    if (best < 0) return false;
+    z.st = HOLD; z.car = c.id; z.spot = best; z.grip = KINDS[z.kind].grip;
+    return true;
+  }
+
+  /** Runners jump out of the way of a fast car that is about to hit them. ax, az: from car to zombie. */
+  private dodge(z: Zombie, c: CarView, now: number, ax: number, az: number) {
+    if (now < z.dodgeNext || c.speed < 9) return;
+    const vx = c.v[0] / c.speed, vz = c.v[2] / c.speed, ahead = ax * vx + az * vz, side = ax * vz - az * vx;
+    if (ahead < 0 || ahead / c.speed > 0.75 || Math.abs(side) > 2.6) return;
+    z.dodgeNext = now + 2000;
+    if (this.rand() > 0.6) return; // sometimes it is too slow
+    const s = side < 0 ? -1 : 1;
+    z.dodge = [vz * s, -vx * s]; z.dodgeUntil = now + 450;
+  }
+
+  private move(z: Zombie, dt: number) {
+    const x = z.x + z.vx * dt, y = z.z + z.vz * dt, r = KINDS[z.kind].r;
+    if (this.world.ground(x, y).h > 0.4) { z.x = x; z.z = y; } else { z.vx = z.vz = 0; } // they don't swim
+    for (const c of this.world.collidersNear(z.x, z.z)) {
+      const dx = z.x - c.x, dz = z.z - c.z;
+      if (c.kind === "circle") {
+        const d = Math.hypot(dx, dz) || 0.01, reach = c.r + r;
+        if (d < reach) { z.x = c.x + (dx / d) * reach; z.z = c.z + (dz / d) * reach; }
+      } else {
+        const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+        const ox = c.hx + r - Math.abs(lx), oz = c.hz + r - Math.abs(lz);
+        if (ox <= 0 || oz <= 0) continue;
+        const px = ox < oz ? Math.sign(lx || 1) * ox : 0, pz = ox < oz ? 0 : Math.sign(lz || 1) * oz;
+        z.x += px * cs + pz * sn; z.z += -px * sn + pz * cs;
+      }
+    }
+  }
+
+  private separate() {
+    const L = this.list;
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      const a = L[i], b = L[j]; if (a.st >= DOWN || b.st >= DOWN) continue;
+      const dx = b.x - a.x, dz = b.z - a.z, gap = KINDS[a.kind].r + KINDS[b.kind].r + 0.25;
+      if (Math.abs(dx) > gap || Math.abs(dz) > gap) continue;
+      const d = Math.hypot(dx, dz) || 0.01, push = clamp(gap - d, 0, 0.12) / 2;
+      a.x -= (dx / d) * push; a.z -= (dz / d) * push; b.x += (dx / d) * push; b.z += (dz / d) * push;
+    }
+  }
+
+  /** A car moved from `from` to where it is now. seenAt: the moment the driver's screen was showing. */
+  strike(c: CarView, from: Vec3, seenAt: number, now: number): Hit[] {
+    const hits: Hit[] = [], dist = Math.hypot(c.p[0] - from[0], c.p[2] - from[2]), steps = clamp(Math.ceil(dist), 1, 8);
+    this.list = this.list.filter((z) => {
+      if (z.st === HOLD || now < z.immune || !z.trail.length) return true;
+      const [x, y] = this.rewind(z, seenAt);
+      if (Math.hypot(x - c.p[0], y - c.p[2]) > 6 + dist) return true;
+      const what = impact(z.kind, z.st === DOWN, c.speed), h = this.world.ground(x, y).h;
+      if (!what || (what === "knock" && z.st === DOWN)) return true;
+      let hit = false;
+      for (let i = 1; i <= steps && !hit; i++) hit = touches(c.p.map((v, j) => lerp(from[j], v, i / steps)) as Vec3, c.q, x, y, h, z.kind, 0.2);
+      if (!hit) return true;
+      if (what === "crush") { hits.push({ z: z.id, kind: z.kind, worth: KINDS[z.kind].worth }); return false; }
+      const dx = z.x - c.p[0], dz = z.z - c.p[2], l = Math.hypot(dx, dz) || 1;
+      // Not immune: speeding up while still driving over it is a real crush.
+      const trail = z.trail; this.fall(z, now, c.v[0] * 0.9 + (dx / l) * 3, c.v[2] * 0.9 + (dz / l) * 3); z.trail = trail; z.immune = 0;
+      return true;
+    });
+    return hits;
+  }
+  private rewind(z: Zombie, at: number): [number, number] {
+    const T = z.trail; let i = T.length - 1;
+    while (i > 0 && T[i][0] > at) i--;
+    const a = T[i], b = T[Math.min(i + 1, T.length - 1)], k = b[0] > a[0] ? clamp((at - a[0]) / (b[0] - a[0]), 0, 1) : 0;
+    return [lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+  }
+
+  /** The zombies near a point, as a compact list of numbers (7 per zombie). */
+  wire(p: Vec3): number[] {
+    const out: number[] = [];
+    for (const z of this.list) if (Math.hypot(z.x - p[0], z.z - p[2]) < SEE)
+      out.push(z.id, z.kind * 8 + z.st, Math.round(z.x * 10), Math.round(z.z * 10), Math.round((z.yaw / 6.2832) * 64) & 63, z.car, z.spot);
+    return out;
+  }
+}

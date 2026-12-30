@@ -1,0 +1,16 @@
+{
+  "name": "zombie-crush",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node dist/server.mjs",
+    "play": "npm run build && npm start",
+    "test": "npm run build && tsx --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": { "esbuild": "^0.28.2", "ws": "^8.21.3" },
+  "devDependencies": { "@types/node": "^26.6.3", "tsx": "^4.0.0", "typescript": "^6.0.3" }
+}
