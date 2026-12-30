@@ -166,7 +166,7 @@ void main(){
   vec3 d = vW - uEye, dx = dFdx(vW), dy = dFdy(vW), n = normalize(vN), flatN = normalize(cross(dx, dy)); float dist = length(d), rough = .9, hollow = 1., alpha = 1.; d /= dist;
   vec2 ux = dFdx(vUv), uy = dFdy(vUv); int m = int(vC.a); vec3 col, base = tint(vC.rgb);
   if (m == ${LEAVES}) {
-    vec4 t = leaf(vUv); alpha = t.a * smoothstep(.01, .07, abs(dot(flatN, d))); if (alpha < .08) discard; // a branch seen exactly from its side would be a thin broken line
+    vec4 t = leaf(vUv); alpha = t.a * smoothstep(.004, .03, abs(dot(flatN, d))); if (alpha < .08) discard; // a branch seen exactly from its side would be a thin broken line
     float sun = sunQuick(vW, dist), face = max(dot(n, SUN), 0.) * .75 + .12, back = pow(max(dot(d, SUN), 0.), 4.) * .5; // light also shines through leaves
     float in_ = mix(.35, 1.1, clamp(vK, 0., 1.)); base *= t.rgb * 1.75 * mix(.75, 1.1, vK);
     col = base * (ambient(n) * max(occlusion(), .2) * in_ + SUN_COL * sun * (face + back));

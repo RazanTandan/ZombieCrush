@@ -1,6 +1,6 @@
 // The lighting of the Medium and High graphics levels. Low does not use this file.
 // Order of work: two shadow maps, ambient occlusion, the scene in HDR, bloom, then filmic tone mapping.
-import { cross, dot, norm, type Vec3 } from "../shared/math";
+import { clamp, cross, dot, norm, type Vec3 } from "../shared/math";
 import { CLOUDY, LOW_SUN, RAYS } from "./air";
 import { LIGHT } from "./shade";
 import { AO_N, HILL_N, ROAD_N, type GroundLight } from "./bake";
@@ -11,6 +11,7 @@ import { Garage, type CarPart } from "./paint";
 import { Sea } from "./sea";
 import { Undead, type Horde } from "./undead";
 import { makeSurfaces, SURF_GLSL } from "./surfaces";
+import { CLOUD_FS, CLOUD_VS, SPECK, Tracks } from "./trail";
 import type { Mat4 } from "./gl";
 
 export const LIT_SKY_FS = LIGHT + SURF_GLSL + `uniform float uTime;` + CLOUDY + `in vec2 p; out vec4 o; uniform vec3 uR, uU, uF; uniform sampler2D uAO;
@@ -18,8 +19,6 @@ void main(){
   vec3 d = normalize(uF + uR*p.x + uU*p.y); float s = dot(d, SUN), ray = texture(uAO, gl_FragCoord.xy * .5 / vec2(textureSize(uAO, 0))).b;
   o = vec4(squeeze(cloudy(d) * mix(1. - .6 * pow(max(s, 0.), 4.), 1., ray) + vec3(1.,.70,.34) * smoothstep(.99974, .99984, s) * 26. + airGlow(d, 400., ray)), 1.);
 }`;
-export const LIT_DUST_FS = LIGHT + `in vec4 a; out vec4 o;
-void main(){ float r = length(gl_PointCoord - .5) * 2.; o = vec4(squeeze(pow(a.rgb, vec3(2.2)) * (ambient(vec3(0.,1.,0.)) + SUN_COL * .17)), a.a * smoothstep(1., .25, r)); }`;
 
 const FULL = `out vec2 p; void main(){ p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(p * 2. - 1., 0., 1.); }`; // p: 0..1 across the screen
 const FULL_VS = LIGHT + FULL;
@@ -61,17 +60,27 @@ const DOWN_FS = LIGHT + `in vec2 p; out vec4 o; uniform sampler2D uTex;
 void main(){ vec2 t = 1. / vec2(textureSize(uTex, 0)); vec3 c = texture(uTex, p).rgb * .5; for (int i = 0; i < 4; i++) c += texture(uTex, p + t * (vec2(i & 1, i >> 1) * 2. - 1.)).rgb * .125; o = vec4(c, 1.); }`;
 const UP_FS = LIGHT + `in vec2 p; out vec4 o; uniform sampler2D uTex;
 void main(){ vec2 t = 1. / vec2(textureSize(uTex, 0)); vec3 c = vec3(0.); for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) c += texture(uTex, p + t * vec2(x, y)).rgb * float((2 - abs(x)) * (2 - abs(y))) / 16.; o = vec4(c, 1.); }`;
-/** Exposure and a film-like curve (the common ACES fit), then a touch of noise so the sky has no stripes. */
-const FINAL_FS = LIGHT + `in vec2 p; out vec4 o; uniform sampler2D uTex, uBloom;
+/** Exposure and a film-like curve (the common ACES fit), warmer light parts, slightly darker corners, then a touch of noise so the sky has no stripes. */
+const FINAL_FS = LIGHT + `in vec2 p; out vec4 o; uniform sampler2D uTex, uBloom, uNear; uniform vec3 uRush; uniform vec4 uOwn; // where the car is heading on the screen + speed; my own car on the screen: middle and half size
 vec3 film(vec3 c){
   c = mat3(.59719,.07600,.02840, .35458,.90834,.13383, .04823,.01566,.83777) * c;
   c = (c * (c + .0245786) - .000090537) / (c * (.983729 * c + .4329510) + .238081);
   return clamp(mat3(1.60475,-.10208,-.00327, -.53108,1.10813,-.07276, -.07367,-.00605,1.07602) * c, 0., 1.);
 }
 void main(){
-  vec3 c = unsqueeze(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb) + texture(uBloom, p).rgb * .085;
+  float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); vec2 m = p - .5;
+  vec3 c = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb;
+  // At high speed the edges of the picture streak past. Only near things do, as in real life: far zombies, the middle and my own car stay sharp.
+  float edge = uRush.z > 0. ? smoothstep(.29, .58, length(m * vec2(1., .82))) * smoothstep(1., 1.7, length((p - uOwn.xy) / uOwn.zw)) : 0.;
+  if (edge > .01) {
+    vec2 way = (p - uRush.xy) * edge; float z = min(texture(uNear, p).g, min(texture(uNear, p + way * .03).g, texture(uNear, p - way * .03).g)), all = 1.; way *= min(uRush.z / z, .032); // also just beside a near thing, or its outline would stay hard
+    if (dot(way, way) > 1e-7) for (int i = 1; i < 8; i++) { c += textureLod(uTex, p - way * (float(i) - .5 + g) / 7.5, 0.).rgb; all += 1.; }
+    c /= all;
+  }
+  c = unsqueeze(c) + texture(uBloom, p).rgb * .085;
   c = pow(film(c * 1.02), vec3(1. / 2.2));
-  float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+  c *= mix(vec3(.985, .995, 1.02), vec3(1.025, 1.004, .955), smoothstep(.1, .75, dot(c, vec3(.3, .6, .1)))); // golden light, slightly cool shade
+  c *= 1. - .1 * smoothstep(.12, .55, dot(m, m));
   o = vec4(c + (g - .5) / 255., 1.);
 }`;
 
@@ -81,14 +90,18 @@ interface Target { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number
 /** What the renderer lends to this file: its programs and how to draw the scene with them. */
 export interface Scene {
   program(vs: string, fs: string): Prog;
-  vs: { model: string; sky: string; dust: string; depthFs: string };
+  vs: { model: string; sky: string; depthFs: string };
   world: World;
   /** Draws the plain cars, trees and houses of Low: good enough for shadows far away. */
   solids(u: Prog["u"]): void;
-  ground(u: Prog["u"]): void; dust(u: Prog["u"]): void;
+  ground(u: Prog["u"]): void;
+  /** The particles, SPECK numbers each. */
+  dust: WebGLBuffer;
 }
+/** For the blur at the edges at high speed: how the camera moves, and where my own car is, which stays sharp. */
+export interface Rush { v: Vec3; car: Vec3 }
 export interface Frame {
-  w: number; h: number; eye: Vec3; look: Vec3; focus: Vec3; vp: Mat4; tan: number; aspect: number; time: number; horde: Horde; hasDust: boolean;
+  w: number; h: number; eye: Vec3; look: Vec3; focus: Vec3; vp: Mat4; tan: number; aspect: number; time: number; horde: Horde; dust: number; rush?: Rush;
   right: Vec3; up: Vec3; forward: Vec3; cars: CarPart[];
 }
 
@@ -100,12 +113,15 @@ export class Light {
   private shadowTex: WebGLTexture | null = null; private shadowFb: WebGLFramebuffer[] = []; private shadowSize = 0;
   private w = 0; private h = 0; private free: (() => void)[] = []; private samples: number;
   private ms!: WebGLFramebuffer; private hdr!: Target; private depthHalf!: Target; private aoA!: Target; private aoB!: Target; private bloom: Target[] = [];
+  tracks: Tracks; private dustVao: WebGLVertexArrayObject;
   private axes: [Vec3, Vec3, Vec3]; private nature: Nature; private garage: Garage; private undead: Undead; private sea: Sea;
 
   constructor(private gl: WebGL2RenderingContext, private scene: Scene, baked: GroundLight) {
     const P = scene.program, V = scene.vs;
     this.ground = P(V.model, GROUND_FS); this.depth = P(V.model, V.depthFs);
-    this.sky = P(V.sky, LIT_SKY_FS); this.dust = P(V.dust, LIT_DUST_FS);
+    this.sky = P(V.sky, LIT_SKY_FS); this.dust = P(CLOUD_VS, CLOUD_FS); this.tracks = new Tracks(gl, P);
+    this.dustVao = gl.createVertexArray()!; gl.bindVertexArray(this.dustVao); gl.bindBuffer(gl.ARRAY_BUFFER, scene.dust);
+    [4, 4, 2].forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, SPECK * 4, i * 16); gl.vertexAttribDivisor(i, 1); }); gl.bindVertexArray(null);
     this.ao = P(FULL_VS, AO_FS); this.aoBlur = P(FULL_VS, AO_BLUR_FS); this.bright = P(FULL_VS, BRIGHT_FS); this.down = P(FULL_VS, DOWN_FS); this.up = P(FULL_VS, UP_FS); this.final = P(FULL_VS, FINAL_FS);
     this.empty = gl.createVertexArray()!;
     this.raw = gl.createSampler()!; // reads plain depths from the shadow maps, next to the normal compare lookup
@@ -224,14 +240,17 @@ export class Light {
       return u;
     };
     this.undead.draw(use); this.garage.draw(use, f.cars); this.nature.props(use, f.vp, f.eye);
-    this.scene.ground(use(this.ground)); this.undead.marks(use); this.nature.plants(use, f.vp, f.eye, q.grass);
+    this.scene.ground(use(this.ground)); this.tracks.draw(use); this.undead.marks(use); this.nature.plants(use, f.vp, f.eye, q.grass);
     this.sea.draw(use);
-    gl.bindSampler(1, null);
 
     gl.useProgram(this.sky.p); gl.depthFunc(gl.LEQUAL); gl.uniform1f(this.sky.u.uTime, f.time); gl.uniform1i(this.sky.u.uAO, 2); gl.uniform1i(this.sky.u.uSurf, 7);
     const a = f.tan * f.aspect; gl.uniform3f(this.sky.u.uR, f.right[0] * a, f.right[1] * a, f.right[2] * a); gl.uniform3f(this.sky.u.uU, f.up[0] * f.tan, f.up[1] * f.tan, f.up[2] * f.tan); gl.uniform3fv(this.sky.u.uF, f.forward);
     gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthFunc(gl.LESS);
-    if (f.hasDust) { gl.useProgram(this.dust.p); gl.uniformMatrix4fv(this.dust.u.uVP, false, f.vp); gl.uniform1f(this.dust.u.uH, f.h / (2 * f.tan)); this.scene.dust(this.dust.u); }
+    if (f.dust) {
+      const u = use(this.dust), s = LOW_SUN; gl.uniform3fv(u.uR, f.right); gl.uniform3fv(u.uU, f.up); gl.uniform3f(u.uSunSide, dot(s, f.right), dot(s, f.up), -dot(s, f.forward)); gl.bindVertexArray(this.dustVao);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.dust); gl.depthMask(true); gl.disable(gl.BLEND);
+    }
+    gl.bindSampler(1, null);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.hdr.fb);
     gl.blitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
@@ -243,7 +262,11 @@ export class Light {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     for (let i = B.length - 1; i > 0; i--) this.full(this.up, B[i - 1], { uTex: B[i].tex });
     gl.disable(gl.BLEND);
-    this.full(this.final, null, { uTex: this.hdr.tex, uBloom: B[0].tex });
+    this.full(this.final, null, { uTex: this.hdr.tex, uBloom: B[0].tex, uNear: this.aoB.tex }, (u) => {
+      if (!f.rush) return gl.uniform3f(u.uRush, 0, 0, 0);
+      const M = f.vp, on = (v: Vec3, k: number) => [0, 1, 3].map((r) => M[r] * v[0] + M[r + 4] * v[1] + M[r + 8] * v[2] + M[r + 12] * k), a = on(f.rush.v, 0), b = on(f.rush.car, 1), fast = clamp((a[2] - 15) / 14, 0, 1); // a[2]: speed along the view
+      gl.uniform3f(u.uRush, a[0] / Math.max(a[2], 1) / 2 + 0.5, a[1] / Math.max(a[2], 1) / 2 + 0.5, (a[2] / 50) * fast * fast * (3 - 2 * fast)); const w = Math.max(b[2], 2); gl.uniform4f(u.uOwn, b[0] / w / 2 + 0.5, b[1] / w / 2 + 0.5, 1.75 / (w * f.tan * f.aspect), 1.5 / (w * f.tan));
+    });
     gl.enable(gl.DEPTH_TEST);
   }
 }

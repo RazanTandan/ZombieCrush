@@ -4,6 +4,7 @@ import { castWheel, forwardSpeed, newCar, stepCar, STEP, WHEEL_R, WHEELS, type I
 import { CARS, COLORS, pack, SEND_HZ, unpack } from "../shared/protocol";
 import { IDENT, LEVELS, model, Renderer, type Draw, type Level } from "./gl";
 import { MODELS } from "./cars";
+import { Dust, soil } from "./dust";
 import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./mesh";
 import { Net } from "./net";
 import { RoundUi } from "./round";
@@ -52,7 +53,16 @@ for (const l of levels) {
 }
 R.setLevel(level);
 let calm = performance.now() + 4000; // getting a graphics level ready is slow, and says nothing about the speed of the game
+// Two effects that not everyone likes. Off at first for people who asked their computer for less movement.
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches, wants = { blur: !still, shake: !still };
+for (const [key, name] of [["blur", "Motion blur"], ["shake", "Camera shake"]] as const) {
+  const kept = store.get("zc-" + key), b = document.createElement("button"); if (kept) wants[key] = kept === "on";
+  b.type = "button"; b.className = "btn"; b.textContent = name; b.dataset.key = key;
+  b.onclick = () => { wants[key] = !wants[key]; store.set("zc-" + key, wants[key] ? "on" : "off"); paintSwatches(); };
+  $("effects").append(b);
+}
 function paintSwatches() {
+  for (const b of $("effects").children as Iterable<HTMLButtonElement>) { const key = b.dataset.key as "blur" | "shake"; b.setAttribute("aria-pressed", String(wants[key])); b.title = key === "blur" ? "Only on Medium and High" : ""; }
   [...$("graphics").children].forEach((b, i) => b.setAttribute("aria-pressed", String(levels[i] === level)));
   [...$("cars").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === carType)));
   [...$("colors").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === color)));
@@ -87,7 +97,7 @@ function toStart() { const s = world.spawn(net.players.find((p) => p.id === net.
 net.onRound = (was) => {
   const { phase } = net.round;
   if (phase === was) return ui.players(); // only the host changed
-  if (phase === "countdown") { toStart(); wear.clear(); } // everyone starts with a clean car
+  if (phase === "countdown") { toStart(); wear.clear(); R.tracks?.clear(); } // everyone starts with a clean car on clean ground
   if (phase !== "play") { crowd.clear(); escapeAt = 0; }
   ui.changed();
 };
@@ -95,7 +105,7 @@ net.onGiant = () => ui.note("A giant is somewhere on the island. Worth 5 kills, 
 net.onHit = (h) => {
   const mine = h.by === net.id, by = net.remotes.get(h.by)?.sample(net.now());
   const p = crowd.crush(h.z, performance.now(), mine ? car.v : by?.v ?? [0, 0, 0], world);
-  if (p) splat(p, mine ? car.v : by?.v ?? [0, 0, 0], h.kind);
+  if (p) dust.splat(p, mine ? car.v : by?.v ?? [0, 0, 0], h.kind);
   if (mine) ui.pop(h.kind === GIANT ? "+5 GIANT" : "+1");
   ui.players();
 };
@@ -133,13 +143,19 @@ for (let i = 0; i < 300; i++) stepCar(parked, { throttle: 0, steer: 0, handbrake
 let car = newCar(start.p, start.yaw), prevP: Vec3 = [...car.p], prevQ: Quat = car.q;
 let resetFlag = false, lastReset = -9999, camYaw = start.yaw, camPos: Vec3 | null = null;
 function place(p: Vec3, yaw: number) {
-  car = newCar(p, yaw); prevP = [...p]; prevQ = car.q; camYaw = yaw; camPos = null; resetFlag = true;
+  car = newCar(p, yaw); prevP = [...p]; prevQ = car.q; camYaw = yaw; camPos = null; resetFlag = true; falling = 0;
 }
 function respawn() {
   if (performance.now() - lastReset < 2000) return;
   lastReset = performance.now();
   const r = world.nearestRoad(car.p[0], car.p[2]), f = rotate(car.q, [0, 0, 1]), s = f[0] * r.dx + f[2] * r.dz < 0 ? -1 : 1;
   place([r.x, world.ground(r.x, r.z).h + 1.2, r.z], Math.atan2(r.dx * s, r.dz * s));
+}
+
+/** The car touches the ground again: a hard landing shakes the camera and throws up dust. */
+function land() {
+  const hard = -falling; falling = 0; if (hard < 4.5) return;
+  const y = world.ground(car.p[0], car.p[2]).h; jolt(Math.min(0.9, (hard - 3) / 11)); if (y > 0.3) dust.puff([car.p[0], y, car.p[2]], car.v, 1.5, 14);
 }
 
 /** R: at once when free, but slow while zombies hold the car, so it is no easy way out. */
@@ -149,33 +165,10 @@ function askRespawn() {
   if (!crowd.load(net.id)) respawn(); else if (!escapeAt) escapeAt = performance.now() + 4000;
 }
 
-// Dust kicked up by the wheels, and zombie goo.
-const DUST: Vec3 = [0.66, 0.48, 0.35], GOO: Vec3 = [0.2, 0.3, 0.07], DARK: Vec3 = [0.13, 0.07, 0.05];
-const MAXD = 420, dust = Array.from({ length: MAXD }, () => ({ p: [0, 0, 0] as Vec3, v: [0, 0, 0] as Vec3, age: 9, life: 1, size: 1, col: DUST, fall: 0 })), dustData = new Float32Array(MAXD * 8);
-let nextDust = 0;
-function kick(p: Vec3, v: Vec3, amount: number, dt: number) {
-  if (Math.random() > amount * dt * 60) return;
-  const d = dust[nextDust++ % MAXD], j = () => Math.random() - 0.5;
-  d.p = [p[0] + j() * 0.4, p[1] + 0.1, p[2] + j() * 0.4]; d.v = [v[0] * 0.18 + j() * 1.4, 0.7 + Math.random(), v[2] * 0.18 + j() * 1.4];
-  d.age = 0; d.life = 0.7 + Math.random() * 0.9; d.size = 0.5 + Math.random() * 0.5; d.col = DUST; d.fall = 0;
-}
-function splat(p: Vec3, v: Vec3, kind: number) {
-  const big = kind === GIANT ? 2.2 : 1, j = () => Math.random() - 0.5;
-  if (R.detailed) puff(p, mul(v, 0.35), big * 1.1, 9);
-  for (let i = 0; i < 16 * big; i++) {
-    const d = dust[nextDust++ % MAXD];
-    d.p = [p[0] + j() * big, p[1] + (0.4 + Math.random()) * big, p[2] + j() * big]; d.v = [v[0] * 0.6 + j() * 9, 2 + Math.random() * 5, v[2] * 0.6 + j() * 9];
-    d.age = 0; d.life = 0.5 + Math.random() * 0.5; d.size = (0.14 + Math.random() * 0.22) * big * (R.detailed ? 0.62 : 1); d.col = R.detailed ? DARK : GOO; d.fall = 15;
-  }
-}
-/** A low cloud of dust, where a body hits the ground. Only on Medium and High. */
-function puff(p: Vec3, v: Vec3, size: number, n: number) {
-  for (let i = 0; i < n; i++) {
-    const d = dust[nextDust++ % MAXD], a = Math.random() * 6.28, out = (1 + Math.random() * 1.8) * size;
-    d.p = [p[0] + Math.sin(a) * 0.3 * size, p[1] + 0.15 * size, p[2] + Math.cos(a) * 0.3 * size]; d.v = [v[0] * 0.5 + Math.sin(a) * out, 0.4 + Math.random() * 0.9, v[2] * 0.5 + Math.cos(a) * out];
-    d.age = 0; d.life = 0.7 + Math.random() * 0.7; d.size = (0.4 + Math.random() * 0.4) * size; d.col = DUST; d.fall = 0;
-  }
-}
+const dust = new Dust();
+/** A small shake of the camera: 0 = still, 1 = the most. Fades within half a second. */
+let shake = 0, falling = 0;
+const jolt = (a: number) => { shake = Math.min(1, shake + a); };
 /** Shows a hit the moment it happens on this screen. The server confirms the kill a little later. */
 function hitZombies(seen: ReturnType<typeof crowd.sample>, now: number) {
   const speed = Math.hypot(...car.v);
@@ -185,7 +178,7 @@ function hitZombies(seen: ReturnType<typeof crowd.sample>, now: number) {
     const what = impact(s.kind, s.st === DOWN, speed);
     if (what === "crush") {
       const p = crowd.crush(s.id, now, car.v, world, s);
-      if (p) { splat(p, car.v, s.kind); const k = s.kind === GIANT ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
+      if (p) { dust.splat(p, car.v, s.kind); jolt(s.kind === GIANT ? 0.8 : 0.32); const k = s.kind === GIANT ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
     } else if (what === "knock" && s.st !== DOWN && now - l.bumped > 1500) {
       l.bumped = now; const k = s.kind === GIANT ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
     }
@@ -203,8 +196,8 @@ function wearOf(id: number, c: { q: Quat; v: Vec3 }, dt: number, pedal?: boolean
   w.brake = lerp(w.brake, (pedal ?? (slowing > 5 && Math.abs(v) > 1)) ? 1 : 0, 1 - Math.exp(-14 * dt)); return w;
 }
 
-/** Adds one car and its wheels to the draw list. */
-function drawCar(list: Draw[], type: number, p: Vec3, q: Quat, v: Vec3, steer: number, roll: number, slide: number, paint: Vec3, dt: number, look: Wear) {
+/** Adds one car and its wheels to the draw list. id: whose car, for its tyre marks (-1 = none). */
+function drawCar(list: Draw[], id: number, type: number, p: Vec3, q: Quat, v: Vec3, steer: number, roll: number, slide: number, paint: Vec3, dt: number, look: Wear) {
   const { body, wheel, r } = models[type] ?? models[0];
   const part = { type, dirt: look.dirt, brake: look.brake };
   list.push({ geo: body, m: model(p, q), paint, car: { ...part, wheel: false, flip: false } });
@@ -215,7 +208,11 @@ function drawCar(list: Draw[], type: number, p: Vec3, q: Quat, v: Vec3, steer: n
     if (i < 2 && steer) wq = spinBy(wq, c.up, steer);
     wq = spinBy(wq, rotate(wq, [1, 0, 0]), roll % (Math.PI * 2));
     list.push({ geo: wheel, m: model(at, wq), car: { ...part, wheel: true, flip: i % 2 === 1 } });
-    if (c.hit && at[1] > 0.3 && sp > 4) kick(add(at, mul(c.up, -r)), v, Math.min(0.9, sp / 60 + slide * 0.8), dt);
+    if (id < 0) return;
+    const foot = add(at, mul(c.up, -r)), dry = c.hit && at[1] > 0.3;
+    if (dry) dust.wheel(world, foot, v, slide, i > 1, dt, camPos ? Math.hypot(foot[0] - camPos[0], foot[2] - camPos[2]) : 0);
+    // The front wheels run in the same line as the rear ones, so they only draw their own mark in a slide.
+    if (R.tracks) R.tracks.roll(id * 4 + i, world, foot, v, dry && (i > 1 || slide > 0.25) ? Math.min(1, soil(world, foot[0], foot[2], foot[1]).mark + slide * 0.75) : 0, last / 1000);
   });
 }
 function spinBy(q: Quat, axis: Vec3, a: number): Quat { // exact turn: q' = turn * q
@@ -287,6 +284,7 @@ function frame(now: number) {
     while (acc >= STEP) {
       prevP = [...car.p]; prevQ = car.q;
       stepCar(car, inp, world, seen); acc -= STEP;
+      if (!car.grounded) falling = Math.min(falling, car.v[1]); else if (falling) land();
     }
     if (net.round.phase === "play") hitZombies(zombies, now);
     if (escapeAt) { if (!load) escapeAt = 0; else if (now >= escapeAt) { escapeAt = 0; respawn(); } }
@@ -299,19 +297,19 @@ function frame(now: number) {
 
   const k = acc / STEP, p = prevP.map((v, i) => lerp(v, car.p[i], k)) as Vec3, q = nlerp(prevQ, car.q, k);
   const me = net.players.find((x) => x.id === net.id), list: Draw[] = [props];
-  if (!playing) drawCar(list, carType, parked.p, parked.q, [0, 0, 0], 0.35, 0, 0, rgb[color], dt, { dirt: 0.2, brake: 0, v: 0 });
+  if (!playing) drawCar(list, -1, carType, parked.p, parked.q, [0, 0, 0], 0.35, 0, 0, rgb[color], dt, { dirt: 0.2, brake: 0, v: 0 });
   if (playing) {
     const inp = readInput(), v = forwardSpeed(car), stop = inp.handbrake || (inp.throttle < 0 && v > 0.5) || (inp.throttle > 0 && v < -0.5) || net.round.phase === "countdown";
-    drawCar(list, me?.car ?? carType, p, q, car.v, car.steer, car.roll, car.slide, rgb[me?.color ?? color], dt, wearOf(net.id, car, dt, stop));
+    drawCar(list, net.id, me?.car ?? carType, p, q, car.v, car.steer, car.roll, car.slide, rgb[me?.color ?? color], dt, wearOf(net.id, car, dt, stop));
   }
   for (const o of seen) {
     const pl = net.players.find((x) => x.id === o.id), r = net.remotes.get(o.id)!;
     r.roll += (forwardSpeed(o) / WHEEL_R) * dt;
-    if (pl) drawCar(list, pl.car, o.p, o.q, o.v, o.steer, r.roll, o.slide, rgb[pl.color], dt, wearOf(o.id, o, dt));
+    if (pl) drawCar(list, o.id, pl.car, o.p, o.q, o.v, o.steer, r.roll, o.slide, rgb[pl.color], dt, wearOf(o.id, o, dt));
   }
 
   crowd.animate(zombies, now, dt, world, (id) => (id === net.id ? { p, q } : seen.find((o) => o.id === id) ?? null));
-  if (R.detailed) for (const f of crowd.puffs) puff(f.p, f.v, f.size, 6);
+  for (const f of crowd.puffs) dust.puff(f.p, f.v, f.size, 6);
 
   // Camera
   let eye: Vec3, look: Vec3, fov = 1.05;
@@ -333,14 +331,13 @@ function frame(now: number) {
     look = [c[0] - Z * s, c[1] + 0.35, c[2] + X * s]; eye = [eye[0] - Z * s, eye[1], eye[2] + X * s]; fov = 0.95;
   }
 
-  let n = 0;
-  for (const d of dust) {
-    if (d.age >= d.life) continue;
-    d.age += dt; d.p = add(d.p, mul(d.v, dt)); d.v = mul(d.v, 1 - 1.6 * dt); d.v[1] -= d.fall * dt;
-    const t = d.age / d.life;
-    dustData.set([...d.p, d.size * (d.fall ? 1 : 1 + t * 3), ...d.col, d.fall ? 0.95 * (1 - t * t) : 0.34 * (1 - t) * Math.min(1, t * 8)], n++ * 8);
+  shake *= Math.exp(-6.5 * dt); if (shake < 0.01) shake = 0;
+  if (shake && wants.shake) { // a few centimetres, quick, in both directions
+    const t = now / 1000, a = shake * 0.09, dy = (Math.sin(t * 61) + 0.5 * Math.sin(t * 97)) * a, dx = (Math.sin(t * 53 + 2) + 0.5 * Math.sin(t * 83)) * a * 0.6, sx = look[2] - eye[2], sz = eye[0] - look[0], l = Math.hypot(sx, sz) || 1;
+    look = [look[0] + (sx / l) * dx * 1.6, look[1] + dy * 1.6, look[2] + (sz / l) * dx * 1.6]; eye = [eye[0], eye[1] - dy * 0.5, eye[2]];
   }
-  R.render(eye, look, fov, playing ? p : parked.p, ground, list, dustData, n, now / 1000, crowd.data, crowd.count, crowd);
+  dust.rich = R.detailed; dust.step(dt);
+  R.render(eye, look, fov, playing ? p : parked.p, ground, list, dust.data, dust.count, now / 1000, crowd.data, crowd.count, crowd, playing && wants.blur ? { v: car.v, car: p } : undefined);
 
   if (playing) {
     for (const o of seen) { const pl = net.players.find((x) => x.id === o.id); if (pl) drawTag(o.id, pl.name, pl.color, o.p); }

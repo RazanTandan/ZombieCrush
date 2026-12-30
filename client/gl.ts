@@ -3,7 +3,8 @@
 import { cross, dot, norm, sub, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import { bakeGround } from "./bake";
-import { Light, type LightLevel } from "./light";
+import { Light, type Rush, type LightLevel } from "./light";
+import { SPECK } from "./trail";
 import type { Horde } from "./undead";
 import type { CarPart } from "./paint";
 import { HAZE, LOW_SUN } from "./air";
@@ -143,14 +144,16 @@ export class Renderer {
     this.empty = gl.createVertexArray()!;
     this.dustVao = gl.createVertexArray()!; this.dustBuf = gl.createBuffer()!;
     gl.bindVertexArray(this.dustVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, SPECK * 4, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, SPECK * 4, 16);
     const S = 1500;
     this.sea = this.geo(new Float32Array([-S, 0, -S, -S, 0, S, S, 0, -S, S, 0, S, S, 0, -S, -S, 0, S]), new Uint8Array(24));
     gl.enable(gl.DEPTH_TEST);
   }
   /** True on Medium and High. */
   get detailed() { return !!this.level.light; }
+  /** Tyre marks. Only Medium and High have them. */
+  get tracks() { return this.level.light ? this.light?.tracks : undefined; }
   /** Switches the graphics level. Works at any time. */
   setLevel(name: Level) {
     const gl = this.gl; this.level = LEVELS[name];
@@ -171,12 +174,12 @@ export class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   // The scene as light.ts sees it. render() fills in what to draw this frame.
-  private now = { casters: [] as Draw[], ground: null as Draw | null, dust: 0 };
+  private now = { casters: [] as Draw[], ground: null as Draw | null };
   private makeLight() {
     return new Light(this.gl, {
-      program: (vs, fs) => this.program(vs, fs), vs: { model: VS, sky: SKY_VS, dust: DUST_VS, depthFs: DEPTH_FS },
+      program: (vs, fs) => this.program(vs, fs), vs: { model: VS, sky: SKY_VS, depthFs: DEPTH_FS },
       world: this.world, solids: (u) => { for (const d of this.now.casters) this.draw(d, u); }, ground: (u) => this.draw(this.now.ground!, u),
-      dust: () => this.drawDust(this.now.dust),
+      dust: this.dustBuf,
     }, bakeGround(this.world, LOW_SUN));
   }
   private program(vs: string, fs: string) {
@@ -227,17 +230,17 @@ export class Renderer {
   }
 
   /** casters are drawn into the shadow map too; ground only receives shadows. */
-  render(eye: Vec3, look: Vec3, fov: number, focus: Vec3, ground: Draw, casters: Draw[], dust: Float32Array, dustCount: number, time: number, crowd: Float32Array, crowdCount: number, horde: Horde) {
+  render(eye: Vec3, look: Vec3, fov: number, focus: Vec3, ground: Draw, casters: Draw[], dust: Float32Array, dustCount: number, time: number, crowd: Float32Array, crowdCount: number, horde: Horde, rush?: Rush) {
     const gl = this.gl, c = this.canvas;
     const w = Math.round(c.clientWidth * this.scale), h = Math.round(c.clientHeight * this.scale);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const V = view(eye, look), asp = w / h, t = Math.tan(fov / 2);
     this.vp = multiply(persp(fov, asp, 0.3, 1400), V);
     if (crowdCount && !this.level.light) { gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuf); gl.bufferData(gl.ARRAY_BUFFER, crowd.subarray(0, crowdCount * 12), gl.DYNAMIC_DRAW); }
-    if (dustCount) { gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf); gl.bufferData(gl.ARRAY_BUFFER, dust.subarray(0, dustCount * 8), gl.DYNAMIC_DRAW); }
+    if (dustCount) { gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf); gl.bufferData(gl.ARRAY_BUFFER, dust.subarray(0, dustCount * SPECK), gl.DYNAMIC_DRAW); }
     if (this.level.light) {
-      this.now = { casters, ground, dust: dustCount };
-      return this.light!.render({ w, h, eye, look, focus, vp: this.vp, tan: t, aspect: asp, time, horde, hasDust: dustCount > 0,
+      this.now = { casters, ground };
+      return this.light!.render({ w, h, eye, look, focus, vp: this.vp, tan: t, aspect: asp, time, horde, dust: dustCount, rush,
         right: [V[0], V[4], V[8]], up: [V[1], V[5], V[9]], forward: [-V[2], -V[6], -V[10]], cars: casters.flatMap((d) => (d.car ? [{ ...d.car, m: d.m, paint: d.paint ?? [1, 1, 1] }] : [])) }, this.level.light);
     }
     // Snap the shadow area to whole texels so shadow edges don't shimmer.
@@ -273,14 +276,8 @@ export class Renderer {
 
     if (dustCount) {
       gl.useProgram(this.dust.p); gl.uniformMatrix4fv(this.dust.u.uVP, false, this.vp); gl.uniform1f(this.dust.u.uH, h / (2 * t));
-      this.drawDust(dustCount);
+      gl.bindVertexArray(this.dustVao); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArrays(gl.POINTS, 0, dustCount); gl.depthMask(true); gl.disable(gl.BLEND);
     }
-  }
-  private drawDust(n: number) {
-    const gl = this.gl; gl.bindVertexArray(this.dustVao);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-    gl.drawArrays(gl.POINTS, 0, n);
-    gl.depthMask(true); gl.disable(gl.BLEND);
   }
   /** World point to screen pixels, or null when behind the camera. */
   project(p: Vec3): [number, number, number] | null {
