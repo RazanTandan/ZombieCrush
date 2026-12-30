@@ -183,8 +183,8 @@ export function carMesh() {
     m.bar([s * 0.62, 1.0, 0.3], [s * 0.62, 1.0, -0.75], 0.05, METAL);
     m.bar([s * 0.62, 1.0, -0.75], [s * 0.78, 0.36, -1.15], 0.05, METAL);
     m.bar([s * 0.55, -0.22, 2.0], [s * 0.6, 0.42, 2.26], 0.06, METAL);         // bull bar
-    m.bar([s * 0.7, 0.3, -1.7], [s * 0.7, 0.75, -1.95], 0.06, METAL);          // exhausts
   }
+  m.box(-0.45, -0.33, -1.62, 0.1, 0.08, 0.24, METAL); m.bar([-0.45, -0.33, -1.8], [-0.45, -0.31, -2.26], 0.05, METAL); // silencer and exhaust under the rear bumper
   m.box(0, 0.62, 0.02, 0.76, 0.3, 0.72, GLASS, 0, [0.6, 0.5, -0.18]);          // cabin
   m.box(0, 0.98, -0.2, 0.62, 0.04, 0.56, WHITE, 1);                            // roof
   m.box(0.18, 1.03, -0.3, 0.3, 0.02, 0.3, RUST);                               // roof patch

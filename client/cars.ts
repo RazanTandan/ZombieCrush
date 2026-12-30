@@ -112,6 +112,7 @@ function dusti() {
   m.bar([-1.08, 0.17, 2.27], [1.08, 0.17, 2.27], 0.045, STEEL); m.bar([-1.02, -0.12, 2.37], [1.02, -0.12, 2.37], 0.03, RUST2);
   for (const x of [-0.62, -0.42, -0.22, 0.22, 0.42, 0.62]) m.box(x, -0.16, 2.44, 0.016, 0.32, 0.12, RUST2, 0, [0.016, 0.03, -0.1]);
   arches(m, 0.9, 0.3, 0.05, PRIMER);
+  m.box(0.45, -0.33, -1.66, 0.1, 0.08, 0.24, RUST2); m.bar([0.45, -0.33, -1.84], [0.45, -0.31, -2.28], 0.05, STEEL); // silencer and exhaust
   return m;
 }
 function dustiWheel() {
@@ -126,8 +127,9 @@ function dustiWheel() {
 }
 
 /** Same order as CARS in shared/protocol.ts. r: the radius of the wheel model. */
-export const MODELS = [
-  { body: carMesh, wheel: wheelMesh, r: 0.45 },
-  { body: sanku, wheel: sankuWheel, r: 0.46 },
-  { body: dusti, wheel: dustiWheel, r: 0.53 },
+// pipes: where exhaust smoke comes out: under the rear bumper, where the owner wants it. engine: where smoke comes out of a damaged car. The Sanku is electric, so the owner wants no smoke from it at all: no pipes, no engine.
+export const MODELS: { body: () => Mesh; wheel: () => Mesh; r: number; pipes: Vec3[]; engine?: Vec3 }[] = [
+  { body: carMesh, wheel: wheelMesh, r: 0.45, pipes: [[-0.45, -0.31, -2.3]], engine: [0, 0.42, 1.5] },
+  { body: sanku, wheel: sankuWheel, r: 0.46, pipes: [] },
+  { body: dusti, wheel: dustiWheel, r: 0.53, pipes: [[0.45, -0.31, -2.32]], engine: [0, 0.58, 1.45] },
 ];

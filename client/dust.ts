@@ -1,12 +1,27 @@
-// Dust from the wheels, flying dirt, and what splashes off a crushed zombie: where every particle is. Each screen works it out for itself.
-import type { Vec3 } from "../shared/math";
+// Dust from the wheels, flying dirt, car smoke, and what splashes off a crushed zombie: where every particle is. Each screen works it out for itself.
+import { forwardSpeed, HX, HZ } from "../shared/car";
+import { add, clamp, dot, lerp, rotate, type Quat, type Vec3 } from "../shared/math";
 import { HALF, N, type World } from "../shared/world";
 import { GIANT } from "../shared/zombies";
-import { SPECK } from "./trail";
+import { MODELS } from "./cars";
+import { CLOD, CLOUD, FIRE, SMOKE, SPECK } from "./trail";
 
 const DUST: Vec3 = [0.66, 0.48, 0.35], GOO: Vec3 = [0.2, 0.3, 0.07], DARK: Vec3 = [0.23, 0.14, 0.1];
 const MAX = 1500, PLAIN = 420; // particles at once: Medium and High, and Low
-interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; a: number; col: Vec3; fall: number; seed: number }
+const PUFFS = 300, FEW = 110; // on top of that for smoke, so that smoke never pushes dust away
+const WIND = [1.5, 1] as const; // metres a second to +x and +z, the way the grass bends
+const PALE: Vec3 = [0.85, 0.8, 0.74], GREY: Vec3 = [0.62, 0.61, 0.62], SOOT: Vec3 = [0.33, 0.31, 0.3], BLACK: Vec3 = [0.075, 0.07, 0.07], FLAME: Vec3 = [1, 0.55, 0.16];
+interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; a: number; col: Vec3; fall: number; seed: number; clear: number; want: number } // clear: thinner than normal while it is in front of a zombie, want: where that is going
+/** Smoke: like a bit of dust, but the wind takes it along, it rises (lift, metres a second) and turns. */
+interface Puff extends Bit { kind: number; lift: number }
+const THICK = 0.4, AHEAD = 0.9; // the most that dust and smoke may add up to in front of a zombie, and in front of the road ahead
+/** A car as dust.ts needs it. feet: where its rear wheels touch dry ground. down: a wheel touches something. hurt: engine smoke, 0 = none, 1 = light grey, 2 = heavy black, 3 = black with a small fire. */
+export interface Smoker { id: number; type: number; p: Vec3; q: Quat; v: Vec3; slide: number; feet: Vec3[]; down: boolean; hurt: number }
+/** How a car has been moving. push: how fast it gains speed (m/s², below 0 = brakes). gas: the same a moment ago. bump: speed lost in a crash that is going on. */
+interface Motion { p: Vec3; v: Vec3; ahead: number; push: number; gas: number; bump: [number, number]; falling: number }
+const mix = (a: Vec3, b: Vec3, k: number): Vec3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], ramp = (a: number, b: number, x: number) => clamp((x - a) / (b - a), 0, 1);
+/** How many come out in this picture, for so many a second. The same on fast and slow screens. */
+const some = (perSecond: number, dt: number) => { const n = perSecond * dt; return Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); };
 const jit = () => Math.random() - 0.5;
 
 /** What the ground at a place throws up: colour, how dusty it is, and how clear a tyre mark is. */
@@ -19,10 +34,84 @@ export function soil(world: World, x: number, z: number, h: number): { col: Vec3
 export class Dust {
   /** Medium and High: soft clouds in the sun and solid bits of dirt. Off: the plain dust of Low. */
   rich = false;
-  data = new Float32Array(MAX * SPECK); count = 0;
-  private bits: Bit[] = Array.from({ length: MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1, size: 1, grow: 0, a: 0, col: DUST, fall: 0, seed: Math.random() })); private next = 0;
+  data = new Float32Array((MAX + PUFFS) * SPECK); count = 0;
+  private bits: Bit[] = Array.from({ length: MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1, size: 1, grow: 0, a: 0, col: DUST, fall: 0, seed: Math.random(), clear: 1, want: 1 })); private next = 0;
+  private puffs: Puff[] = Array.from({ length: PUFFS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1, size: 1, grow: 0, a: 0, col: DUST, fall: 0, seed: Math.random(), kind: SMOKE, lift: 0, clear: 1, want: 1 })); private nextPuff = 0;
+  private cars = new Map<number, Motion>(); private eye: Vec3 = [0, 0, 0]; private room = 1; private turn = 0;
   private add(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, grow: number, a: number, col: Vec3, fall: number) {
-    const b = this.bits[this.next++ % (this.rich ? MAX : PLAIN)]; b.x = x; b.y = y; b.z = z; b.vx = vx; b.vy = vy; b.vz = vz; b.age = 0; b.life = life; b.size = size; b.grow = grow; b.a = a; b.col = col; b.fall = fall;
+    const b = this.bits[this.next++ % (this.rich ? MAX : PLAIN)]; b.x = x; b.y = y; b.z = z; b.vx = vx; b.vy = vy; b.vz = vz; b.age = 0; b.life = life; b.size = size; b.grow = grow; b.a = a; b.col = col; b.fall = fall; b.clear = 0.6; b.want = 1;
+  }
+  /** One puff of smoke. When there is no place left it is simply not made: smoke that is already there never disappears suddenly. */
+  private smoke(p: Vec3, v: Vec3, life: number, size: number, grow: number, a: number, col: Vec3, lift: number, kind = SMOKE) {
+    const b = this.puffs[this.nextPuff++ % (this.rich ? PUFFS : FEW)]; if (b.age < b.life) return;
+    b.x = p[0]; b.y = p[1]; b.z = p[2]; b.vx = v[0]; b.vy = v[1]; b.vz = v[2]; b.age = 0; b.life = life * (0.8 + Math.random() * 0.4); b.size = size * (0.8 + Math.random() * 0.4); b.grow = grow; b.a = a; b.col = this.rich ? col : [col[0], col[1] * 0.9, col[2] * 0.79]; // Low has no sunlight on smoke, so it gets the warm colour here
+    b.lift = lift; b.kind = kind; b.clear = 0.6; b.want = 1;
+  }
+  /** How fast a car gains speed, in m/s². Below 0 it brakes. */
+  push(id: number) { return this.cars.get(id)?.push ?? 0; }
+  /** All smoke of one car, worked out from how it moves. So it is the same for the player's own car and for a friend's, and nothing has to be sent. */
+  car(world: World, c: Smoker, dt: number) {
+    const { p, q, v } = c, ahead = forwardSpeed(c), old = this.cars.get(c.id); if (dt <= 0) return;
+    if (!old || Math.hypot(p[0] - old.p[0], p[1] - old.p[1], p[2] - old.p[2]) > 60 * dt + 0.02) return void this.cars.set(c.id, { p: [...p], v: [...v], ahead, push: 0, gas: 0, bump: [0, 0], falling: 0 }); // new, or put somewhere else
+    const m = old, far = Math.hypot(p[0] - this.eye[0], p[2] - this.eye[2]), less = (this.rich ? 1 : 0.32) * (far > 70 ? 0.5 : 1) * Math.min(1, this.room * 2), wide = far > 70 ? 1.4 : 1;
+    m.push = lerp(m.push, clamp((ahead - m.ahead) / dt, -20, 20), 1 - Math.exp(-10 * dt));
+
+    // Crashes: the speed changes faster than tyres ever could. Over a few pictures, because friends' cars come in steps.
+    const dx = v[0] - m.v[0], dz = v[2] - m.v[2], d = Math.hypot(dx, dz), hit = Math.hypot(...m.bump);
+    if (d > 30 * dt + 0.05) { m.bump[0] += dx; m.bump[1] += dz; }
+    else if (hit) { if (hit > 4.5 && far < 150) this.crash(world, p, q, v, [-m.bump[0] / hit, 0, -m.bump[1] / hit], hit); m.bump = [0, 0]; }
+    // Landings
+    if (!c.down) m.falling = Math.min(m.falling, v[1]); else if (m.falling) { const y = world.ground(p[0], p[2]).h; if (m.falling < -4.5 && y > 0.3 && far < 150) this.land(world, [p[0], y, p[2]], v, -m.falling); m.falling = 0; }
+    m.p = [...p]; m.v = [...v]; m.ahead = ahead;
+    if (far > 150) return;
+    const { pipes, engine } = MODELS[c.type] ?? MODELS[0];
+
+    // Tyres: rear wheels that slide sideways or brake hard. An electric car only throws up dust in the colour of the ground, thinner and lower, so it never looks as if it smokes.
+    const speed = Math.hypot(v[0], v[2]), skid = Math.max(c.slide, ramp(3, 13, -m.push * Math.sign(ahead)) * 0.8) * ramp(2, 9, speed);
+    if (skid > 0.06) for (const f of c.feet) for (let i = some((6 + 26 * skid) * ramp(0, 0.35, skid) * less, dt); i--;) {
+      const back = Math.random() * dt, s = soil(world, f[0], f[2], f[1]);
+      this.smoke([f[0] - v[0] * back + jit() * 0.4, f[1] + 0.2, f[2] - v[2] * back + jit() * 0.4], [v[0] * 0.32 + jit() * 1.6, 0.5 + Math.random() * 0.7, v[2] * 0.32 + jit() * 1.6], 1.1 + skid * 0.6, (0.75 + skid * 0.45) * wide, 3.2, (0.2 + skid * 0.27) * (engine ? 1 : 0.65), mix(s.col, PALE, engine ? 0.55 : 0), engine ? 1 : 0.45);
+    }
+    if (far > 70) return;
+
+    // Exhaust: thin grey puffs when the engine runs slowly, a dark burst when the driver steps on it
+    const gas = ramp(4, 9, m.push * Math.sign(ahead || 1)), burst = Math.max(0, gas - m.gas), idle = 1 - ramp(0, 4, speed), diesel = c.type === 2 ? 1.35 : 1;
+    m.gas = lerp(m.gas, gas, 1 - Math.exp(-1.7 * dt));
+    for (const pipe of pipes) for (let i = some((4 + idle * 11 + burst * 40 + gas * 8) * less, dt); i--;) {
+      const back = Math.random() * dt, at = add(p, rotate(q, pipe)), out = rotate(q, [0, 0.1, -1.3]), dark = clamp(burst * 1.5 + gas * 0.3, 0, 1), k = 1 + burst * 1.5;
+      this.smoke([at[0] - v[0] * back, at[1] - v[1] * back, at[2] - v[2] * back], [v[0] * 0.55 + out[0] * k + jit() * (0.3 + dark), v[1] * 0.4 + out[1] * k, v[2] * 0.55 + out[2] * k + jit() * (0.3 + dark)],
+        1.1 + dark * 0.3, (0.2 + dark * 0.1) * diesel, 4 + dark, (0.4 + dark * 0.08) * (0.8 + 0.2 * diesel), mix(GREY, SOOT, dark), 0.5 + dark * 0.4);
+    }
+
+    // Engine smoke of a damaged car
+    if (!c.hurt || !engine) return;
+    const at = add(p, rotate(q, engine)), from = (): Vec3 => { const back = Math.random() * dt; return [at[0] - v[0] * back + jit() * 0.6, at[1] - v[1] * back, at[2] - v[2] * back + jit() * 0.6]; }, along = (): Vec3 => [v[0] * 0.85 + jit() * 0.7, 1.9 + v[1] * 0.6, v[2] * 0.85 + jit() * 0.7];
+    for (let i = some((c.hurt > 1 ? 21 : 9) * less, dt); i--;) if (c.hurt > 1) this.smoke(from(), along(), 1.9, 0.6, 3.8, 0.42, BLACK, 1.8); else this.smoke(from(), along(), 1.6, 0.45, 3.8, 0.3, PALE, 1.3);
+    if (c.hurt > 2) for (let i = some(24 * less, dt); i--;) this.smoke(from(), [v[0] * 0.8, 1.1, v[2] * 0.8], 0.34, 0.55, -0.55, 0.85, FLAME, 2.2, FIRE);
+  }
+  /** A car comes down hard: a ring of dust, bigger after a longer fall. */
+  private land(world: World, p: Vec3, v: Vec3, hard: number) {
+    const col = mix(soil(world, p[0], p[2], p[1]).col, PALE, 0.2), k = clamp(hard / 10, 0.4, 1.5), n = Math.round((6 + 14 * k) * (this.rich ? 1 : 0.4));
+    for (let i = 0; i < n; i++) {
+      const a = ((i + Math.random()) / n) * 6.28, x = Math.sin(a), z = Math.cos(a), out = (2 + Math.random() * 2.2) * (0.5 + k * 0.7);
+      this.smoke([p[0] + x * 1.2, p[1] + 0.2, p[2] + z * 1.2], [v[0] * 0.45 + x * out, 0.4 + Math.random() * k, v[2] * 0.45 + z * out], 0.8 + k * 0.4, 0.7 + k * 0.45, 2.6, 0.18 + k * 0.12, col, 0.2);
+    }
+    this.dirt(p, v, col, k, 1.3);
+  }
+  /** A car hits something at the side where `way` points. hard: how much speed it lost at once. */
+  private crash(world: World, p: Vec3, q: Quat, v: Vec3, way: Vec3, hard: number) {
+    const reach = Math.abs(dot(way, rotate(q, [0, 0, 1]))) * HZ + Math.abs(dot(way, rotate(q, [1, 0, 0]))) * HX, at: Vec3 = [p[0] + way[0] * reach, p[1], p[2] + way[2] * reach], h = world.ground(at[0], at[2]).h; if (h < 0.1) return;
+    const col = mix(soil(world, at[0], at[2], h).col, PALE, 0.3), k = clamp(hard / 14, 0.35, 1.5), n = Math.round((5 + 13 * k) * (this.rich ? 1 : 0.4));
+    for (let i = 0; i < n; i++) { // up, and to both sides along what was hit
+      const s = jit() * 2, out = (1.5 + Math.random() * 2.5) * k;
+      this.smoke([at[0] + way[2] * s * 0.8, h + 0.2 + Math.random() * 0.8, at[2] - way[0] * s * 0.8], [v[0] * 0.3 + way[2] * s * out * 1.6 - way[0] * out * 0.5, 0.6 + Math.random() * 1.8 * k, v[2] * 0.3 - way[0] * s * out * 1.6 - way[2] * out * 0.5], 0.7 + k * 0.45, 0.6 + k * 0.4, 2.6, 0.2 + k * 0.12, col, 0.2);
+    }
+    this.dirt([at[0], h, at[2]], v, col, k, 0.6);
+  }
+  private dirt(p: Vec3, v: Vec3, col: Vec3, k: number, wide: number) {
+    if (this.rich) for (let i = 0; i < 16 * k; i++) {
+      const c = 0.5 + Math.random() * 0.3; this.add(p[0] + jit() * 2 * wide, p[1] + 0.1, p[2] + jit() * 2 * wide, v[0] * 0.4 + jit() * 7 * k, 1.5 + Math.random() * 4 * k, v[2] * 0.4 + jit() * 7 * k, 0.5 + Math.random() * 0.5, 0.05 + Math.random() * Math.random() * 0.16, 0, 0.95, [col[0] * c, col[1] * c, col[2] * c], 14);
+    }
   }
   /** One wheel that touches the ground at p. */
   wheel(world: World, p: Vec3, v: Vec3, slide: number, rear: boolean, dt: number, far: number) {
@@ -55,15 +144,39 @@ export class Dust {
       this.add(p[0] + x * 0.3 * size, p[1] + 0.15 * size, p[2] + z * 0.3 * size, v[0] * 0.5 + x * out, 0.4 + Math.random() * 0.9, v[2] * 0.5 + z * out, 0.8 + Math.random() * 0.8, (0.45 + Math.random() * 0.4) * size, 3, 0.26, DUST, 0);
     }
   }
-  /** Moves everything on and writes down what to draw. */
-  step(dt: number) {
-    let n = 0; const D = this.data, drag = 1 - 1.6 * dt;
+  /** Finds the clouds between the eye and each place, and thins them out when together they would hide it. */
+  private thin(eye: Vec3, keep: Vec3[], zombies: number) {
+    const clouds: Bit[] = [], X: number[] = [], Y: number[] = [], Z: number[] = [], far: number[] = []; // from the eye
+    for (const list of this.rich ? [this.bits, this.puffs] : [this.puffs]) for (const b of list) if (b.age < b.life && !b.fall) { b.want = 1; const x = b.x - eye[0], y = b.y - eye[1], z = b.z - eye[2]; clouds.push(b); X.push(x); Y.push(y); Z.push(z); far.push(x * x + y * y + z * z); }
+    const behind: number[] = [];
+    keep.forEach((k, j) => {
+      const x = k[0] - eye[0], y = k[1] - eye[1], z = k[2] - eye[2], l = Math.hypot(x, y, z) || 1, most = j < zombies ? THICK : AHEAD; let sum = 0; behind.length = 0;
+      for (let i = 0; i < clouds.length; i++) {
+        const on = (X[i] * x + Y[i] * y + Z[i] * z) / l; if (on < 0 || on > l - 0.5) continue;
+        const b = clouds[i], t = b.age / b.life, r = b.size * (1 + b.grow * t) * 0.5 + 0.6; if (far[i] - on * on < r * r) { sum += b.a * (1 - t); behind.push(i); }
+      }
+      if (sum > most) for (const i of behind) clouds[i].want = Math.min(clouds[i].want, most / sum);
+    });
+  }
+  /** Moves everything on and writes down what to draw. keep: places that smoke must not hide from the eye: first the zombies, then the way ahead. */
+  step(dt: number, eye: Vec3, keep: Vec3[], zombies: number) {
+    let n = 0; const D = this.data, drag = 1 - 1.6 * dt, soon = Math.min(1, 12 * dt); this.eye = eye; if ((this.turn = (this.turn + 1) % 3) === 0) this.thin(eye, keep, zombies); // every third picture is enough
     for (const b of this.bits) {
       if (b.age >= b.life) continue;
       b.age += dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.vx *= drag; b.vy = b.vy * drag - b.fall * dt; b.vz *= drag;
       const t = b.age / b.life, o = n++ * SPECK; D[o] = b.x; D[o + 1] = b.y; D[o + 2] = b.z; D[o + 3] = b.size * (1 + t * b.grow); D[o + 4] = b.col[0]; D[o + 5] = b.col[1]; D[o + 6] = b.col[2];
-      D[o + 7] = b.fall ? b.a * (1 - t * t) : b.a * (1 - t) * Math.min(1, t * 8); D[o + 8] = b.seed; D[o + 9] = b.fall ? 1 : 0;
+      D[o + 7] = b.fall ? b.a * (1 - t * t) : b.a * (1 - t) * Math.min(1, t * 8) * (this.rich ? (b.clear += (b.want - b.clear) * soon) : 1); D[o + 8] = b.seed; D[o + 9] = b.fall ? CLOD : CLOUD; D[o + 10] = b.age;
     }
-    this.count = n;
+    const pull = 1 - Math.exp(-1.9 * dt), all = this.rich ? PUFFS : FEW; let used = 0;
+    for (const b of this.puffs) {
+      if (b.age >= b.life) continue; used++;
+      const w = b.age * 2.6 + b.seed * 40; b.age += dt; b.vx += (WIND[0] - b.vx) * pull + Math.cos(w) * 2.6 * dt; b.vy += (b.lift - b.vy) * pull; b.vz += (WIND[1] - b.vz) * pull + Math.sin(w * 1.3) * 2.6 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+      const t = Math.min(1, b.age / b.life), size = b.size * (1 + b.grow * t * (2 - t)), dx = b.x - eye[0], dy = b.y - eye[1], dz = b.z - eye[2], dd = dx * dx + dy * dy + dz * dz;
+      b.clear += (b.want - b.clear) * soon;
+      const a = b.a * Math.min(1, t * 18) * (1 - t) ** 1.3 * b.clear * ramp(0.8, 1.6 + size * 1.1, Math.sqrt(dd)); if (a < 0.012) continue; // hardly to be seen, but a close one would cover half the screen
+      const o = n++ * SPECK; D[o] = b.x; D[o + 1] = b.y + size * 0.12; D[o + 2] = b.z; D[o + 3] = size; D[o + 4] = b.col[0]; D[o + 5] = b.col[1]; D[o + 6] = b.col[2];
+      D[o + 7] = a; D[o + 8] = b.seed; D[o + 9] = b.kind; D[o + 10] = b.age;
+    }
+    this.room = 1 - used / all; this.count = n;
   }
 }

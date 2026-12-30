@@ -160,10 +160,10 @@ function respawn() {
   place([r.x, world.ground(r.x, r.z).h + 1.2, r.z], Math.atan2(r.dx * s, r.dz * s));
 }
 
-/** The car touches the ground again: a hard landing shakes the camera and throws up dust. */
+/** The car touches the ground again: a hard landing shakes the camera. The dust comes from dust.car, for all cars. */
 function land() {
   const hard = -falling; falling = 0; if (hard < 4.5) return;
-  const y = world.ground(car.p[0], car.p[2]).h; jolt(Math.min(0.9, (hard - 3) / 11)); if (y > 0.3) dust.puff([car.p[0], y, car.p[2]], car.v, 1.5, 14);
+  jolt(Math.min(0.9, (hard - 3) / 11));
 }
 
 /** R: at once when free, but slow while zombies hold the car, so it is no easy way out. */
@@ -194,14 +194,14 @@ function hitZombies(seen: ReturnType<typeof crowd.sample>, now: number) {
 }
 
 /** Dirt and brake lights of a car. Only for the picture: every screen works them out for itself. */
-interface Wear { dirt: number; brake: number; v: number }
+interface Wear { dirt: number; brake: number; hurt: number }
 const wear = new Map<number, Wear>();
-/** pedal: the player's own brake; for other cars it is guessed from how fast they slow down. */
+/** pedal: the player's own brake; for other cars it is guessed from how fast they slow down. hurt: engine smoke (0 to 3, see Smoker). It stays off until stage 3 adds damage. */
 function wearOf(id: number, c: { q: Quat; v: Vec3 }, dt: number, pedal?: boolean): Wear {
-  let w = wear.get(id); if (!w) wear.set(id, w = { dirt: 0.12, brake: 0, v: 0 });
-  const v = forwardSpeed(c), slowing = dt > 0 ? (Math.abs(w.v) - Math.abs(v)) / dt : 0; w.v = lerp(w.v, v, 1 - Math.exp(-12 * dt));
+  let w = wear.get(id); if (!w) wear.set(id, w = { dirt: 0.12, brake: 0, hurt: 0 });
+  const v = forwardSpeed(c), slowing = -dust.push(id) * Math.sign(v);
   w.dirt = Math.min(1, w.dirt + (Math.hypot(...c.v) * dt) / 4200); // fully dirty after about 4 km
-  w.brake = lerp(w.brake, (pedal ?? (slowing > 5 && Math.abs(v) > 1)) ? 1 : 0, 1 - Math.exp(-14 * dt)); return w;
+  w.brake = lerp(w.brake, (pedal ?? (slowing > 3.5 && Math.abs(v) > 1)) ? 1 : 0, 1 - Math.exp(-14 * dt)); return w;
 }
 
 /** Adds one car and its wheels to the draw list. id: whose car, for its tyre marks (-1 = none). */
@@ -209,19 +209,20 @@ function drawCar(list: Draw[], id: number, type: number, p: Vec3, q: Quat, v: Ve
   const { body, wheel, r } = models[type] ?? models[0];
   const part = { type, dirt: look.dirt, brake: look.brake };
   list.push({ geo: body, m: model(p, q), paint, car: { ...part, wheel: false, flip: false } });
-  const sp = Math.hypot(...v);
+  const feet: Vec3[] = []; let down = false;
   WHEELS.forEach((_, i) => {
     const c = castWheel(world, p, q, i), at = add(c.mount, mul(c.up, -(c.t - r)));
     let wq = q;
     if (i < 2 && steer) wq = spinBy(wq, c.up, steer);
     wq = spinBy(wq, rotate(wq, [1, 0, 0]), roll % (Math.PI * 2));
     list.push({ geo: wheel, m: model(at, wq), car: { ...part, wheel: true, flip: i % 2 === 1 } });
-    if (id < 0) return;
-    const foot = add(at, mul(c.up, -r)), dry = c.hit && at[1] > 0.3;
+    down ||= c.hit; if (id < 0) return;
+    const foot = add(at, mul(c.up, -r)), dry = c.hit && at[1] > 0.3; if (dry && i > 1) feet.push(foot);
     if (dry) dust.wheel(world, foot, v, slide, i > 1, dt, camPos ? Math.hypot(foot[0] - camPos[0], foot[2] - camPos[2]) : 0);
     // The front wheels run in the same line as the rear ones, so they only draw their own mark in a slide.
     if (R.tracks) R.tracks.roll(id * 4 + i, world, foot, v, dry && (i > 1 || slide > 0.25) ? Math.min(1, soil(world, foot[0], foot[2], foot[1]).mark + slide * 0.75) : 0, last / 1000);
   });
+  dust.car(world, { id, type, p, q, v, slide, feet, down, hurt: look.hurt }, dt);
 }
 function spinBy(q: Quat, axis: Vec3, a: number): Quat { // exact turn: q' = turn * q
   const s = Math.sin(a / 2), [x, y, z] = mul(axis, s), w = Math.cos(a / 2), [X, Y, Z, W] = q;
@@ -306,7 +307,7 @@ function frame(now: number) {
 
   const k = acc / STEP, p = prevP.map((v, i) => lerp(v, car.p[i], k)) as Vec3, q = nlerp(prevQ, car.q, k);
   const me = net.players.find((x) => x.id === net.id), list: Draw[] = [props];
-  if (!playing) drawCar(list, -1, carType, parked.p, parked.q, [0, 0, 0], 0.35, 0, 0, rgb[color], dt, { dirt: 0.2, brake: 0, v: 0 });
+  if (!playing) drawCar(list, -1, carType, parked.p, parked.q, [0, 0, 0], 0.35, 0, 0, rgb[color], dt, { dirt: 0.2, brake: 0, hurt: 0 });
   if (playing) {
     const inp = readInput(), v = forwardSpeed(car), stop = inp.handbrake || (inp.throttle < 0 && v > 0.5) || (inp.throttle > 0 && v < -0.5) || net.round.phase === "countdown";
     drawCar(list, net.id, me?.car ?? carType, p, q, car.v, car.steer, car.roll, car.slide, rgb[me?.color ?? color], dt, wearOf(net.id, car, dt, stop));
@@ -345,7 +346,10 @@ function frame(now: number) {
     const t = now / 1000, a = shake * 0.09, dy = (Math.sin(t * 61) + 0.5 * Math.sin(t * 97)) * a, dx = (Math.sin(t * 53 + 2) + 0.5 * Math.sin(t * 83)) * a * 0.6, sx = look[2] - eye[2], sz = eye[0] - look[0], l = Math.hypot(sx, sz) || 1;
     look = [look[0] + (sx / l) * dx * 1.6, look[1] + dy * 1.6, look[2] + (sz / l) * dx * 1.6]; eye = [eye[0], eye[1] - dy * 0.5, eye[2]];
   }
-  dust.rich = R.detailed; dust.step(dt);
+  // Smoke gets thinner in front of zombies up to 90 metres away, and in front of the road ahead.
+  const keep: Vec3[] = []; for (const z of zombies) if (Math.hypot(z.x - eye[0], z.z - eye[2]) < 90) keep.push([z.x, world.ground(z.x, z.z).h + 0.9, z.z]);
+  const near = keep.length; if (playing) { const x = look[0] - eye[0], z = look[2] - eye[2], l = 26 / Math.hypot(x, z), at: Vec3 = [eye[0] + x * l, 0, eye[2] + z * l]; at[1] = world.ground(at[0], at[2]).h + 1.2; keep.push(at); }
+  dust.rich = R.detailed; dust.step(dt, eye, keep, near);
   const draw = () => R.render(eye, look, fov, playing ? p : parked.p, ground, list, dust.data, dust.count, now / 1000, crowd.data, crowd.count, crowd, playing && wants.blur ? { v: car.v, car: p } : undefined);
   const ms = R.probe ? (draw(), 0) : clock.time(draw, !!tuner?.busy); if (ms) cost = cost ? lerp(cost, ms, 0.05) : ms;
   tuner?.step(now, ms, raw * 1000, playing && (net.round.phase === "countdown" || net.round.phase === "play"));

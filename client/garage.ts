@@ -72,6 +72,11 @@ function pane(m: Shape, a: Vec3, b: Vec3, c: Vec3, d: Vec3, bulge: number, insid
 /** A thin dark gap between two panels. */
 function seam(m: Shape, pts: Vec3[], w = 0.006) { const mat = m.mat, tint = m.tint; use(m, BLACK); m.tube(pts, pts.map(() => w), 4); use(m, mat, tint); }
 const tube = (m: Shape, pts: Vec3[], r: number, sides = 8) => m.tube(pts, pts.map(() => r), sides, () => 0, true);
+/** A silencer under the body with a pipe that comes out below the rear bumper, 0.84 m behind where it starts. Its end is where `pipes` in cars.ts lets the smoke out. */
+function exhaust(m: Shape, x: number, y: number, z: number) {
+  const { mat, tint } = m; use(m, RUSTY, V(0.8, 0.75, 0.7)); m.tube([z, z - 0.03, z - 0.41, z - 0.44].map((k) => V(x, y, k)), [0.05, 0.1, 0.1, 0.05], 12, () => 0, true);
+  use(m, STEEL, V(0.75, 0.7, 0.66)); tube(m, [V(x, y, z + 0.5), V(x, y, z)], 0.036, 8); tube(m, [V(x, y, z - 0.42), V(x, y + 0.02, z - 0.84)], 0.047, 12); use(m, BLACK); tube(m, [V(x, y + 0.02, z - 0.8), V(x, y + 0.02, z - 0.846)], 0.037, 12); use(m, mat, tint);
+}
 /** Bends the corners of a line of points, for tubes. */
 function bend(pts: Vec3[], r: number): Vec3[] {
   const out: Vec3[] = [pts[0]];
@@ -148,12 +153,12 @@ function buggy(m: Shape) {
     use(m, RUSTY, V(1, 0.92, 0.85)); guard(m, s, 1.32, 0.63, -0.27, 0.7, 1.09, 0.42, 2.75); use(m, PAINT); guard(m, s, -1.28, 0.63, -0.27, 0.74, 1.09, 0.35, 2.75);
     use(m, STEEL, V(0.45, 0.43, 0.42)); for (const z of AXLES) tube(m, [V(s * 0.7, 0.3, z), V(s * 1.0, 0.345, z)], 0.014, 6);
     roundLamp(m, V(s * 0.5, 0.13, 2.055), 0.115, 1, LAMP); roundLamp(m, V(s * 0.6, 0.15, -2.045), 0.075, -1, TAIL, STEEL); roundLamp(m, V(s * 0.42, 0.15, -2.055), 0.045, -1, CHROME, STEEL);
-    use(m, RUSTY, V(0.8, 0.75, 0.7)); tube(m, bend([V(s * 0.66, 0.05, -1.72), V(s * 0.7, 0.42, -1.78), V(s * 0.7, 0.72, -1.94)], 0.15), 0.05, 10); use(m, BLACK); m.box(s * 0.7, 0.722, -1.945, 0.03, 0.006, 0.03, 0.002);
     use(m, PLASTIC); tube(m, [V(s * 0.8, 0.42, 0.66), V(s * 0.98, 0.56, 0.7)], 0.012, 6); m.box(s * 1.0, 0.6, 0.7, 0.075, 0.055, 0.025, 0.02); use(m, CHROME); m.box(s * 1.0, 0.6, 0.674, 0.062, 0.043, 0.004, 0.003); // mirror
   }
   // front and back
   use(m, BLACK); for (let i = 0; i < 7; i++) m.box((i - 3) * 0.085, 0.1, 2.075, 0.022, 0.08, 0.01, 0.008);
   use(m, STEEL, V(0.62, 0.6, 0.58)); tube(m, bend([V(-0.68, 0.05, 1.98), V(-0.76, 0.05, 2.18), V(0.76, 0.05, 2.18), V(0.68, 0.05, 1.98)], 0.14), 0.052, 10); tube(m, bend([V(-0.55, -0.2, 2.0), V(-0.6, 0.4, 2.26), V(0.6, 0.4, 2.26), V(0.55, -0.2, 2.0)], 0.2), 0.045, 10); for (const s of SIDES) tube(m, [V(s * 0.26, 0.02, 2.19), V(s * 0.26, 0.39, 2.26)], 0.03);
+  exhaust(m, -0.45, -0.33, -1.42);
   tube(m, bend([V(-0.62, -0.06, -1.98), V(-0.74, -0.06, -2.14), V(0.74, -0.06, -2.14), V(0.62, -0.06, -1.98)], 0.12), 0.05, 10); plate(m, V(0, 0.02, -2.09), -1, "DUST");
   use(m, STEEL, V(0.85, 0.82, 0.78)); m.box(0, -0.18, 2.06, 0.5, 0.09, 0.02, 0.01, [0.52, 0.02, 0.04]);
   // cabin and roll cage
@@ -245,7 +250,7 @@ function dusti(m: Shape) {
   use(m, RUSTY, DARK); const old = m.xf; m.xf = (v) => old(V(v[1], 1.13 + v[0], v[2] - 0.3)); m.lathe([[-0.02, 0.36], [0.06, 0.35], [0.075, 0.33], [0.08, 0]], 20, V(-1, 0, 0), 0.7); m.xf = old; use(m, STEEL); bolts(m, Array.from({ length: 10 }, (_, i) => V(Math.cos(i * 0.628) * 0.3, 1.212, -0.3 + Math.sin(i * 0.628) * 0.3)), 0.012);
   use(m, STEEL, V(0.4, 0.4, 0.42)); tube(m, [V(0, 1.21, -0.35), V(0, 1.45, -0.35)], 0.035); m.box(0, 1.5, -0.36, 0.05, 0.065, 0.2, 0.015); tube(m, [V(0, 1.505, -0.2), V(0, 1.53, 0.7)], 0.02, 10); tube(m, [V(0, 1.5, -0.18), V(0, 1.515, 0.3)], 0.034, 10); tube(m, [V(0, 1.527, 0.68), V(0, 1.53, 0.8)], 0.03, 10); for (const s of SIDES) tube(m, [V(s * 0.03, 1.5, -0.55), V(s * 0.05, 1.53, -0.64)], 0.012, 6); use(m, FLAT, V(0.36, 0.4, 0.27)); m.box(0.12, 1.46, -0.34, 0.07, 0.08, 0.1, 0.012);
   for (const [z, y, r, l, c] of [[-1.2, 0.68, 0.14, 0.62, V(0.43, 0.41, 0.38)], [-1.56, 0.66, 0.13, 0.56, V(0.36, 0.39, 0.27)]] as [number, number, number, number, Vec3][]) { use(m, FLAT, c); m.skin(Array.from({ length: 17 }, (_, i) => { const a = (i / 16) * Math.PI * 2; return [-1, -0.99, -0.94, -0.62, -0.58, 0, 0.58, 0.62, 0.94, 0.99, 1].map((t, k) => { const q = r * [0.05, 0.7, 1, 1, 0.9, 1.03, 0.9, 1, 1, 0.7, 0.05][k]; return V(t * l, y + Math.cos(a) * q, z + Math.sin(a) * q); }); }), (p) => V(p[0] * 0.8, y, z), 0.3); use(m, PLASTIC); for (const x of [-0.6, 0.6]) { const o2 = m.xf; m.xf = (v) => o2(V(v[0] + x * l, v[1] + y, v[2] + z)); m.lathe([[-0.02, r * 0.93], [-0.02, r * 1.02], [0.02, r * 1.02], [0.02, r * 0.93]], 16, V(0, 0, 0), 0.6); m.xf = o2; } }
-  use(m, RUSTY, DARK); m.box(0, 0.13, -2.09, 0.4, 0.13, 0.02, 0.01); plate(m, V(0, 0.34, -2.085), -1, "DUST"); use(m, STEEL, V(0.55, 0.53, 0.51)); tube(m, bend([V(-0.7, -0.04, -1.98), V(-0.78, -0.04, -2.16), V(0.78, -0.04, -2.16), V(0.7, -0.04, -1.98)], 0.1), 0.045, 10); tube(m, [V(0.45, -0.18, -1.6), V(0.47, -0.16, -2.16)], 0.045, 10);
+  use(m, RUSTY, DARK); m.box(0, 0.13, -2.09, 0.4, 0.13, 0.02, 0.01); plate(m, V(0, 0.34, -2.085), -1, "DUST"); use(m, STEEL, V(0.55, 0.53, 0.51)); tube(m, bend([V(-0.7, -0.04, -1.98), V(-0.78, -0.04, -2.16), V(0.78, -0.04, -2.16), V(0.7, -0.04, -1.98)], 0.1), 0.045, 10); exhaust(m, 0.45, -0.33, -1.44);
   // plough
   use(m, RUSTY, PLATE); slab(V(-1, 0.16, 2.28), V(1, 0.16, 2.28), V(1, -0.42, 2.46), V(-1, -0.42, 2.46), V(0, 0.3, 1), 0.02); use(m, STEEL, V(0.9, 0.86, 0.82)); m.box(0, -0.435, 2.475, 1.0, 0.03, 0.012, 0.006); use(m, STEEL, V(0.6, 0.58, 0.56)); tube(m, [V(-1.08, 0.17, 2.27), V(1.08, 0.17, 2.27)], 0.04, 10); use(m, RUSTY, DARK); tube(m, [V(-1.02, -0.12, 2.385), V(1.02, -0.12, 2.385)], 0.024); for (const x of [-0.62, -0.42, -0.22, 0.22, 0.42, 0.62]) m.box(x, -0.16, 2.44, 0.014, 0.32, 0.12, 0.006, [0.014, 0.03, -0.1]);
 }

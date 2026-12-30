@@ -72,6 +72,7 @@ void main(){
   }
   if (m == ${FLAT}) low *= .55;
   if (m >= ${LAMP} && m <= ${TAIL}) { low *= .35; dust *= .5; }
+  if (m == ${BLACK} && vO.z < -2.2) low = dust = 0.; // the end of the exhaust: black soot
   float dirty = clamp(low + dust, 0., .93); base = mix(base, soil, dirty); metal *= 1. - dirty; coat *= 1. - min(1., dirty * 1.25); rough = mix(rough, .95, dirty); glow *= 1. - low * .7; bump *= 1. - dirty * .5;
   n = normalize(n - (T * bump.x + U * bump.y) * (1. - smoothstep(14., 40., dist)));
 

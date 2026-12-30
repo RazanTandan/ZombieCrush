@@ -127,7 +127,7 @@ export class Light {
     this.ground = P(V.model, GROUND_FS); this.depth = P(V.model, V.depthFs);
     this.sky = P(V.sky, LIT_SKY_FS); this.dust = P(CLOUD_VS, CLOUD_FS); this.tracks = new Tracks(gl, P);
     this.dustVao = gl.createVertexArray()!; gl.bindVertexArray(this.dustVao); gl.bindBuffer(gl.ARRAY_BUFFER, scene.dust);
-    [4, 4, 2].forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, SPECK * 4, i * 16); gl.vertexAttribDivisor(i, 1); }); gl.bindVertexArray(null);
+    [4, 4, 3].forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, SPECK * 4, i * 16); gl.vertexAttribDivisor(i, 1); }); gl.bindVertexArray(null);
     this.ao = P(FULL_VS, AO_FS); this.aoBlur = P(FULL_VS, AO_BLUR_FS); this.bright = P(FULL_VS, BRIGHT_FS); this.down = P(FULL_VS, DOWN_FS); this.up = P(FULL_VS, UP_FS); this.final = P(FULL_VS, FINAL_FS);
     this.empty = gl.createVertexArray()!;
     this.raw = gl.createSampler()!; // reads plain depths from the shadow maps, next to the normal compare lookup

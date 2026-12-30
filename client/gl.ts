@@ -116,9 +116,10 @@ const CROWD_FS = FS.replace("  o = vec4(tone(", "  dist = hunted(dist); o = vec4
 const SKY_VS = COMMON + `out vec2 p; void main(){ p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1.; gl_Position = vec4(p, 1., 1.); }`;
 const SKY_FS = COMMON + `in vec2 p; out vec4 o; uniform vec3 uR, uU, uF;
 void main(){ vec3 d = normalize(uF + uR*p.x + uU*p.y); vec3 c = sky(d); c += vec3(1.,.8,.5) * smoothstep(.9988,.9993,dot(d,SUN)) * 2.; o = vec4(tone(c), 1.); }`;
-const DUST_VS = COMMON + `layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; uniform mat4 uVP; uniform float uH; out vec4 a;
-void main(){ gl_Position = uVP * vec4(aP.xyz, 1.); gl_PointSize = min(aP.w * uH / gl_Position.w, 220.); a = aC; }`;
-const DUST_FS = COMMON + `in vec4 a; out vec4 o; void main(){ float r = length(gl_PointCoord - .5) * 2.; o = vec4(a.rgb, a.a * smoothstep(1., .25, r)); }`;
+const DUST_VS = COMMON + `layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; layout(location=2) in vec3 aS; uniform mat4 uVP; uniform float uH; out vec4 a; flat out float glow;
+void main(){ gl_Position = uVP * vec4(aP.xyz, 1.); gl_PointSize = min(aP.w * uH / gl_Position.w, 220.); a = aC; glow = aS.y < 1.5 ? 1. : 0.; }`;
+// glow: the first dust let the orange page behind the picture shine through. That is how Low looks, so dust keeps that colour. Smoke must not have it: black smoke would turn orange.
+const DUST_FS = COMMON + `in vec4 a; flat in float glow; out vec4 o; void main(){ float r = length(gl_PointCoord - .5) * 2., k = a.a * smoothstep(1., .25, r); o = vec4((a.rgb + glow * (1. - k) * vec3(.69,.463,.302)) * k, k); }`;
 const DEPTH_FS = `#version 300 es
 precision mediump float; void main(){}`;
 const LIGHT_VS = { model: VS, sky: SKY_VS, depthFs: DEPTH_FS };
@@ -149,7 +150,7 @@ export class Renderer {
     this.dustVao = gl.createVertexArray()!; this.dustBuf = gl.createBuffer()!;
     gl.bindVertexArray(this.dustVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, SPECK * 4, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, SPECK * 4, 16);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, SPECK * 4, 16); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, SPECK * 4, 32);
     const S = 1500;
     this.sea = this.geo(new Float32Array([-S, 0, -S, -S, 0, S, S, 0, -S, S, 0, S, S, 0, -S, -S, 0, S]), new Uint8Array(24));
     gl.enable(gl.DEPTH_TEST);
@@ -291,7 +292,7 @@ export class Renderer {
 
     if (dustCount) {
       this.probe?.("dust and dirt"); gl.useProgram(this.dust.p); gl.uniformMatrix4fv(this.dust.u.uVP, false, this.vp); gl.uniform1f(this.dust.u.uH, h / (2 * t));
-      gl.bindVertexArray(this.dustVao); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArrays(gl.POINTS, 0, dustCount); gl.depthMask(true); gl.disable(gl.BLEND);
+      gl.bindVertexArray(this.dustVao); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArrays(gl.POINTS, 0, dustCount); gl.depthMask(true); gl.disable(gl.BLEND);
     }
     this.probe?.();
   }

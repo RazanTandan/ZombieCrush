@@ -5,37 +5,43 @@ import type { Prog } from "./light";
 import { SCENE, SHADE } from "./shade";
 import { SURF_GLSL } from "./surfaces";
 
-/** One particle: place, size, colour, strength, a number of its own, and what it is (0 = a cloud of dust, 1 = a solid bit of dirt). */
-export const SPECK = 10;
+/** One particle: place, size, colour, strength, a number of its own, what it is, and its age in seconds. */
+export const SPECK = 11, CLOUD = 0, CLOD = 1, SMOKE = 2, FIRE = 3; // a cloud of dust, a solid bit of dirt, smoke that turns while it grows, a flame
 
 /** A flat piece of cloud that always faces the camera. The sun is looked up once per cloud, which is enough for something this soft. */
 export const CLOUD_VS = SCENE + `
-layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; layout(location=2) in vec2 aS;
-uniform mat4 uVP; uniform vec3 uR, uU; out vec2 vP; flat out vec3 vLit, vShade, vHaze; flat out vec4 vA; out float vZ;
+layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; layout(location=2) in vec3 aS;
+uniform mat4 uVP; uniform vec3 uR, uU, uSunSide; out vec2 vP, vN; flat out vec2 vSun; flat out vec3 vLit, vShade, vHaze; flat out vec4 vA; out float vZ;
 void main(){
-  vP = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.; float a = aS.x * 6.28 + (aS.y > .5 ? uTime * 9. : 0.), c = cos(a), s = sin(a); vec2 t = aS.y > .5 ? vec2(vP.x * c - vP.y * s, vP.x * s + vP.y * c) : vP;
+  vP = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.; bool clod = aS.y == 1., smoke = aS.y > 1.5; float turn = (aS.x - .5) * 2.4; turn += sign(turn) * .5;
+  float a = aS.x * 6.28 + (clod ? uTime * 9. : smoke ? aS.z * turn : 0.), c = cos(a), s = sin(a); vec2 r = vec2(vP.x * c - vP.y * s, vP.x * s + vP.y * c), t = clod ? r : vP;
+  vN = smoke ? r : vP; vec2 l = uSunSide.xy * .3; vSun = vec2(l.x * c - l.y * s, l.x * s + l.y * c); // smoke: the pattern turns, the light on it stays where the sun is
   vec3 mid = aP.xyz, w = mid + (uR * t.x + uU * t.y) * aP.w * .5, d = mid - uEye; float dist = length(d); d /= dist;
   float sun = smoothstep(-.5, .5, mid.y - texture(uHill, mid.xz / 512. + .5).r); vec3 q = (uSunM[0] * vec4(mid, 1.)).xyz; float k = 0.;
   if (max(abs(q.x - .5), abs(q.y - .5)) > .49) { q = (uSunM[1] * vec4(mid, 1.)).xyz; k = 1.; }
   if (max(abs(q.x - .5), abs(q.y - .5)) < .49) sun *= texture(uShadow, vec4(q.xy, k, q.z - .001)) * .8 + .2; // light also comes in from the sides
   vec3 base = pow(aC.rgb, vec3(2.2)); float to = max(dot(d, SUN), 0.);
-  vLit = base * SUN_COL * sun * (aS.y > .5 ? .5 : .85 + 1.6 * pow(to, 6.)); vShade = base * ambient(vec3(0., .6, 0.)) * (aS.y > .5 ? .8 : 1.);
-  float air = airAmount(uEye.y, mid.y, dist); vHaze = sky(normalize(vec3(d.x, max(d.y, .02), d.z))) * air + airGlow(d, dist, OPEN); vA = vec4(aC.a * smoothstep(.6, 2.6, dist), aS, 1. - air);
+  vLit = base * SUN_COL * sun * (clod ? .5 : .85 + 1.6 * pow(to, 6.)); vShade = base * ambient(vec3(0., .6, 0.)) * (clod ? .8 : 1.); if (aS.y > 2.5) { vLit = base * 7.; vShade = vec3(0.); } // a flame gives its own light
+  float air = airAmount(uEye.y, mid.y, dist); vHaze = sky(normalize(vec3(d.x, max(d.y, .02), d.z))) * air + airGlow(d, dist, OPEN); vA = vec4(aC.a * smoothstep(.6, 2.6, dist), aS.xy, 1. - air);
   gl_Position = uVP * vec4(w, 1.); vZ = gl_Position.w;
 }`;
 export const CLOUD_FS = SCENE + SURF_GLSL + `
-in vec2 vP; flat in vec3 vLit, vShade, vHaze; flat in vec4 vA; in float vZ; out vec4 o; uniform vec3 uSunSide; // the sun as the camera sees it: right, up, towards
+in vec2 vP, vN; flat in vec2 vSun; flat in vec3 vLit, vShade, vHaze; flat in vec4 vA; in float vZ; out vec4 o; uniform vec3 uSunSide; // the sun as the camera sees it: right, up, towards
 void main(){
   float r = dot(vP, vP); vec2 seed = vec2(vA.y, fract(vA.y * 7.13)); vec3 n;
-  if (vA.z > .5) { // a clod: a rough little lump
+  if (vA.z == 1.) { // a clod: a rough little lump
     float edge = .35 + .95 * texture(uSurf, vec3(vP * .09 + seed, float(CLOUDS))).r; vec2 long_ = vec2(1., 1. + vA.y * .7); if (dot(vP * long_, vP * long_) > edge * edge) discard; n = vec3(vP, sqrt(1. - min(r, 1.)));
     o = vec4(squeeze((vLit * max(dot(n, uSunSide) + .35, 0.) + vShade) * vA.w + vHaze), min(1., vA.x * 1.6)); return;
   }
   if (r > 1.) discard;
-  float puff = texture(uSurf, vec3(vP * .17 + seed, float(CLOUDS))).r * .6 + texture(uSurf, vec3(vP * .42 + seed.yx, float(CLOUDS))).g * .4;
-  float body = smoothstep(.0, .5, (1. - r) * .75 + (puff - .5) * 1.5 - .06); // ragged edges
-  float behind = texelFetch(uAO, ivec2(gl_FragCoord.xy * .5), 0).g - vZ; body *= clamp(behind / .7 + .1, 0., 1.); // no hard line where it touches the ground
+  float lump = texture(uSurf, vec3(vN * .17 + seed, float(CLOUDS))).r, puff = lump * .6 + texture(uSurf, vec3(vN * .42 + seed.yx, float(CLOUDS))).g * .4;
+  bool smoke = vA.z > 1.5; float body = smoothstep(.0, .5, (1. - r) * .75 + (puff - .5) * (smoke ? 2.1 : 1.5) - .06); // ragged edges
+  float behind = texelFetch(uAO, ivec2(gl_FragCoord.xy * .5), 0).g - vZ; body *= clamp(behind / .7 + .1, 0., 1.); if (body < .004) discard; // no hard line where it touches the ground
+  if (vA.z > 2.5) { float hot = body * (1. - r); o = vec4(squeeze(vLit * vec3(1., .35 + .65 * hot, .25 + .75 * hot * hot) * (.25 + hot) * vA.w + vHaze), vA.x * body); return; }
   n = vec3(vP * .8, .6) + vec3(puff - .5) * .9; float face = clamp(dot(n, uSunSide) * .55 + .5, .08, 1.);
+  if (smoke) { // lumps: a place is darker when the smoke is thicker on the side of the sun
+    face = clamp(.5 + dot(vP, uSunSide.xy) * .3 + (lump - texture(uSurf, vec3((vN + vSun) * .17 + seed, float(CLOUDS))).r) * 2., .1, 1.05);
+  }
   o = vec4(squeeze((vLit * face + vShade) * vA.w + vHaze), vA.x * body);
 }`;
 
