@@ -164,36 +164,8 @@ export function propsMesh(w: World) {
   return Object.assign(m, { blocks });
 }
 
-const WHITE: Vec3 = [1, 1, 1], METAL = hex("#4a4644"), GLASS = hex("#2b3a40"), LIGHT = hex("#fff0b8"), TAIL = hex("#c92a1c"), TYRE = hex("#262322"), RIM = hex("#a39a8c");
+const WHITE: Vec3 = [1, 1, 1];
 
-/** A battered off-road car. Forward is +z, and the origin is the middle of the body. */
-export function carMesh() {
-  const m = new Mesh();
-  m.box(0, -0.12, 0, 0.72, 0.2, 2.0, METAL);                                   // chassis
-  m.box(0, 0.14, 1.42, 0.8, 0.2, 0.62, WHITE, 1, [0.72, 0.55, -0.04]);         // bonnet
-  m.box(0, 0.1, 0.05, 0.9, 0.26, 0.85, WHITE, 1);                              // doors
-  m.box(0, 0.12, -1.42, 0.82, 0.24, 0.66, WHITE, 1, [0.8, 0.6, 0.02]);         // rear
-  for (const s of [-1, 1]) {
-    m.box(s * 0.9, 0.34, 1.32, 0.2, 0.06, 0.6, RUST, 0, [0.16, 0.45, 0]);      // wheel arches
-    m.box(s * 0.9, 0.34, -1.28, 0.2, 0.06, 0.6, WHITE, 0.85, [0.16, 0.45, 0]);
-    m.box(s * 0.91, 0.02, 0.05, 0.02, 0.12, 0.72, METAL);                      // side armour
-    m.box(s * 0.52, 0.17, 2.04, 0.15, 0.1, 0.04, LIGHT);
-    m.box(s * 0.62, 0.2, -2.08, 0.12, 0.07, 0.03, TAIL);
-    m.bar([s * 0.8, 0.34, 0.86], [s * 0.62, 1.0, 0.3], 0.05, METAL);           // roll cage
-    m.bar([s * 0.62, 1.0, 0.3], [s * 0.62, 1.0, -0.75], 0.05, METAL);
-    m.bar([s * 0.62, 1.0, -0.75], [s * 0.78, 0.36, -1.15], 0.05, METAL);
-    m.bar([s * 0.55, -0.22, 2.0], [s * 0.6, 0.42, 2.26], 0.06, METAL);         // bull bar
-  }
-  m.box(-0.45, -0.33, -1.62, 0.1, 0.08, 0.24, METAL); m.bar([-0.45, -0.33, -1.8], [-0.45, -0.31, -2.26], 0.05, METAL); // silencer and exhaust under the rear bumper
-  m.box(0, 0.62, 0.02, 0.76, 0.3, 0.72, GLASS, 0, [0.6, 0.5, -0.18]);          // cabin
-  m.box(0, 0.98, -0.2, 0.62, 0.04, 0.56, WHITE, 1);                            // roof
-  m.box(0.18, 1.03, -0.3, 0.3, 0.02, 0.3, RUST);                               // roof patch
-  m.bar([-0.72, 0.4, 2.26], [0.72, 0.4, 2.26], 0.07, METAL);
-  m.bar([-0.72, 0.05, 2.2], [0.72, 0.05, 2.2], 0.07, METAL);
-  m.box(-0.3, 0.36, 1.4, 0.16, 0.03, 0.55, DARK);                              // bonnet stripe
-  m.tubeX(-0.16, 0.16, 0.55, -1.5, 0.36, 9, TYRE, RIM);                        // spare wheel
-  return m;
-}
 /** A zombie standing up, facing +z, 1.85 m tall. Parts with paint 1 take the colour of its clothes. */
 export function zombieMesh() {
   const m = new Mesh(), SKIN = hex("#8fa572"), SKIN2 = hex("#71875a"), PANTS = hex("#3b3630"), EYE = hex("#ffe45c"), GORE = hex("#5b2a22");
@@ -215,4 +187,3 @@ export function zombieMesh() {
   }
   return m;
 }
-export function wheelMesh() { const m = new Mesh(); m.tubeX(-0.17, 0.17, 0, 0, 0.45, 12, TYRE, RIM); m.box(0, 0, 0, 0.19, 0.05, 0.24, METAL); return m; }

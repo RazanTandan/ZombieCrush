@@ -1,18 +1,12 @@
 // What an engine does while the car drives: its speed, gear changes and how hard it works. Only for the sound: the car itself has no gears.
+// The gears of each car are in its info.ts.
+import type { Engine } from "../../cars/list";
 import { clamp, lerp } from "../../shared/math";
-
-/** gears: the speed in m/s where each gear is at its highest. idle, max: explosions a second. shift: seconds without power while changing. quick: how fast it gains and loses speed. */
-export interface Motor { gears: number[]; idle: number; max: number; shift: number; quick: number }
-export const MOTORS: (Motor | null)[] = [
-  { gears: [8.5, 15, 23.5, 36], idle: 27, max: 178, shift: 0.22, quick: 9 },      // Old Buggy
-  null,                                                                           // Sanku ko Gadi: electric, one gear
-  { gears: [6, 10.5, 16.5, 25, 37], idle: 25, max: 112, shift: 0.38, quick: 5.5 }, // Dusti
-];
 
 export class Drive {
   gear = 0; fire = 25; /** 0 = rolls along, 1 = full power */ load = 0; /** seconds left of a gear change */ cut = 0;
   /** speed: m/s. gas: 0 to 1. loose: the wheels have no grip. Tells you when it changes gear: 1 up, -1 down. */
-  step(m: Motor, speed: number, gas: number, loose: boolean, dt: number): number {
+  step(m: Engine, speed: number, gas: number, loose: boolean, dt: number): number {
     let changed = 0; const g = m.gears, s = Math.abs(speed); this.cut = Math.max(0, this.cut - dt);
     if (!this.cut && !loose) {
       if (this.gear < g.length - 1 && s > g[this.gear] * lerp(0.66, 0.93, gas)) { this.gear++; changed = 1; this.cut = m.shift; }

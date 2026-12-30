@@ -1,11 +1,13 @@
 import type { Quat, Vec3 } from "./math";
 export const MAX_PLAYERS = 6, SEND_HZ = 20, NAME_MAX = 14;
+/** The colours of the cars. Messages contain the position in this list. */
 export const COLORS = ["#d8432b", "#2f7fd6", "#e8b021", "#3f9c52", "#9b54c8", "#e8e2d2", "#2a2c33"];
-/** The cars to choose from. color: the one it gets until the player picks another. Models are in client/cars.ts. */
-export const CARS = [{ name: "Old Buggy", color: 0 }, { name: "Sanku ko Gadi", color: 6 }, { name: "Dusti", color: 1 }];
+export const COLOR_NAMES = ["Red", "Blue", "Yellow", "Green", "Purple", "White", "Black"] as const;
+export type ColorName = (typeof COLOR_NAMES)[number];
 /** px,py,pz, qx,qy,qz,qw, vx,vy,vz, steer, slide */
 export type Wire = number[];
-export interface Player { id: number; name: string; color: number; car: number; slot: number; kills: number }
+/** car: the id of a car from cars/list.ts */
+export interface Player { id: number; name: string; color: number; car: string; slot: number; kills: number }
 /** until: server time when this phase ends. frenzy: length of the wild last part, in ms. */
 export interface Round {
   phase: "lobby" | "countdown" | "play" | "over"; until: number; mins: number; frenzy: number; host: number;
@@ -14,8 +16,8 @@ export interface Round {
 export const LENGTHS = [5, 10];
 export type ToServer =
   /** key: a random number of this browser tab, so a player who drops out gets their kills back */
-  | { t: "create"; name: string; color: number; car: number; key: string }
-  | { t: "join"; code: string; name: string; color: number; car: number; key: string; rejoin?: boolean }
+  | { t: "create"; name: string; color: number; car: string; key: string }
+  | { t: "join"; code: string; name: string; color: number; car: string; key: string; rejoin?: boolean }
   /** seen: the server time of the zombies on this player's screen */
   | { t: "s"; s: Wire; seen: number; reset?: boolean }
   | { t: "start"; mins: number }

@@ -3,5 +3,5 @@
     "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"], "strict": true, "noEmit": true, "skipLibCheck": true
   },
-  "include": ["client", "server", "shared", "test"]
+  "include": ["cars", "client", "server", "shared", "test"]
 }

@@ -1,8 +1,9 @@
 // Decides what the player hears: it looks at what the game already knows (cars, zombies, the round) and tells the mixer (mixer.ts) what to play. It changes nothing in the game.
+import { carInfo } from "../../cars/list";
 import { forwardSpeed, TOP_SPEED } from "../../shared/car";
 import { add, clamp, lerp, rotate, type Quat, type Vec3 } from "../../shared/math";
 import { HALF, N, type World } from "../../shared/world";
-import { blend, Drive, MOTORS } from "./gears";
+import { blend, Drive } from "./gears";
 import { FIRE } from "./rates";
 import type { Ear, Sound } from "./mixer";
 import type { Round } from "../../shared/protocol";
@@ -18,8 +19,8 @@ export function vague(id: number, x: number, z: number, eye: Vec3, share: number
 }
 /** Points on the water's edge. */
 function coastline(w: World) { const out: [number, number][] = []; for (let j = 0; j < N; j += 2) for (let i = 0; i < N; i += 2) { const k = j * (N + 1) + i, h = w.height[k]; if (h > 0 !== w.height[k + 2] > 0 || h > 0 !== w.height[Math.min(k + 2 * (N + 1), w.height.length - 1)] > 0) out.push([i * 2 - HALF, j * 2 - HALF]); } return out; }
-/** A car on the screen. push: how fast it gains speed, in m/s². down: a wheel touches the ground. */
-export interface Heard { id: number; type: number; p: Vec3; q: Quat; v: Vec3; slide: number; push: number; down: boolean }
+/** A car on the screen. type: the id of the car. push: how fast it gains speed, in m/s². down: a wheel touches the ground. */
+export interface Heard { id: number; type: string; p: Vec3; q: Quat; v: Vec3; slide: number; push: number; down: boolean }
 
 export class Ears {
   /** The player's own pedal, -1 to 1. */ pedal = 0; /** the player's own car */ me = 0;
@@ -145,16 +146,16 @@ export class Ears {
     const own = c.id === this.me, ahead = forwardSpeed(c), speed = Math.hypot(c.v[0], c.v[2]), S = this.sound, k = speed / TOP_SPEED;
     // What a friend's foot does has to be guessed: gaining speed, or keeping it up against the wind.
     const gas = own ? (this.pedal * ahead > -0.8 ? Math.abs(this.pedal) : 0) : c.push * Math.sign(ahead || 1) < -1.5 ? 0 : clamp((c.push * Math.sign(ahead || 1)) / 6 + k * 0.6, 0, 1);
-    const spin = !c.down || (c.slide > 0.4 && gas > 0.5), m = MOTORS[c.type], changed = m ? d.step(m, ahead, gas, spin, dt) : 0; if (!m) d.load = lerp(d.load, gas, 1 - Math.exp(-6 * dt));
+    const spin = !c.down || (c.slide > 0.4 && gas > 0.5), { engine: m, rattles } = carInfo(c.type), changed = m ? d.step(m, ahead, gas, spin, dt) : 0; if (!m) d.load = lerp(d.load, gas, 1 - Math.exp(-6 * dt));
     if (!near) return;
-    const at = own ? undefined : c.p, name = c.type === 2 ? "diesel" : "buggy", place = { bus: "engine" as const, at, near: 7, far: 150 }, id = `${c.id} `;
+    const at = own ? undefined : c.p, diesel = m?.sound === "diesel", place = { bus: "engine" as const, at, near: 7, far: 150 }, id = `${c.id} `;
     // A friend who comes closer sounds a little higher, and lower when driving away.
     const dx = c.p[0] - this.ear.p[0], dz = c.p[2] - this.ear.p[2], away = own ? 0 : (c.v[0] * dx + c.v[2] * dz) / (Math.hypot(dx, dz) || 1), pass = 340 / (340 + clamp(away, -40, 40));
     if (m) {
       const revs = d.fire / m.max, loud = (own ? -37 : -30) + revs * 4.5 + d.load * 4.5, dull = 700 + 2600 * revs + 5200 * d.load;
-      for (const [i, share, rate] of blend(FIRE[name], d.fire)) if (share > 0.02) S.hold(id + name + i, `${name}${i}` as "buggy0", { ...place, loud: loud + 20 * Math.log10(share), rate: rate * pass, cut: dull });
+      for (const [i, share, rate] of blend(FIRE[m.sound], d.fire)) if (share > 0.02) S.hold(id + m.sound + i, `${m.sound}${i}` as "buggy0", { ...place, loud: loud + 20 * Math.log10(share), rate: rate * pass, cut: dull });
       if (changed && own) S.play("knock", { bus: "engine", loud: -37, rate: 1.7, cut: 3000 });
-      if (changed > 0 && c.type === 2) S.play("valve", { ...place, loud: (own ? -35 : -30) + d.load * 3, rate: 1, vary: 0.08, at: at && [...at] });
+      if (changed > 0 && diesel) S.play("valve", { ...place, loud: (own ? -35 : -30) + d.load * 3, rate: 1, vary: 0.08, at: at && [...at] });
     } else {
       S.hold(id + "whine", "electric", { ...place, loud: (own ? -50 : -44) + 15 * Math.sqrt(k) + d.load * 5 * ramp(0, 6, speed), rate: (0.3 + 2.3 * k) * pass, cut: 1400 + 5200 * k });
       if (own || speed < 14) S.hold(id + "fan", "fan", { ...place, loud: (own ? -41 : -38) + d.load * 3, rate: 0.9 + d.load * 0.25 + k * 0.3 });
@@ -166,10 +167,10 @@ export class Ears {
     if (slip > 0.04) S.hold(id + "skid", "skid", { ...tyres, loud: (own ? -13 : -15) + 20 * Math.log10(slip) * 0.8, rate: 0.8 + 0.3 * k + 0.12 * slip }); else if (roll && !own) S.hold(id + "dirt", "dirt", { ...tyres, loud: -26 + 20 * Math.log10(roll), rate: 0.75 + 0.5 * k });
     if (!own) return;
     if (speed > 8) S.hold("rush", "rush", { bus: "effects", loud: -54 + 31 * ramp(6, 33, speed) ** 0.7, rate: 0.75 + 0.5 * k });
-    // Suspension: every bump shakes the loose parts of the buggy, and only the hard ones knock
+    // Suspension: every bump shakes the loose parts of a car that rattles, and only the hard ones knock
     this.knocked -= dt; const up = this.jerk, hard = ramp(7, 42, up); this.jerk = 0;
-    if (hard > 0 && this.knocked <= 0 && c.down) { this.knocked = 0.11; this.rattle = Math.max(this.rattle, 0.25 + hard * 0.75); if (up > 30 && this.time - this.knockAt > 0.7) { this.knockAt = this.time; S.play("knock", { bus: "effects", loud: lerp(-25, -17, ramp(30, 80, up)), rate: lerp(1.05, 0.85, ramp(30, 80, up)) * (c.type === 2 ? 0.8 : 1), vary: 0.09 }); } }
+    if (hard > 0 && this.knocked <= 0 && c.down) { this.knocked = 0.11; this.rattle = Math.max(this.rattle, 0.25 + hard * 0.75); if (up > 30 && this.time - this.knockAt > 0.7) { this.knockAt = this.time; S.play("knock", { bus: "effects", loud: lerp(-25, -17, ramp(30, 80, up)), rate: lerp(1.05, 0.85, ramp(30, 80, up)) * (diesel ? 0.8 : 1), vary: 0.09 }); } }
     this.rattle *= Math.exp(-3.2 * dt);
-    if (c.type === 0) S.hold("rattle", "rattle", { bus: "engine", loud: -47 + 5 * d.load + 7 * k + 11 * Math.min(1, this.rattle), rate: 0.85 + 0.35 * k });
+    if (rattles) S.hold("rattle", "rattle", { bus: "engine", loud: -47 + 5 * d.load + 7 * k + 11 * Math.min(1, this.rattle), rate: 0.85 + 0.35 * k });
   }
 }

@@ -56,12 +56,12 @@ export class Net {
   crowd = new Crowd(); round: Round = { phase: "lobby", until: 0, mins: 5, frenzy: 0, host: 0 }; private key = tabKey();
   onRound = (_was: Round["phase"]) => {}; onHit = (_: { z: number; kind: number; by: number; kills: number }) => {}; onGiant = () => {};
   ws?: WebSocket; id = 0; code = ""; players: Player[] = []; remotes = new Map<number, Remote>();
-  ping = 0; private offset: number | null = null; private who = { name: "", color: 0, car: 0 }; private tries = 0;
+  ping = 0; private offset: number | null = null; private who = { name: "", color: 0, car: "" }; private tries = 0;
   onJoin = () => {}; onError = (_: string) => {}; onPlayers = () => {}; onLink = (_: boolean) => {}; onFix = (_: Wire) => {};
 
   constructor() { setInterval(() => this.send({ t: "ping", at: performance.now() }), 2000); }
 
-  start(name: string, color: number, car: number, code?: string, rejoin = false) {
+  start(name: string, color: number, car: string, code?: string, rejoin = false) {
     this.who = { name, color, car };
     const old = this.ws; this.ws = undefined; old?.close();
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);

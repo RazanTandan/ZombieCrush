@@ -1,12 +1,13 @@
 import { add, clamp, lerp, mul, nlerp, rotate, type Quat, type Vec3 } from "../shared/math";
 import { HALF, N, World } from "../shared/world";
 import { castWheel, forwardSpeed, newCar, stepCar, STEP, WHEEL_R, WHEELS, type Input, type Other } from "../shared/car";
-import { CARS, COLORS, pack, SEND_HZ, unpack } from "../shared/protocol";
+import { carInfo, CARS } from "../cars/list";
+import { COLOR_NAMES, COLORS, pack, SEND_HZ, unpack } from "../shared/protocol";
 import { IDENT, LEVELS, model, Renderer, type Draw, type Level } from "./graphics/gl";
-import { MODELS } from "./cars";
 import { Dust, soil } from "./graphics/dust";
 import { Ears } from "./sound/ears";
 import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./graphics/mesh";
+import { CAR_MODELS } from "./graphics/models";
 import { Net } from "./net";
 import { RoundUi } from "./round";
 import { BUSES, Sound, START } from "./sound/mixer";
@@ -27,24 +28,24 @@ try { R = new Renderer(canvas, world); } catch (e) {
 }
 const T = terrainMesh(world), ground: Draw = { geo: { ...R.geo(T.pos, T.col, T.idx), blocks: T.blocks }, m: IDENT };
 const props: Draw = { geo: R.fromMesh(propsMesh(world)), m: IDENT };
-const models = MODELS.map((c) => ({ body: R.fromMesh(c.body()), wheel: R.fromMesh(c.wheel()), r: c.r }));
+const models = Object.fromEntries(CARS.map(({ id }) => { const c = CAR_MODELS[id]; return [id, { body: R.fromMesh(c.plainBody()), wheel: R.fromMesh(c.plainWheel()), r: c.wheelRadius }]; }));
 R.setCrowd(zombieMesh());
 
 // ---------- menu ----------
-let color = 0, carType = 0, painted = false, playing = false, busy = false;
+let color = 0, carType = CARS[0].id, painted = false, playing = false, busy = false;
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 $<HTMLInputElement>("name").value = store.get("zc-name") ?? "";
 color = clamp(Math.floor(Number(store.get("zc-color")) || 0), 0, COLORS.length - 1);
-carType = clamp(Math.floor(Number(store.get("zc-car")) || 0), 0, CARS.length - 1);
-CARS.forEach((c, i) => {
+{ const kept = store.get("zc-car") ?? "", old: Record<string, string> = { 0: "buggy", 1: "sanku", 2: "dusti" }; carType = carInfo(old[kept] ?? kept).id; } // until the end of 2026 a number was kept
+CARS.forEach((c) => {
   const b = document.createElement("button");
   b.type = "button"; b.className = "btn"; b.textContent = c.name;
-  b.onclick = () => { carType = i; if (!painted) color = c.color; paintSwatches(); };
+  b.onclick = () => { carType = c.id; if (!painted) color = COLOR_NAMES.indexOf(c.color); paintSwatches(); };
   $("cars").append(b);
 });
 COLORS.forEach((c, i) => {
   const b = document.createElement("button");
-  b.type = "button"; b.style.background = c; b.setAttribute("aria-label", ["Red", "Blue", "Yellow", "Green", "Purple", "White", "Black"][i]);
+  b.type = "button"; b.style.background = c; b.setAttribute("aria-label", COLOR_NAMES[i]);
   b.onclick = () => { color = i; painted = true; paintSwatches(); };
   $("colors").append(b);
 });
@@ -87,7 +88,7 @@ function paintSwatches() {
   for (const b of $("effects").children as Iterable<HTMLButtonElement>) { const key = b.dataset.key as "blur" | "shake"; b.setAttribute("aria-pressed", String(wants[key])); b.title = key === "blur" ? "Only on Medium and High" : ""; }
   $("gfxlab").textContent = tuner ? "Graphics (auto)" : "Graphics";
   [...$("graphics").children].forEach((b, i) => b.setAttribute("aria-pressed", String(levels[i] === level)));
-  [...$("cars").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === carType)));
+  [...$("cars").children].forEach((b, i) => b.setAttribute("aria-pressed", String(CARS[i].id === carType)));
   [...$("colors").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === color)));
 }
 if (levels.includes(saved)) useLevel(saved); else {
@@ -103,7 +104,7 @@ function begin(room?: string) {
   const name = $<HTMLInputElement>("name").value.trim();
   if (!name) { $("error").textContent = "Enter your name so your friends know who you are."; $("name").focus(); return; }
   if (room !== undefined && room.length !== 4) { $("error").textContent = "Enter the 4-letter room code from your friend."; code.focus(); return; }
-  store.set("zc-name", name); store.set("zc-color", String(color)); store.set("zc-car", String(carType));
+  store.set("zc-name", name); store.set("zc-color", String(color)); store.set("zc-car", carType);
   busy = true; $("error").textContent = "Connecting…"; sound.start(); // browsers allow sound only after a click
   net.start(name, color, carType, room);
 }
@@ -225,8 +226,8 @@ function wearOf(id: number, c: { q: Quat; v: Vec3 }, dt: number, pedal?: boolean
 }
 
 /** Adds one car and its wheels to the draw list. id: whose car, for its tyre marks (-1 = none). */
-function drawCar(list: Draw[], id: number, type: number, p: Vec3, q: Quat, v: Vec3, steer: number, roll: number, slide: number, paint: Vec3, dt: number, look: Wear) {
-  const { body, wheel, r } = models[type] ?? models[0];
+function drawCar(list: Draw[], id: number, type: string, p: Vec3, q: Quat, v: Vec3, steer: number, roll: number, slide: number, paint: Vec3, dt: number, look: Wear) {
+  const { body, wheel, r } = models[carInfo(type).id];
   const part = { type, dirt: look.dirt, brake: look.brake };
   list.push({ geo: body, m: model(p, q), paint, car: { ...part, wheel: false, flip: false } });
   const feet: Vec3[] = []; let down = false;
@@ -274,7 +275,7 @@ function drawMap(others: { id: number; p: Vec3; color: number }[]) {
   // North up. World +x is drawn to the right and +z downwards.
   mc.setTransform(2, 0, 0, 2, 0, 0); mc.clearRect(0, 0, MAP, MAP); mc.drawImage(mapBg, 0, 0, MAP, MAP);
   const to = (p: Vec3): [number, number] => [((p[0] + HALF) / (2 * HALF)) * MAP, ((p[2] + HALF) / (2 * HALF)) * MAP];
-  const edge = (c: number) => (c === 6 ? "#f3e6cc" : "#1c1511"); // a black car needs a light edge
+  const edge = (c: number) => (COLOR_NAMES[c] === "Black" ? "#f3e6cc" : "#1c1511"); // it needs a light edge
   mc.lineWidth = 1.5;
   for (const o of others) { mc.strokeStyle = edge(o.color); mc.fillStyle = COLORS[o.color]; mc.beginPath(); mc.arc(...to(o.p), 4.5, 0, 7); mc.fill(); mc.stroke(); }
   for (const o of others) if (lead.has(o.id)) mapCrown(...to(o.p));

@@ -1,5 +1,6 @@
 // The hidden page to judge the sounds by ear, only on the computer where the game is built: http://localhost:5757/?sounds
 // The same scenes can be played silently and very fast, to look for errors and clipping (test/sounds.ts).
+import { CARS, type CarInfo } from "../../cars/list";
 import { fromYaw, lerp, type Vec3 } from "../../shared/math";
 import type { Round } from "../../shared/protocol";
 import type { World } from "../../shared/world";
@@ -16,20 +17,20 @@ interface Game { ears: Ears; at: Vec3; world: World; say: (text: string) => void
 interface Scene { name: string; hint: string; seconds: number; step: (t: number, dt: number, g: Game) => void }
 const once = (t: number, dt: number, when: number) => t > when - 1e-6 && t - dt <= when - 1e-6;
 /** A drive straight ahead with the camera behind the car. speed, pedal, slide: over the time 0 to 1. */
-function ride(name: string, hint: string, type: number, seconds: number, speed: (k: number) => number, pedal: (k: number) => number, slide: (k: number) => number, more?: Scene["step"]): Scene {
+function ride(name: string, hint: string, type: string, seconds: number, speed: (k: number) => number, pedal: (k: number) => number, slide: (k: number) => number, more?: Scene["step"]): Scene {
   let last = 0; return { name, hint, seconds, step: (t, dt, g) => {
     const { ears, at } = g, k = t / seconds, v = speed(k), push = dt ? (v - last) / dt : 0; last = v; ears.me = 1; ears.pedal = pedal(k); if (Math.random() < dt * v * 0.045) ears.bump(7 + Math.random() ** 2 * 32);
     ears.car({ id: 1, type, p: at, q: fromYaw(0), v: [0, 0, v], slide: slide(k), push, down: true }); more?.(t, dt, g); ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt);
   } };
 }
-const trip = (type: number, name: string) => ride(name, `stands still, drives off, ${type === 1 ? "one gear" : "all gears"}, top speed, brakes, slides`, type, 20, path([0, 0], [0.1, 0], [0.24, 13], [0.4, 22], [0.68, 32], [0.78, 9], [0.86, 14], [0.95, 3], [1, 0]), path([0, 0], [0.099, 0], [0.1, 1], [0.68, 1], [0.681, -1], [0.78, -1], [0.781, 1], [0.86, 1], [0.861, 0], [1, 0]), path([0, 0], [0.77, 0], [0.79, 0.9], [0.9, 0.8], [0.95, 0], [1, 0]));
-const still = (name: string, hint: string, seconds: number, more: Scene["step"]) => ride(name, hint, 0, seconds, () => 9, () => 0.3, () => 0, more);
+const trip = (c: CarInfo) => ride(c.name, `stands still, drives off, ${c.engine ? "all gears" : "one gear"}, top speed, brakes, slides`, c.id, 20, path([0, 0], [0.1, 0], [0.24, 13], [0.4, 22], [0.68, 32], [0.78, 9], [0.86, 14], [0.95, 3], [1, 0]), path([0, 0], [0.099, 0], [0.1, 1], [0.68, 1], [0.681, -1], [0.78, -1], [0.781, 1], [0.86, 1], [0.861, 0], [1, 0]), path([0, 0], [0.77, 0], [0.79, 0.9], [0.9, 0.8], [0.95, 0], [1, 0]));
+const still = (name: string, hint: string, seconds: number, more: Scene["step"]) => ride(name, hint, "buggy", seconds, () => 9, () => 0.3, () => 0, more);
 
 /** Hits, one after the other, at the front of the moving car. */
 const hits = (name: string, hint: string, seconds: number, every: number, many: number, hit: (i: number, g: Game, p: Vec3) => void): Scene => still(name, hint, seconds, (t, dt, g) => { for (let i = 0; i < many; i++) if (once(t, dt, 0.7 + i * every)) hit(i, g, [g.at[0], g.at[1] - 0.8, g.at[2] + 2.6]); });
 const zombie = (id: number, kind: number, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: st === HOLD ? 1 : 0, spot: id % 4, speed: 2 });
 /** Standing still among zombies. */
-const among = (name: string, hint: string, seconds: number, zombies: (t: number) => Seen[], v = 0): Scene => ({ name, hint, seconds, step: (t, dt, { ears, at }) => { ears.me = 1; ears.pedal = v ? 1 : 0; ears.car({ id: 1, type: 0, p: at, q: fromYaw(0), v: [0, 0, v], slide: 0, push: 0, down: true }); ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt, zombies(t)); } });
+const among = (name: string, hint: string, seconds: number, zombies: (t: number) => Seen[], v = 0): Scene => ({ name, hint, seconds, step: (t, dt, { ears, at }) => { ears.me = 1; ears.pedal = v ? 1 : 0; ears.car({ id: 1, type: "buggy", p: at, q: fromYaw(0), v: [0, 0, v], slide: 0, push: 0, down: true }); ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt, zombies(t)); } });
 const ring = (n: number, near: number, far: number, st: number, kind = (i: number) => (i % 5 === 4 ? RUNNER : WALKER)) => Array.from({ length: n }, (_, i) => { const a = i * 2.4, d = near + ((far - near) * ((i * 7) % n)) / n; return zombie(10 + i, kind(i), st, PLACE[0] + Math.sin(a) * d, PLACE[2] + Math.cos(a) * d); });
 const PLACE: Vec3 = [0, 12, 0];
 /** Standing still somewhere on the island, engine off. */
@@ -57,15 +58,15 @@ const scenes = (): Scene[] => [
   stand("A friend wins", "the end when you did not win", 4, forest, (t, _, { ears }) => { ears.clock(t < 0.5 ? round("play", 100, 60) : round("over", 0, 60, ended(false)), 0, 1); return []; }),
   stand("Forest", "wind and birds; after 14 seconds a zombie is near, and the birds go quiet", 26, forest, (t, _, __, p) => (t < 14 ? [] : [zombie(5, WALKER, DOWN, p[0] + 25, p[2])])),
   stand("Beach", "waves in front of you on the left, gulls", 24, beach),
-  trip(0, "Old Buggy"), trip(1, "Sanku ko Gadi"), trip(2, "Dusti"),
-  ...["Old Buggy", "Sanku ko Gadi", "Dusti"].map((n, type): Scene => ({ name: `A friend's ${n} drives past`, hint: "from the left to the right, 4 metres in front of you", seconds: 6, step: (t, dt, { ears, at }) => { ears.me = 1; ears.car({ id: 2, type, p: [at[0] + (3 - t) * 20, at[1], at[2] + 4], q: fromYaw(-Math.PI / 2), v: [-20, 0, 0], slide: 0, push: 0.5, down: true }); ears.frame(at, [at[0], at[1], at[2] + 5], dt); } })),
+  ...CARS.map(trip),
+  ...CARS.map((c): Scene => ({ name: `A friend's ${c.name} drives past`, hint: "from the left to the right, 4 metres in front of you", seconds: 6, step: (t, dt, { ears, at }) => { ears.me = 1; ears.car({ id: 2, type: c.id, p: [at[0] + (3 - t) * 20, at[1], at[2] + 4], q: fromYaw(-Math.PI / 2), v: [-20, 0, 0], slide: 0, push: 0.5, down: true }); ears.frame(at, [at[0], at[1], at[2] + 5], dt); } })),
   still("Landings", "three jumps, each one higher", 6, (t, dt, { ears, at }) => { [3, 6, 11].forEach((h, i) => { if (once(t, dt, 0.6 + i * 1.8)) ears.land(1, at, h); }); }),
   still("Crashes", "four crashes, each one harder, then a friend's crash on the right", 9, (t, dt, { ears, at }) => { [2, 5, 10, 18].forEach((h, i) => { if (once(t, dt, 0.6 + i * 1.7)) ears.crash(1, at, h); }); if (once(t, dt, 7.4)) ears.crash(2, [at[0] - 22, at[1], at[2] + 10], 12); }),
   { name: "Six cars crash together", hint: "the loudest moment there can be: it may not crackle", seconds: 5, step: (t, dt, { ears, at }) => {
-    ears.me = 1; ears.pedal = 1; for (let i = 1; i < 7; i++) { ears.car({ id: i, type: i % 3, p: i === 1 ? at : [at[0] + Math.sin(i) * 9, at[1], at[2] + Math.cos(i) * 9], q: fromYaw(0), v: [0, 0, 30], slide: 1, push: 3, down: true }); for (let j = 0; j < 4; j++) if (once(t, dt, 0.5 + j * 0.9 + i * 0.15)) { ears.crash(i, i === 1 ? at : [at[0] + Math.sin(i) * 9, at[1], at[2] + Math.cos(i) * 9], 20); ears.land(i, at, 12); } }
+    ears.me = 1; ears.pedal = 1; for (let i = 1; i < 7; i++) { ears.car({ id: i, type: CARS[i % CARS.length].id, p: i === 1 ? at : [at[0] + Math.sin(i) * 9, at[1], at[2] + Math.cos(i) * 9], q: fromYaw(0), v: [0, 0, 30], slide: 1, push: 3, down: true }); for (let j = 0; j < 4; j++) if (once(t, dt, 0.5 + j * 0.9 + i * 0.15)) { ears.crash(i, i === 1 ? at : [at[0] + Math.sin(i) * 9, at[1], at[2] + Math.cos(i) * 9], 20); ears.land(i, at, 12); } }
     ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt); } },
   { name: "Crowded final minute", hint: "6 cars, 105 zombies, a giant, and kills all the time", seconds: 12, step: (t, dt, { ears, at }) => {
-    ears.me = 1; ears.pedal = 1; for (let i = 1; i < 7; i++) ears.car({ id: i, type: i % 3, p: i === 1 ? at : [at[0] + Math.sin(i + t) * 16, at[1], at[2] + Math.cos(i + t) * 16], q: fromYaw(0), v: [0, 0, 24], slide: Math.max(0, Math.sin(t * 2 + i)), push: 2, down: true });
+    ears.me = 1; ears.pedal = 1; for (let i = 1; i < 7; i++) ears.car({ id: i, type: CARS[i % CARS.length].id, p: i === 1 ? at : [at[0] + Math.sin(i + t) * 16, at[1], at[2] + Math.cos(i + t) * 16], q: fromYaw(0), v: [0, 0, 24], slide: Math.max(0, Math.sin(t * 2 + i)), push: 2, down: true });
     if (Math.random() < dt * 1.5) { ears.crushed([at[0], at[1], at[2] + 2.6], WALKER, 24, true); } if (Math.random() < dt * 2) ears.crushed([at[0] + Math.random() * 40 - 20, at[1], at[2] + 20], RUNNER, 24, false); if (once(t, dt, 5)) ears.crushed([at[0], at[1], at[2] + 2.6], GIANT, 24, true); if (Math.random() < dt * 0.25) ears.crash(1, at, 12);
     ears.frame([at[0], at[1] + 2.5, at[2] - 6.6], at, dt, [...ring(60, 15, 140, CHASE), ...ring(44, 15, 140, WANDER).map((z) => ({ ...z, id: z.id + 100 })), zombie(300, GIANT, CHASE, 20, 20), zombie(301, WALKER, HOLD, 0, 0)]); } },
 ];

@@ -1,9 +1,9 @@
 // Dust from the wheels, flying dirt, car smoke, and what splashes off a crushed zombie: where every particle is. Each screen works it out for itself.
+import { carInfo } from "../../cars/list";
 import { forwardSpeed, HX, HZ } from "../../shared/car";
 import { add, clamp, dot, lerp, rotate, type Quat, type Vec3 } from "../../shared/math";
 import { HALF, N, type World } from "../../shared/world";
 import { GIANT } from "../../shared/zombies";
-import { MODELS } from "../cars";
 import { CLOD, CLOUD, FIRE, SMOKE, SPECK } from "./trail";
 
 const DUST: Vec3 = [0.66, 0.48, 0.35], GOO: Vec3 = [0.2, 0.3, 0.07], DARK: Vec3 = [0.23, 0.14, 0.1];
@@ -15,8 +15,8 @@ interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: num
 /** Smoke: like a bit of dust, but the wind takes it along, it rises (lift, metres a second) and turns. */
 interface Puff extends Bit { kind: number; lift: number }
 const THICK = 0.4, AHEAD = 0.9; // the most that dust and smoke may add up to in front of a zombie, and in front of the road ahead
-/** A car as dust.ts needs it. feet: where its rear wheels touch dry ground. down: a wheel touches something. hurt: engine smoke, 0 = none, 1 = light grey, 2 = heavy black, 3 = black with a small fire. */
-export interface Smoker { id: number; type: number; p: Vec3; q: Quat; v: Vec3; slide: number; feet: Vec3[]; down: boolean; hurt: number }
+/** A car as dust.ts needs it. type: the id of the car. feet: where its rear wheels touch dry ground. down: a wheel touches something. hurt: engine smoke, 0 = none, 1 = light grey, 2 = heavy black, 3 = black with a small fire. */
+export interface Smoker { id: number; type: string; p: Vec3; q: Quat; v: Vec3; slide: number; feet: Vec3[]; down: boolean; hurt: number }
 /** How a car has been moving. push: how fast it gains speed (m/s², below 0 = brakes). gas: the same a moment ago. bump: speed lost in a crash that is going on. */
 interface Motion { p: Vec3; v: Vec3; ahead: number; push: number; gas: number; bump: [number, number]; falling: number }
 const mix = (a: Vec3, b: Vec3, k: number): Vec3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], ramp = (a: number, b: number, x: number) => clamp((x - a) / (b - a), 0, 1);
@@ -66,7 +66,7 @@ export class Dust {
     if (!c.down) m.falling = Math.min(m.falling, v[1]); else if (m.falling) { const y = world.ground(p[0], p[2]).h; if (m.falling < -1.5) this.onBlow("land", c.id, p, -m.falling); if (m.falling < -4.5 && y > 0.3 && far < 150) this.land(world, [p[0], y, p[2]], v, -m.falling); m.falling = 0; }
     m.p = [...p]; m.v = [...v]; m.ahead = ahead;
     if (far > 150) return;
-    const { pipes, engine } = MODELS[c.type] ?? MODELS[0];
+    const { engine } = carInfo(c.type);
 
     // Tyres: rear wheels that slide sideways or brake hard. An electric car only throws up dust in the colour of the ground, thinner and lower, so it never looks as if it smokes.
     const speed = Math.hypot(v[0], v[2]), skid = Math.max(c.slide, ramp(3, 13, -m.push * Math.sign(ahead)) * 0.8) * ramp(2, 9, speed);
@@ -74,20 +74,20 @@ export class Dust {
       const back = Math.random() * dt, s = soil(world, f[0], f[2], f[1]);
       this.smoke([f[0] - v[0] * back + jit() * 0.4, f[1] + 0.2, f[2] - v[2] * back + jit() * 0.4], [v[0] * 0.32 + jit() * 1.6, 0.5 + Math.random() * 0.7, v[2] * 0.32 + jit() * 1.6], 1.1 + skid * 0.6, (0.75 + skid * 0.45) * wide, 3.2, (0.2 + skid * 0.27) * (engine ? 1 : 0.65), mix(s.col, PALE, engine ? 0.55 : 0), engine ? 1 : 0.45);
     }
-    if (far > 70) return;
+    if (far > 70 || !engine) return; // nothing on an electric car burns
 
     // Exhaust: thin grey puffs when the engine runs slowly, a dark burst when the driver steps on it
-    const gas = ramp(4, 9, m.push * Math.sign(ahead || 1)), burst = Math.max(0, gas - m.gas), idle = 1 - ramp(0, 4, speed), diesel = c.type === 2 ? 1.35 : 1;
+    const gas = ramp(4, 9, m.push * Math.sign(ahead || 1)), burst = Math.max(0, gas - m.gas), idle = 1 - ramp(0, 4, speed), diesel = engine.sound === "diesel" ? 1.35 : 1;
     m.gas = lerp(m.gas, gas, 1 - Math.exp(-1.7 * dt));
-    for (const pipe of pipes) for (let i = some((4 + idle * 11 + burst * 40 + gas * 8) * less, dt); i--;) {
+    for (const pipe of engine.pipes) for (let i = some((4 + idle * 11 + burst * 40 + gas * 8) * less, dt); i--;) {
       const back = Math.random() * dt, at = add(p, rotate(q, pipe)), out = rotate(q, [0, 0.1, -1.3]), dark = clamp(burst * 1.5 + gas * 0.3, 0, 1), k = 1 + burst * 1.5;
       this.smoke([at[0] - v[0] * back, at[1] - v[1] * back, at[2] - v[2] * back], [v[0] * 0.55 + out[0] * k + jit() * (0.3 + dark), v[1] * 0.4 + out[1] * k, v[2] * 0.55 + out[2] * k + jit() * (0.3 + dark)],
         1.1 + dark * 0.3, (0.2 + dark * 0.1) * diesel, 4 + dark, (0.4 + dark * 0.08) * (0.8 + 0.2 * diesel), mix(GREY, SOOT, dark), 0.5 + dark * 0.4);
     }
 
     // Engine smoke of a damaged car
-    if (!c.hurt || !engine) return;
-    const at = add(p, rotate(q, engine)), from = (): Vec3 => { const back = Math.random() * dt; return [at[0] - v[0] * back + jit() * 0.6, at[1] - v[1] * back, at[2] - v[2] * back + jit() * 0.6]; }, along = (): Vec3 => [v[0] * 0.85 + jit() * 0.7, 1.9 + v[1] * 0.6, v[2] * 0.85 + jit() * 0.7];
+    if (!c.hurt) return;
+    const at = add(p, rotate(q, engine.smoke)), from = (): Vec3 => { const back = Math.random() * dt; return [at[0] - v[0] * back + jit() * 0.6, at[1] - v[1] * back, at[2] - v[2] * back + jit() * 0.6]; }, along = (): Vec3 => [v[0] * 0.85 + jit() * 0.7, 1.9 + v[1] * 0.6, v[2] * 0.85 + jit() * 0.7];
     for (let i = some((c.hurt > 1 ? 21 : 9) * less, dt); i--;) if (c.hurt > 1) this.smoke(from(), along(), 1.9, 0.6, 3.8, 0.42, BLACK, 1.8); else this.smoke(from(), along(), 1.6, 0.45, 3.8, 0.3, PALE, 1.3);
     if (c.hurt > 2) for (let i = some(24 * less, dt); i--;) this.smoke(from(), [v[0] * 0.8, 1.1, v[2] * 0.8], 0.34, 0.55, -0.55, 0.85, FLAME, 2.2, FIRE);
   }

@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHASE, DOWN, GIANT, HOLD, RUNNER, WALKER, WANDER } from "../shared/zombies";
+import { CARS } from "../cars/list";
 import type { Seen } from "../client/crowd";
 import { Ears, vague } from "../client/sound/ears";
-import { blend, Drive, MOTORS } from "../client/sound/gears";
+import { blend, Drive } from "../client/sound/gears";
 import { FIRE } from "../client/sound/rates";
 import { make, NAMES, RECIPES, type Recipe } from "../client/sound/recipes";
 import { arrive, BUSES, share, Shuffle, START, type Play } from "../client/sound/mixer";
@@ -27,7 +28,7 @@ test("never the same version twice in a row, and all of them are used", () => {
   for (let i = 0; i < 400; i++) { const v = s.pick("x", 5); assert.notEqual(v, last); assert.ok(v >= 0 && v < 5); used.add(v); last = v; } assert.equal(used.size, 5); assert.equal(s.pick("one", 1), 0); assert.equal(s.pick("one", 1), 0);
 });
 test("the engine goes through all gears and does not jump back and forth at a steady speed", () => {
-  for (const m of MOTORS) if (m) {
+  for (const { engine: m } of CARS) if (m) {
     const d = new Drive(); let ups = 0; for (let v = 0; v < 33; v += 0.08) if (d.step(m, v, 1, false, 1 / 60) > 0) ups++;
     assert.equal(ups, m.gears.length - 1); assert.ok(d.fire <= m.max * 1.05);
     for (let v = 1; v < 33; v += 0.7) for (const gas of [0.2, 1]) { let n = 0; for (let i = 0; i < 300; i++) if (d.step(m, v, gas, false, 1 / 60) && i > 120) n++; assert.equal(n, 0, `at ${v.toFixed(1)} m/s`); }

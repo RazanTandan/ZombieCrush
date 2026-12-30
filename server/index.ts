@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { randomInt } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { CARS, COLORS, LENGTHS, MAX_PLAYERS, NAME_MAX, SEND_HZ, unpack, type Player, type Round, type ToClient, type Wire } from "../shared/protocol";
+import { carInfo } from "../cars/list";
+import { COLORS, LENGTHS, MAX_PLAYERS, NAME_MAX, SEND_HZ, unpack, type Player, type Round, type ToClient, type Wire } from "../shared/protocol";
 import type { Quat, Vec3 } from "../shared/math";
 import { World } from "../shared/world";
 import { hidingSpots, Horde, type CarView } from "./horde";
@@ -78,9 +79,8 @@ function enter(ws: WebSocket, room: Room, m: any): Conn {
   let slot = 0; while (used.has(slot)) slot++;
   let color = Number.isInteger(m.color) && m.color >= 0 && m.color < COLORS.length ? m.color : 0;
   while (colors.has(color)) color = (color + 1) % COLORS.length; // everyone gets their own colour
-  const car = Number.isInteger(m.car) && m.car >= 0 && m.car < CARS.length ? m.car : 0;
   const name = String(m.name ?? "").replace(/[\p{C}<>]/gu, "").trim().slice(0, NAME_MAX) || `Driver ${slot + 1}`;
-  const c: Conn = { id: nextId++, name, color, car, slot, kills: room.kept.get(key) ?? 0, ws, key, seen: Date.now(), budget: 60, lastReset: 0, freeReset: room.round.phase === "countdown", steps: [],
+  const c: Conn = { id: nextId++, name, color, car: carInfo(m.car).id, slot, kills: room.kept.get(key) ?? 0, ws, key, seen: Date.now(), budget: 60, lastReset: 0, freeReset: room.round.phase === "countdown", steps: [],
     p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], speed: 0, swerve: 0, safeUntil: Date.now() + 4000 };
   room.kept.delete(key); room.conns.set(c.id, c);
   if (!room.conns.has(room.round.host)) room.round.host = c.id;

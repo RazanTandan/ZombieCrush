@@ -2,6 +2,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { CARS } from "../cars/list";
 const PORT = 3377, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let srv: ChildProcess;
 const boot = async () => { srv = spawn("node", ["dist/server.mjs"], { env: { ...process.env, PORT: String(PORT) } }); await new Promise((r) => srv.stdout!.once("data", r)); };
@@ -29,9 +30,9 @@ test("six players fit, each with their own colour, and a seventh is refused", as
 });
 
 test("everyone sees which car each player chose, and a wrong choice becomes the first car", async () => {
-  const a = await client({ t: "create", name: "A", color: 6, car: 1 }), { code } = await a.next("welcome"), b = await client({ t: "join", code, name: "B", color: 1, car: 2 }), c = await client({ t: "join", code, name: "C", color: 0, car: 99 });
-  const { players } = await c.next("welcome"); assert.deepEqual(players.map((p: any) => p.car), [1, 2, 0]); assert.equal(players[0].color, 6);
-  [a, b, c].forEach((x) => x.ws.close());
+  const a = await client({ t: "create", name: "A", color: 6, car: "sanku" }), { code } = await a.next("welcome"), b = await client({ t: "join", code, name: "B", color: 1, car: "dusti" }), c = await client({ t: "join", code, name: "C", color: 0, car: "spaceship" }), d = await client({ t: "join", code, name: "D", color: 2, car: 2 }); // 2: how a browser with an old version of the game says it
+  const { players } = await d.next("welcome"); assert.deepEqual(players.map((p: any) => p.car), ["sanku", "dusti", CARS[0].id, CARS[0].id]); assert.equal(players[0].color, 6);
+  [a, b, c, d].forEach((x) => x.ws.close());
 });
 
 test("teleporting and broken data are rejected", async () => {

@@ -5,6 +5,7 @@
 // SLIDE=1 lets all 6 cars slide sideways in a ring the whole time: the most smoke there can be.
 // The graphics chip's own clock is read for every part of the picture. "slow" uses the laptop's built-in graphics chip.
 import { mkdirSync } from "node:fs";
+import { CARS } from "../cars/list";
 import { newCar, STEP, stepCar } from "../shared/car";
 import { fromYaw } from "../shared/math";
 import { pack } from "../shared/protocol";
@@ -26,7 +27,7 @@ while (horde.length < 106) {
 }
 const SLIDE = !!process.env.SLIDE, RING = 11, SPEED = 13;
 const slid = (t: number, i: number) => { const a = (t * SPEED) / RING + i * 1.047, x = mid.x + Math.sin(a) * RING, z = mid.z + Math.cos(a) * RING; return pack([x, world.ground(x, z).h + 0.85, z], fromYaw(a + 2.4), [Math.cos(a) * SPEED, 0, -Math.sin(a) * SPEED], 0.3, 1) as number[]; };
-const t0 = Date.now(), at = (t: number) => ride[Math.min(ride.length - 1, Math.floor(t * 20) + 80)], players = Array.from({ length: 6 }, (_, i) => ({ name: i ? "Friend " + i : "You", color: i, car: i % 3, kills: i }));
+const t0 = Date.now(), at = (t: number) => ride[Math.min(ride.length - 1, Math.floor(t * 20) + 80)], players = Array.from({ length: 6 }, (_, i) => ({ name: i ? "Friend " + i : "You", color: i, car: CARS[i % CARS.length].id, kills: i }));
 const server = await stage({
   players, left: 75,
   scene: () => {

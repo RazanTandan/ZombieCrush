@@ -9,7 +9,7 @@ const CHROME = process.env.CHROME ?? "C:/Program Files/Google/Chrome/Application
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The page from dist/, and a server that sends the given scene 10 times a second to whoever creates a room. left: seconds until the round ends. */
-export async function stage(o: { players: { name: string; color: number; car: number; kills: number }[]; left: number; scene: () => { cars: [number, number[]][]; z: number[] } }) {
+export async function stage(o: { players: { name: string; color: number; car: string; kills: number }[]; left: number; scene: () => { cars: [number, number[]][]; z: number[] } }) {
   let socket: any;
   const http = createServer((q, res) => {
     const js = q.url!.startsWith("/game.js");
