@@ -153,7 +153,7 @@ const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown
 addEventListener("keydown", (e) => {
   if (e.code === "KeyM" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement && e.target.type !== "range")) mute();
   if (!playing || e.ctrlKey || e.metaKey || !GAME_KEYS.has(e.code)) return;
-  e.preventDefault(); keys.add(e.code);
+  e.preventDefault(); keys.add(e.code); if (!e.repeat) sound.wake();
   if (e.code === "KeyR" && !e.repeat) askRespawn();
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -363,6 +363,7 @@ function frame(now: number) {
   }
 
   shake *= Math.exp(-6.5 * dt); if (shake < 0.01) shake = 0;
+  if (playing) ears.clock(net.round, net.now(), net.id);
   if (playing) ears.frame(eye, look, dt, net.round.phase === "play" ? zombies.filter((z) => !crowd.hidden(z.id, now)) : []);
   if (shake && wants.shake) { // a few centimetres, quick, in both directions
     const t = now / 1000, a = shake * 0.09, dy = (Math.sin(t * 61) + 0.5 * Math.sin(t * 97)) * a, dx = (Math.sin(t * 53 + 2) + 0.5 * Math.sin(t * 83)) * a * 0.6, sx = look[2] - eye[2], sz = eye[0] - look[0], l = Math.hypot(sx, sz) || 1;

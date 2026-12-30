@@ -1,10 +1,11 @@
 // Decides what the player hears: it looks at what the game already knows (cars, zombies, the round) and tells the mixer (sound.ts) what to play. It changes nothing in the game.
 import { forwardSpeed, TOP_SPEED } from "../shared/car";
 import { add, clamp, lerp, rotate, type Quat, type Vec3 } from "../shared/math";
-import type { World } from "../shared/world";
+import { HALF, N, type World } from "../shared/world";
 import { blend, Drive, MOTORS } from "./gears";
 import { FIRE } from "./rates";
 import type { Ear, Sound } from "./sound";
+import type { Round } from "../shared/protocol";
 import { CHASE, DOWN, GIANT, HOLD, RUNNER, SPOTS, WANDER } from "../shared/zombies";
 import type { Seen } from "./crowd";
 
@@ -17,6 +18,8 @@ export class Streak { private last = -99; private n = 0; next(t: number) { this.
 export function vague(id: number, x: number, z: number, eye: Vec3, share: number): [number, number] {
   const a = Math.abs(Math.sin(id * 12.9898) * 43758.5453) % 6.2832, off = Math.min(25, Math.hypot(x - eye[0], z - eye[2]) * share) * (0.7 + (Math.abs(Math.sin(id * 78.233) * 9631.7) % 0.3)); return [x + Math.sin(a) * off, z + Math.cos(a) * off];
 }
+/** Points on the water's edge. */
+function coastline(w: World) { const out: [number, number][] = []; for (let j = 0; j < N; j += 2) for (let i = 0; i < N; i += 2) { const k = j * (N + 1) + i, h = w.height[k]; if (h > 0 !== w.height[k + 2] > 0 || h > 0 !== w.height[Math.min(k + 2 * (N + 1), w.height.length - 1)] > 0) out.push([i * 2 - HALF, j * 2 - HALF]); } return out; }
 /** A car on the screen. push: how fast it gains speed, in m/s². down: a wheel touches the ground. */
 export interface Heard { id: number; type: number; p: Vec3; q: Quat; v: Vec3; slide: number; push: number; down: boolean }
 
@@ -25,6 +28,40 @@ export class Ears {
   private drives = new Map<number, Drive>(); private cars: Heard[] = []; private ear: Ear = { p: [0, 0, 0], right: [1, 0], ahead: [0, 1] }; private time = 0;
   private jerk = 0; private knocked = 0; private rattle = 0; private lastCrash = { t: -9, p: [0, 0, 0] as Vec3 };
   constructor(private sound: Sound, private world: World) {}
+  private birdAt = 2; private shore?: [number, number][]; private coast?: { at: Vec3; far: number }; private coastAt = 0; private trees?: Vec3[];
+  private phase?: Round["phase"]; private second = 0; private left = 0; private hot = 0; private heartAt = 0;
+
+  /** The round: countdown, start, last minute, winner. now: the server's time in ms. */
+  clock(r: Round, now: number, me: number) {
+    const S = this.sound, left = (r.until - now) / 1000, was = this.phase, second = Math.ceil(left), at = { bus: "effects" as const, vary: 0, keep: true }; this.phase = r.phase; this.hot = 0;
+    if (r.phase === "countdown") { if (second !== this.second && second >= 1 && second <= 3) S.play("beep", { ...at, loud: -19 }); }
+    else if (r.phase === "play") {
+      if (was === "countdown") S.play("go", { ...at, loud: -16 }); const last = r.frenzy / 1000;
+      if (left < last && left > 0) { this.hot = 1 - left / last; if (was === "play" && this.left >= last && left > 5) S.play("siren", { ...at, loud: -19 }); if (left <= 10 && second !== this.second && second >= 1) S.play("beep", { ...at, loud: -24, rate: second <= 3 ? 1.5 : 1.2 }); }
+    } else if (r.phase === "over" && was === "play") { const best = r.results?.[0]?.kills ?? 0, mine = r.results?.find((p) => p.id === me)?.kills ?? 0; S.play(best && mine === best ? "win" : "over", { ...at, loud: -16, wait: 0.15 }); }
+    this.second = second; this.left = left;
+  }
+  /** The last minute: a low chord that swells, and a heart that beats faster and faster. */
+  private tension(dt: number) {
+    if (!this.hot) { this.heartAt = 0; return; } this.sound.hold("dread", "dread", { bus: "effects", loud: -39 + 9 * this.hot, rate: 1 + 0.06 * this.hot });
+    if ((this.heartAt -= dt) <= 0) { this.heartAt = lerp(1.05, 0.42, this.hot ** 1.5); this.sound.play("heart", { bus: "effects", loud: -26 + 6 * this.hot, rate: 1 + 0.12 * this.hot, vary: 0.02 }); }
+  }
+  /** Wind, sea and birds. */
+  private island(zombies: Seen[], dt: number) {
+    const S = this.sound, W = this.world, [x, y, z] = this.ear.p, high = ramp(3, 26, y);
+    S.hold("wind", "wind", { bus: "island", loud: -37 + 7 * high, rate: 0.92 + 0.16 * high });
+    if ((this.coastAt -= dt) <= 0) { // where the nearest beach is
+      this.coastAt = 0.25; this.shore ??= coastline(W); let far = 1e9, sx = 0, sz = 0, sum = 0;
+      for (const [a, b] of this.shore) { const d = Math.hypot(a - x, b - z); if (d > 130) continue; far = Math.min(far, d); const w = 1 / (d + 3) ** 3; sum += w; sx += a * w; sz += b * w; }
+      this.coast = sum ? { at: [sx / sum, 0, sz / sum], far } : undefined;
+    }
+    if (this.coast) S.hold("sea", "sea", { bus: "island", loud: -27, at: this.coast.at, near: 16, far: 130 });
+    if ((this.birdAt -= dt) > 0) return; this.birdAt = 0.7 + Math.random() * 3.4;
+    // Birds sit in the trees. None of them sings with a zombie around, so silence is a warning.
+    this.trees ??= W.props.filter((p) => p.type !== "house" && p.type !== "wreck" && p.type !== "rock").map((p): Vec3 => [p.x, p.y + 4, p.z]); const sea = this.coast && this.coast.far < 55 && Math.random() < 0.45, near = (a: number, b: number, d: number) => zombies.some((q) => Math.hypot(q.x - a, q.z - b) < d); if (near(x, z, 40)) return;
+    let at: Vec3 | undefined; if (sea) { const a = Math.random() * 6.28; at = [this.coast!.at[0] + Math.sin(a) * 25, 12, this.coast!.at[2] + Math.cos(a) * 25]; } else for (let i = 0; i < 12 && !at; i++) { const t = this.trees[Math.floor(Math.random() * this.trees.length)], d = t ? Math.hypot(t[0] - x, t[2] - z) : 0; if (t && d > 8 && d < 85) at = t; }
+    if (at && !near(at[0], at[2], 45)) S.play(sea ? "gull" : Math.random() < 0.14 ? "crow" : "bird", { bus: "island", at, near: 18, far: 110, loud: sea ? -22 : -21, vary: 0.08 });
+  }
   private states = new Map<number, number>(); private growlAt = 1; private snarlAt = 0; private giantAt = 0; private scratchAt = 0; private hitAt = new Map<number, number>();
   private deaths: number[] = []; private rest = 0; private restAt: Vec3 = [0, 0, 0]; private mashAt = -9; private streak = new Streak(); private tickAt = 0;
 
@@ -57,13 +94,13 @@ export class Ears {
   private horde(zombies: Seen[], dt: number) {
     const S = this.sound, [ex, , ez] = this.ear.p, far = (z: Seen) => Math.hypot(z.x - ex, z.z - ez), quiet: Seen[] = [], angry: Seen[] = [], hanging: Seen[] = [], giants: Seen[] = [], states = new Map<number, number>();
     const at = (z: Seen, share: number): Vec3 => { const [x, y] = vague(z.id, z.x, z.z, this.ear.p, share); return [x, this.world.ground(x, y).h + 1.5, y]; }, some = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
-    const voice = (z: Seen, loud: number) => S.play(z.kind === RUNNER ? "shriek" : "snarl", { bus: "effects", at: at(z, 0.12), near: 10, far: 110, loud, vary: 0.1 });
+    const voice = (z: Seen, loud: number) => S.play(z.kind === RUNNER ? "shriek" : "snarl", { bus: "effects", at: at(z, 0.12), near: 12, far: 110, loud, vary: 0.1 });
     for (const z of zombies) {
       const was = this.states.get(z.id); states.set(z.id, z.st);
       if (z.kind === GIANT) giants.push(z); else if (z.st === WANDER) quiet.push(z); else if (z.st === CHASE) angry.push(z); if (z.st === HOLD) hanging.push(z);
       if (was === undefined || was === z.st) continue;
       if (z.st === DOWN) this.toppled(z.id, [z.x, this.world.ground(z.x, z.z).h, z.z], z.kind, 6, false);
-      else if (z.st === CHASE && was === WANDER && z.kind !== GIANT && far(z) < 70 && this.snarlAt < 1.2) { voice(z, -17); this.snarlAt = Math.max(this.snarlAt, 0.25); }
+      else if (z.st === CHASE && was === WANDER && z.kind !== GIANT && far(z) < 70 && this.snarlAt < 1.2) { voice(z, -14); this.snarlAt = Math.max(this.snarlAt, 0.25); }
       else if (z.st === HOLD) S.play("impact", { bus: "effects", at: this.on(z), near: 9, far: 80, loud: -23, rate: 1.3, cut: 3000 });
       if (z.kind === GIANT && z.st === CHASE && was === WANDER) this.giantAt = Math.min(this.giantAt, 0.2);
     }
@@ -72,7 +109,7 @@ export class Ears {
     if ((this.growlAt -= dt) <= 0) {
       this.growlAt = (1.7 + 7 / (quiet.length + 2)) * (0.6 + Math.random() * 0.9); if (quiet.length) { const a = some(quiet), b = some(quiet), z = far(a) < far(b) ? a : b; S.play(z.kind === RUNNER ? "hiss" : "growl", { bus: "effects", at: at(z, 0.4), near: 24, far: 175, loud: -20, vary: 0.1 }); }
     }
-    if ((this.snarlAt -= dt) <= 0) { this.snarlAt = angry.length ? (0.35 + 2.2 / (angry.length + 1)) * (0.6 + Math.random() * 0.8) : 0.2; if (angry.length) { const z = some(angry); voice(z, -19); } }
+    if ((this.snarlAt -= dt) <= 0) { this.snarlAt = angry.length ? (0.35 + 2.2 / (angry.length + 1)) * (0.6 + Math.random() * 0.8) : 0.2; if (angry.length) { const z = some(angry); voice(z, -15); } }
     if ((this.giantAt -= dt) <= 0) { this.giantAt = 0.5; const z = some(giants); if (z && z.st !== DOWN) { const wild = z.st !== WANDER; S.play(wild ? "roar" : "rumble", { bus: "effects", at: at(z, wild ? 0.12 : 0.4), near: wild ? 26 : 34, far: 200, loud: wild ? -14 : -17, vary: 0.06, keep: true }); this.giantAt = (wild ? 3.5 : 7) + Math.random() * 4; } }
     // The ones that hang on a car scratch on its metal
     if ((this.scratchAt -= dt) <= 0) { this.scratchAt = 0.15; const z = some(hanging); if (z) { const own = z.car === this.me; S.play("scratch", { bus: "effects", at: this.on(z), near: own ? 12 : 6, far: 70, loud: own ? -19 : -22, rate: z.kind === GIANT ? 0.6 : 1, vary: 0.15 }); if (Math.random() < 0.45) S.play(z.kind === GIANT ? "roar" : z.kind === RUNNER ? "shriek" : "snarl", { bus: "effects", at: this.on(z), near: own ? 12 : 6, far: 70, loud: -20, vary: 0.1, wait: 0.15 }); this.scratchAt = (0.3 + 0.7 / hanging.length) * (0.7 + Math.random() * 0.6); } }
@@ -102,7 +139,7 @@ export class Ears {
   frame(eye: Vec3, look: Vec3, dt: number, zombies: Seen[] = []) {
     const x = look[0] - eye[0], z = look[2] - eye[2], l = Math.hypot(x, z) || 1; this.time += dt;
     this.ear = { p: eye, ahead: [x / l, z / l], right: [-z / l, x / l] };
-    this.horde(zombies, dt);
+    this.horde(zombies, dt); this.island(zombies, dt); this.tension(dt);
     const far = (c: Heard) => (c.id === this.me ? -1 : Math.hypot(c.p[0] - eye[0], c.p[1] - eye[1], c.p[2] - eye[2]));
     this.cars.sort((a, b) => far(a) - far(b)); this.cars.forEach((c, i) => this.drive(c, i <= FRIENDS, dt)); this.cars = [];
     for (const id of this.drives.keys()) if (!this.seen.has(id)) this.drives.delete(id); this.seen.clear();

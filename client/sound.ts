@@ -56,6 +56,8 @@ export class Sound {
     this.on = true; clearTimeout(this.hush); this.resume(); this.level();
   }
   private fresh() { try { return new AudioContext({ sampleRate: RATE, latencyHint: "interactive" }); } catch { return new AudioContext(); } } // the sounds are made for RATE, so nothing has to be converted
+  /** Browsers may pause the sound by themselves, for example when headphones are taken off. The next key press wakes it. */
+  wake() { if (this.on) this.resume(); }
   private resume() { const c = this.ctx; if (c instanceof AudioContext && c.state !== "running") c.resume().catch(() => {}); }
   private wire(ctx: BaseAudioContext) {
     this.ctx = ctx; const gain = (v: number) => { const g = ctx.createGain(); g.gain.value = v; return g; };
@@ -77,7 +79,7 @@ export class Sound {
   duck(db: number, seconds: number) { if (!this.low || !this.ctx) return; const g = this.low.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(10 ** (-db / 20), t, 0.008); g.setTargetAtTime(1, t + seconds * 0.4, seconds * 0.35); }
 
   /** Plays a sound once. Gives back whether it is played. */
-  play(name: SoundName, o: Play): boolean { return this.on && !!this.ctx && !this.muted && !!this.begin(name, o); }
+  play(name: SoundName, o: Play): boolean { return this.on && !!this.ctx && !this.muted && !(this.ctx instanceof AudioContext && this.ctx.state !== "running") && !!this.begin(name, o); }
   /** A sound that goes on for as long as this is called for every picture. key: which one it is, such as "engine of car 3". */
   hold(key: string, name: SoundName, o: Play) {
     if (!this.on || !this.ctx) return; let v = this.loops.get(key); if (!v && o.loud < -62) return;

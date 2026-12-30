@@ -44,6 +44,16 @@ function squash(w: Float32Array, r: Rnd, at: number, seconds: number, loud: numb
   for (let i = 0; i < n && i + o < w.length; i++) { const k = i / n, x = r() * 2 - 1; turn += (beat * (1 - k * 0.5) * TAU) / RATE; w[i + o] += (a(x, from * (1 - k) ** 1.6 + 260, 2.2) * 1.5 + b(x, 420) * 0.7) * hit(k * seconds, 0.012, seconds * 0.4) * (0.45 + 0.55 * Math.sin(turn) ** 2) * loud; }
 }
 
+// ---------- music ----------
+/** A note of a battered brass band. */
+function horn(w: Float32Array, r: Rnd, at: number, hz: number, seconds: number, loud: number, bright = 1) {
+  const o = Math.round(at * RATE), n = Math.round(seconds * RATE), low = filter("low"), detune = [0.996, 1, 1.0045].map((d) => ({ d, t: r() }));
+  for (let i = 0; i < n && i + o < w.length; i++) { const t = i / RATE, e = Math.min(1, t / 0.035) * Math.min(1, (n - i) / (RATE * 0.09)) * (0.75 + 0.25 * Math.exp(-t * 6)); let x = 0; for (const q of detune) { q.t = (q.t + (hz * q.d * (1 + 0.004 * Math.sin(t * 33) * Math.min(1, t * 3))) / RATE) % 1; x += q.t * 2 - 1; } w[i + o] += low(x / 3, hz * (1.5 + 5.5 * e * bright), 0.9) * e * loud; }
+}
+/** A low drum. */
+const drum = (w: Float32Array, r: Rnd, at: number, loud: number) => { thud(w, at, 165, 62, 0.13, loud); burst(w, r, at, 420, 0.7, 0.001, 0.05, loud * 1.4, "low"); burst(w, r, at, 1800, 0.8, 0.001, 0.02, loud * 0.35); };
+const NOTE = (n: number) => 220 * 2 ** (n / 12); // half steps above a low A
+
 export const RECIPES = {
   buggy0: { many: 1, loop: true, make: (r) => motor(r, { ...BUGGY, fire: FIRE.buggy[0], count: 32, rough: 0.8, clatter: 0.75 }) },
   buggy1: { many: 1, loop: true, make: (r) => motor(r, { ...BUGGY, fire: FIRE.buggy[1], count: 72 }) },
@@ -135,6 +145,42 @@ export const RECIPES = {
   grunt: { many: 7, make: (r) => { const p = between(r, 100, 132), s = between(r, 0.2, 0.33); return finish(throat(r, { seconds: s, pitch: path([0, p * 1.1], [0.4, p * between(r, 1.2, 1.45)], [1, p * 0.9]), loud: path([0, 0], [0.12, 1], [0.5, 0.8], [1, 0]), mouth: say(NN, UH), size: 0.95, rough: 0.8, breath: 0.3, wet: 0, drive: 2.6 })); } },
   /** The server has counted the kill. */
   tick: { many: 1, make: (r) => { const w = samples(0.3); burst(w, r, 0, 3800, 1.2, 0.0003, 0.004, 1.2); ring(w, 0, [[880, 0.5, 0.035], [1320, 0.8, 0.06], [2640, 0.3, 0.035], [3960, 0.12, 0.02]]); return finish(w, 0.9, 0.0004); } },
+
+  // ---------- the island ----------
+  /** Wind over dry grass. It swells and dies down within its 9 seconds. */
+  wind: { many: 1, loop: true, make: (r) => { const n = RATE * 9, noise = hiss(r, n), a = filter("band"), b = filter("low"), c = filter("band"); return cycle(n, (i) => { const t = (i / n) * TAU, g = 0.55 + 0.25 * Math.sin(t) + 0.2 * Math.sin(t * 3 + 1.3); return a(noise[i], 330 + 210 * g, 1.6) * g + b(noise[i], 190) * 0.5 + c(noise[i], 3100, 0.7) * 0.1 * g * g; }); } },
+  /** Waves on the beach: three in 13 seconds, never evenly. */
+  sea: { many: 1, loop: true, make: (r) => {
+    const n = RATE * 13, noise = hiss(r, n), a = filter("low"), b = filter("band"), c = filter("band"), waves = [[0.04, 1], [0.37, 0.75], [0.69, 0.9]];
+    return cycle(n, (i) => { let roll = 0.12, foam = 0.05; for (const [at, big] of waves) { const t = (((i / n - at) % 1) + 1) % 1; const s = t * 13; roll += big * Math.min(1, s / 1.3) * Math.exp(-Math.max(0, s - 1.3) / 0.9); foam += big * (s < 1 ? 0 : Math.min(1, (s - 1) / 0.5) * Math.exp(-(s - 1) / 1.7)); } return a(noise[i], 260 + 500 * roll, 0.7) * roll * 1.2 + b(noise[i], 900 + 700 * roll, 0.6) * roll * 0.8 + c(noise[i], 3600, 0.6) * foam * 0.75; });
+  } },
+  /** Small birds: a few whistled notes, a different little tune each. */
+  bird: { many: 10, make: (r, v) => {
+    const notes = 2 + Math.floor(r() * 5), w = samples(0.25 + notes * 0.17), base = between(r, 2300, 4300), same = r() < 0.45, step = between(r, 0.1, 0.17); let from = base, to = base * between(r, 0.75, 1.35);
+    for (let j = 0; j < notes; j++) { if (!same && j) { from = base * between(r, 0.8, 1.3); to = from * between(r, 0.75, 1.3); } const long = between(r, 0.05, 0.12), o = Math.round((0.01 + j * step) * RATE), n = Math.round(long * RATE), trill = v % 3 === 2 ? between(r, 40, 70) : 0; let turn = 0;
+      for (let i = 0; i < n && i + o < w.length; i++) { const k = i / n, hz = (from + (to - from) * k) * (1 + (trill ? 0.06 * Math.sin((i / RATE) * trill * TAU) : 0)); turn += hz / RATE; w[i + o] += (Math.sin(turn * TAU) + 0.12 * Math.sin(turn * 2 * TAU)) * Math.sin(k * Math.PI) ** 0.7 * between(r, 0.97, 1); } }
+    return finish(w, 0.8);
+  } },
+  /** A crow: hoarse. */
+  crow: { many: 4, make: (r) => { const n = 1 + Math.floor(r() * 3), w = samples(0.12 + n * 0.42), p = between(r, 420, 520); for (let i = 0; i < n; i++) mix(w, throat(r, { seconds: between(r, 0.24, 0.32), pitch: path([0, p], [0.3, p * 1.12], [1, p * 0.8]), loud: path([0, 0], [0.12, 1], [0.7, 0.8], [1, 0]), mouth: () => [1150, 1750, 2900, 4200], rough: 0.9, breath: 0.5, wet: 0, drive: 3 }), 0.02 + i * 0.4, 1); return finish(w); } },
+  /** Gulls near the sea. */
+  gull: { many: 5, make: (r) => { const n = 2 + Math.floor(r() * 3), w = samples(0.15 + n * 0.34), p = between(r, 900, 1150); for (let i = 0; i < n; i++) mix(w, throat(r, { seconds: between(r, 0.2, 0.3), pitch: path([0, p * 0.8], [0.25, p * 1.25], [1, p * 0.85]), loud: path([0, 0], [0.15, 1], [0.6, 0.7], [1, 0]), mouth: () => [1500, 2400, 3500, 5000], rough: 0.35, breath: 0.25, wet: 0, drive: 2 }), 0.02 + i * 0.32, 1 - i * 0.12); return finish(w, 0.8); } },
+
+  // ---------- the round ----------
+  /** 3, 2, 1 */
+  beep: { many: 1, make: (r) => { const w = samples(0.34); horn(w, r, 0, NOTE(12), 0.22, 1, 0.8); drum(w, r, 0, 0.8); return finish(w); } },
+  /** Crush them! */
+  go: { many: 1, make: (r) => { const w = samples(1.3); for (const n of [12, 19, 24, 28]) horn(w, r, 0, NOTE(n), 0.95, 0.6, 1.2); drum(w, r, 0, 1.4); drum(w, r, 0.16, 0.8); drum(w, r, 0.32, 1.1); return finish(w, 0.9, 0.0015, 0.1); } },
+  /** The last minute begins: an old air-raid siren far away. */
+  siren: { many: 1, make: (r) => { const w = samples(5), a = filter("low"), b = filter("band"); let t1 = 0, t2 = 0; for (let i = 0; i < w.length; i++) { const k = i / w.length, hz = 150 + 330 * Math.sin(Math.min(1, k * 1.05) * Math.PI) ** 0.7; t1 = (t1 + hz / RATE) % 1; t2 = (t2 + (hz * 1.189) / RATE) % 1; const x = (t1 < 0.5 ? 1 : -1) + (t2 < 0.5 ? 1 : -1); w[i] = (a(x, hz * 3.2, 0.8) * 0.5 + b(x, 1100, 1) * 0.4 + (r() * 2 - 1) * 0.015) * path([0, 0], [0.12, 1], [0.7, 0.9], [1, 0])(k); } return finish(w, 0.8, 0.01, 0.3); } },
+  /** Under the last minute: two strings that rub against each other. */
+  dread: { many: 1, loop: true, make: (r) => { const n = RATE * 8, parts = [[55, 0.5], [110, 0.8], [116.5, 0.7], [220, 0.35], [233, 0.35], [349.5, 0.16]].map(([hz, l]) => ({ hz, l, t: r() })), noise = hiss(r, n), f = filter("band"); return cycle(n, (i) => { const t = i / n; let y = f(noise[i], 480, 2) * 0.25 * (0.6 + 0.4 * Math.sin(t * TAU * 2)); for (const p of parts) { const x = t * p.hz * 8 + p.t, s = Math.sin(x * TAU); y += (s + 0.45 * Math.sin(x * 2 * TAU) + 0.25 * Math.sin(x * 3 * TAU)) * p.l * (0.75 + 0.25 * Math.sin(t * TAU * (p.hz % 5 | 0) + p.t * 9)); } return y; }, 0.8); } },
+  /** and a heartbeat, which gets faster. */
+  heart: { many: 1, make: (r) => { const w = samples(0.5); thud(w, 0, 130, 58, 0.06, 1); burst(w, r, 0, 260, 0.8, 0.004, 0.035, 2, "low"); thud(w, 0.17, 115, 52, 0.055, 0.7); burst(w, r, 0.17, 230, 0.8, 0.004, 0.03, 1.4, "low"); return finish(w, 0.9, 0.002); } },
+  /** The winner's music, */
+  win: { many: 1, make: (r) => { const w = samples(3.4), tune: [number, number, number[]][] = [[0, 0.17, [12, 16]], [0.2, 0.17, [12, 16]], [0.4, 0.17, [12, 19]], [0.6, 0.42, [19, 24]], [1.08, 0.17, [16, 21]], [1.28, 1.7, [12, 19, 24, 28, 31]]]; for (const [at, long, notes] of tune) for (const n of notes) horn(w, r, at, NOTE(n), long, 1 / Math.sqrt(notes.length), 1.1); for (const t of [0, 0.2, 0.4, 0.6, 1.08, 1.28, 1.48, 1.58, 1.68, 1.78, 1.88]) drum(w, r, t, t > 1.4 && t < 1.88 ? 0.55 : 1); return finish(w, 0.9, 0.002, 0.3); } },
+  /** and for everyone else. */
+  over: { many: 1, make: (r) => { const w = samples(2.6); for (const [at, long, notes] of [[0, 0.4, [15, 12]], [0.48, 0.4, [14, 11]], [0.96, 1.4, [12, 7, 3]]] as [number, number, number[]][]) for (const n of notes) horn(w, r, at, NOTE(n), long, 0.6, 0.6); drum(w, r, 0.96, 1.2); return finish(w, 0.9, 0.002, 0.3); } },
 } satisfies Record<string, Recipe>;
 
 export type SoundName = keyof typeof RECIPES;
