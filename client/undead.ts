@@ -185,7 +185,7 @@ void main(){
   float sun = max(dot(n, SUN), 0.) * sunlight(vW, flatN, n, dist), ao = occlusion();
   vec3 col = lit(base, n, -d, rough, vec3(.03), sun, ao * hollow, uBoost) + base * lamps(vW, n) + glow;
   col += (base + .04) * ambient(n) * pow(1. - max(dot(n, -d), 0.), 3.) * .9 * ao; // a soft outline, so they stand out from the ground
-  o = vec4(squeeze(haze(col, d, dist)), 1.);
+  o = vec4(squeeze(haze(col, d, hunted(dist))), 1.);
 }`;
 /** Dark patches: small pieces of cloth laid over the ground. */
 const STAIN_VS = SCENE + `

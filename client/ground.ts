@@ -66,6 +66,8 @@ void main(){
   }
   bump *= 1. - smoothstep(22., 95., dist) * .85;
   vec3 n = normalize(N - vec3(bump.x, 0., bump.y));
+  float under = max(-vW.y, 0.); // under water: the light turns green-blue, and moving bright lines dance on the sand
+  if (under > 0.) { float a = surf(WATER, 3.1, P + uTime * vec2(.35, .22), DX, DY).x, b = surf(WATER, 2.3, P.yx - uTime * vec2(.27, .31), DX.yx, DY.yx).x; base *= exp(-under * vec3(1.5, .42, .36)) * (1. + 2.6 * pow(clamp(1. - abs(a - b) * 5., 0., 1.), 3.) * smoothstep(0., .5, under) * exp(-under * .5)); }
   BACK = -2.; // slopes get dark gradually, along the smooth ground
   float open = texture(uOpen, P / 512. + .5).r, ao = occlusion(), sun = max(dot(n, SUN), 0.) * smoothstep(-.24, .02, dot(N, SUN)) * sunlight(vW, flatN, n, dist);
   ao = min(ao, open * mix(1., ao, .5)) * underCars(vW) * mix(.72, 1.06, smoothstep(.05, .5, hollow));

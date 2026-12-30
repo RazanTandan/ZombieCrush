@@ -1,21 +1,10 @@
 // Shader code shared by everything Medium and High draw: the sun, the sky, shadows, shade and haze.
-import { norm, type Vec3 } from "../shared/math";
-
-/** A low evening sun, 17 degrees above the horizon, in the same direction as in Low. */
-export const LOW_SUN = (() => { const l = Math.hypot(0.62, 0.5), a = (17 * Math.PI) / 180; return norm([(-0.62 / l) * Math.cos(a), Math.sin(a), (-0.5 / l) * Math.cos(a)]); })();
-const glv = (v: Vec3) => `vec3(${v.map((n) => n.toFixed(5)).join(",")})`;
+import { glv, HAZE, LOW_SUN, SKY } from "./air";
 
 export const LIGHT = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray; precision highp sampler2DArrayShadow;
 const vec3 SUN = ${glv(LOW_SUN)}, SUN_COL = vec3(5.6, 3.25, 1.65);
-vec3 sky(vec3 d){
-  float h = max(d.y, 0.), s = max(dot(d, SUN), 0.);
-  float side = dot(normalize(d.xz + 1e-5), normalize(SUN.xz)) * .5 + .5; // 1 = towards the sun
-  vec3 low = mix(vec3(.86,.60,.52), vec3(1.35,.70,.30), side * side), c = mix(low, mix(vec3(.62,.55,.66), vec3(.95,.66,.48), side * side), smoothstep(0., .2, h));
-  c = mix(c, vec3(.17,.33,.66), smoothstep(.06, .62, h));
-  return c + vec3(1.,.50,.18) * (pow(s, 7.) * .35 + pow(s, 90.) * .9);
-}
-/** Light from the whole sky on a surface: cool from above, a little warm near the sunset, brown from the ground. */
+${HAZE}${SKY}/** Light from the whole sky on a surface: cool from above, a little warm near the sunset, brown from the ground. */
 vec3 ambient(vec3 n){
   vec3 c = mix(vec3(.36,.28,.24), vec3(.55,.68,.96), n.y * .5 + .5);
   return c + vec3(.34,.17,.08) * max(dot(n, normalize(vec3(SUN.x, 0., SUN.z))), 0.);
@@ -35,6 +24,7 @@ uniform sampler2D uAO, uHill; uniform vec4 uCarA[6], uCarB[6]; uniform int uCars
 
 /** Sun, shadows, shade and haze: shared by everything that is drawn. */
 export const SHADE = SCENE + `
+float RAY = -1.; // how much of the air in front of this pixel the sun reaches, see air.ts
 float grain(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 /** Averages with the neighbours in each block of 2 x 2 pixels, which look at different samples. Smoother for free. */
 vec2 mates(vec2 v){ vec2 q = vec2(ivec2(gl_FragCoord.xy) & 1); return (dFdx(v * q.x) - dFdx(v * (1. - q.x)) + dFdy(v * q.y)) / 3.; }
@@ -90,14 +80,14 @@ float sunQuick(vec3 w, float dist){
   float s = 0., turn = grain(gl_FragCoord.xy) * 6.28; for (int k = 0; k < 4; k++) s += texture(uShadow, vec4(q.xy + swirl(k, 4, vec2(turn, .5)) * (i == 0 ? .07 : .35) / uSize[i].xy, float(i), q.z - (i == 0 ? .08 : .4) / uSize[i].z));
   return v * s * .25;
 }
-/** The ambient occlusion picture is half size: take the nearby pixels that belong to the same surface. */
+/** The picture with ambient occlusion and sun rays is half size: take the nearby pixels that belong to the same surface. */
 float occlusion(){
-  float z = 1. / gl_FragCoord.w, sum = 0., all = 0.; vec2 p = gl_FragCoord.xy * .5 - .5, f = fract(p); ivec2 i = ivec2(floor(p)), top = textureSize(uAO, 0) - 1;
+  float z = 1. / gl_FragCoord.w, all = 0.; vec2 sum = vec2(0.); vec2 p = gl_FragCoord.xy * .5 - .5, f = fract(p); ivec2 i = ivec2(floor(p)), top = textureSize(uAO, 0) - 1;
   for (int k = 0; k < 4; k++){
-    ivec2 q = ivec2(k & 1, k >> 1); vec2 t = texelFetch(uAO, clamp(i + q, ivec2(0), top), 0).rg, m = mix(1. - f, f, vec2(q));
-    float g = (m.x * m.y + .01) / (.02 + abs(t.g - z) / z * 12.); sum += t.r * g; all += g;
+    ivec2 q = ivec2(k & 1, k >> 1); vec3 t = texelFetch(uAO, clamp(i + q, ivec2(0), top), 0).rgb; vec2 m = mix(1. - f, f, vec2(q));
+    float g = (m.x * m.y + .01) / (.02 + abs(t.g - z) / z * 12.); sum += t.rb * g; all += g;
   }
-  return sum / all;
+  sum /= all; RAY = sum.y; return sum.x;
 }
 /** Darkness on the ground under and around each car. */
 float underCars(vec3 w){
@@ -126,5 +116,6 @@ vec3 lit(vec3 base, vec3 n, vec3 v, float rough, vec3 f0, float sun, float ao, f
   float shine = a * a / (q * q * max(.1, lh * lh) * (rough * 4. + 2.));
   return base * (ambient(n) * boost * dark + SUN_COL * sun * mix(1., ao, .25)) + f0 * SUN_COL * sun * min(shine, 40.);
 }
-vec3 haze(vec3 c, vec3 d, float dist){ return mix(c, sky(normalize(vec3(d.x, max(d.y, .02), d.z))), 1. - exp(-pow(dist * .0042, 1.7))); }
+/** Haze and sun rays in front of a surface. d: direction from the eye. */
+vec3 haze(vec3 c, vec3 d, float dist){ if (RAY < 0.) occlusion(); return mix(c, sky(normalize(vec3(d.x, max(d.y, .02), d.z))), airAmount(uEye.y, uEye.y + d.y * dist, dist)) + airGlow(d, dist, RAY); }
 `;

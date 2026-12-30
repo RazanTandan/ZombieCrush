@@ -41,6 +41,8 @@ export const SURFACES = {
     h = smoothstep(.02, .09, e) * (.62 + g * .22 + f * .16); t = rnd(i, 1) * .45 + g * .35 + f * .2;` },
   rust: { size: 1.6, bump: 0.012, code: `
     float f = fbm(u, 5, 7), g = fbm(u + .3, 17, 5); t = f; h = clamp(f * .6 + g * .5 - .05, 0., 1.);` },
+  /** Small ripples on the sea. */
+  water: { size: 5, bump: 0.22, code: `float a = 1. - abs(noise(u * 5., ivec2(5), 3) * 2. - 1.), b = 1. - abs(noise(u.yx * 11. + .3, ivec2(11), 4) * 2. - 1.), c = noise(u * 23., ivec2(23), 5), e = noise(u * 47., ivec2(47), 6); h = a * a * .5 + b * b * .28 + c * .15 + e * .07; t = h;` },
   /** Not a surface: red, green, blue and alpha are clouds of four sizes, used for large differences in colour. */
   clouds: { size: 1, bump: 0, code: `t = fbm(u, 3, 6); h = fbm(u + .29, 5, 5);` },
 } as const;

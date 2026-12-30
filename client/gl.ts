@@ -6,19 +6,19 @@ import { bakeGround } from "./bake";
 import { Light, type LightLevel } from "./light";
 import type { Horde } from "./undead";
 import type { CarPart } from "./paint";
-import { LOW_SUN } from "./shade";
+import { HAZE, LOW_SUN } from "./air";
 import type { Mesh } from "./mesh";
 
 /**
  * The graphics levels in the menu. Low must keep looking like stage 2. New effects go into Medium and High.
  * sharp: most screen pixels per page pixel. light: settings for light.ts: size of each shadow map,
  * samples for soft shadows (taps) and for finding what blocks the sun (search), samples for ambient occlusion,
- * and how far away grass is drawn, in metres.
+ * for sun rays, and how far away grass is drawn, in metres.
  */
 export const LEVELS: Record<"low" | "medium" | "high", { sharp: number; light?: LightLevel }> = {
   low: { sharp: 1.5 },
-  medium: { sharp: 1.5, light: { shadow: 2048, taps: 12, search: 8, ao: 10, grass: 30 } },
-  high: { sharp: 2, light: { shadow: 3072, taps: 24, search: 14, ao: 18, grass: 48 } },
+  medium: { sharp: 1.5, light: { shadow: 2048, taps: 12, search: 8, ao: 10, rays: 10, grass: 30 } },
+  high: { sharp: 2, light: { shadow: 3072, taps: 24, search: 14, ao: 18, rays: 18, grass: 48 } },
 };
 export type Level = keyof typeof LEVELS;
 
@@ -46,11 +46,15 @@ const SUN = norm([-0.62, 0.42, -0.5]);
 const COMMON = `#version 300 es
 precision highp float;
 const vec3 SUN = vec3(${SUN.map((v) => v.toFixed(5)).join(",")});
+${HAZE}
+const float SAME = .83; // makes the haze as bright here as on Medium and High, which turn light into colours in another way
+vec3 hazy(vec3 d){ float s = max(dot(normalize(vec3(d.x, max(d.y, .02), d.z)), EVENING), 0.); return (airColor(d) + vec3(1.,.50,.18) * (pow(s, 7.) * .32 + pow(s, 90.) * .8)) * SAME; }
 vec3 sky(vec3 d){
   float h = max(d.y, 0.0), s = max(dot(d, SUN), 0.0);
   vec3 c = mix(vec3(.98,.47,.20), vec3(.74,.42,.34), smoothstep(0., .16, h));
   c = mix(c, vec3(.17,.23,.36), smoothstep(.06, .6, h));
-  return c + vec3(1.,.55,.2) * (pow(s, 6.) * .28 + pow(s, 60.) * .4);
+  c += vec3(1.,.55,.2) * (pow(s, 6.) * .28 + pow(s, 60.) * .4);
+  return mix(hazy(d) + airGlow(d, 400., OPEN) * SAME, c, smoothstep(.01, .2, h));
 }
 vec3 tone(vec3 c){ c *= .74; c = c * (2.51*c + .03) / (c * (2.43*c + .59) + .14); return pow(clamp(c,0.,1.), vec3(1./2.2)); }
 `;
@@ -104,9 +108,9 @@ void main(){
     vec3 amb = mix(vec3(.30,.22,.19), vec3(.42,.47,.60), n.y*.5+.5);
     col = base * (amb + vec3(2.7,1.55,.82) * sun);
   }
-  float f = 1. - exp(-pow(dist * .0042, 1.7));
-  o = vec4(tone(mix(col, sky(normalize(vec3(d.x, max(d.y, .02), d.z))), f)), 1.);
+  o = vec4(tone(mix(col, hazy(d), airAmount(uEye.y, vW.y, dist)) + airGlow(d, dist, OPEN) * SAME), 1.);
 }`;
+const CROWD_FS = FS.replace("  o = vec4(tone(", "  dist = hunted(dist); o = vec4(tone(");
 const SKY_VS = COMMON + `out vec2 p; void main(){ p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1.; gl_Position = vec4(p, 1., 1.); }`;
 const SKY_FS = COMMON + `in vec2 p; out vec4 o; uniform vec3 uR, uU, uF;
 void main(){ vec3 d = normalize(uF + uR*p.x + uU*p.y); vec3 c = sky(d); c += vec3(1.,.8,.5) * smoothstep(.9988,.9993,dot(d,SUN)) * 2.; o = vec4(tone(c), 1.); }`;
@@ -133,7 +137,7 @@ export class Renderer {
     const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
     if (!gl) throw new Error("webgl");
     this.gl = gl;
-    this.main = this.program(VS, FS); this.depth = this.program(VS, DEPTH_FS); this.crowd = this.program(CROWD_VS, FS); this.crowdDepth = this.program(CROWD_VS, DEPTH_FS); this.sky = this.program(SKY_VS, SKY_FS); this.dust = this.program(DUST_VS, DUST_FS);
+    this.main = this.program(VS, FS); this.depth = this.program(VS, DEPTH_FS); this.crowd = this.program(CROWD_VS, CROWD_FS); this.crowdDepth = this.program(CROWD_VS, DEPTH_FS); this.sky = this.program(SKY_VS, SKY_FS); this.dust = this.program(DUST_VS, DUST_FS);
     this.fb = gl.createFramebuffer()!;
     this.setLevel("low");
     this.empty = gl.createVertexArray()!;
@@ -172,7 +176,7 @@ export class Renderer {
     return new Light(this.gl, {
       program: (vs, fs) => this.program(vs, fs), vs: { model: VS, sky: SKY_VS, dust: DUST_VS, depthFs: DEPTH_FS },
       world: this.world, solids: (u) => { for (const d of this.now.casters) this.draw(d, u); }, ground: (u) => this.draw(this.now.ground!, u),
-      sea: (u) => this.draw({ geo: this.sea, m: IDENT }, u), dust: () => this.drawDust(this.now.dust),
+      dust: () => this.drawDust(this.now.dust),
     }, bakeGround(this.world, LOW_SUN));
   }
   private program(vs: string, fs: string) {

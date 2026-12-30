@@ -166,7 +166,7 @@ void main(){
   vec3 d = vW - uEye, dx = dFdx(vW), dy = dFdy(vW), n = normalize(vN), flatN = normalize(cross(dx, dy)); float dist = length(d), rough = .9, hollow = 1., alpha = 1.; d /= dist;
   vec2 ux = dFdx(vUv), uy = dFdy(vUv); int m = int(vC.a); vec3 col, base = tint(vC.rgb);
   if (m == ${LEAVES}) {
-    vec4 t = leaf(vUv); alpha = t.a; if (alpha < .08) discard;
+    vec4 t = leaf(vUv); alpha = t.a * smoothstep(.01, .07, abs(dot(flatN, d))); if (alpha < .08) discard; // a branch seen exactly from its side would be a thin broken line
     float sun = sunQuick(vW, dist), face = max(dot(n, SUN), 0.) * .75 + .12, back = pow(max(dot(d, SUN), 0.), 4.) * .5; // light also shines through leaves
     float in_ = mix(.35, 1.1, clamp(vK, 0., 1.)); base *= t.rgb * 1.75 * mix(.75, 1.1, vK);
     col = base * (ambient(n) * max(occlusion(), .2) * in_ + SUN_COL * sun * (face + back));
@@ -218,7 +218,7 @@ void main(){
   float sun = smoothstep(-.4, .4, at.y - hill.x) * (max(abs(q.x - .5), abs(q.y - .5)) < .5 ? texture(uShadow, vec4(q.xy, near ? 0. : 1., q.z - .002)) : 1.);
   float root = mix(.5, 1.08, smoothstep(0., .6, aPos.y)), back = pow(max(dot(d, SUN), 0.), 3.); vec3 n = normalize(vec3(aUv.z * c + aUv.w * s, 1.1, aUv.w * c - aUv.z * s));
   vec3 tone = uBush == 1 ? vec3(1.45,1.4,1.05) : grassColor(patches(iPos.xz)) * vec3(2.1,2.25,2.5); vL = tone * iLook.y * root * (ambient(n) + SUN_COL * sun * (max(dot(n, SUN), 0.) * .8 + .1 + back * .35));
-  float f = 1. - exp(-pow(distance(w, uEye) * .0042, 1.7)); vHaze = sky(normalize(vec3(d.x, max(d.y, .02), d.z))); vF = f;
+  float far = distance(w, uEye); vF = airAmount(uEye.y, w.y, far); vHaze = sky(normalize(vec3(d.x, max(d.y, .02), d.z))) + airGlow(d, far, OPEN) / max(vF, .001);
 }`;
 const GRASS_FS = LIGHT + LEAF_GLSL + `
 in vec2 vUv; in vec3 vL, vHaze; in float vF; out vec4 o;

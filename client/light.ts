@@ -1,67 +1,54 @@
 // The lighting of the Medium and High graphics levels. Low does not use this file.
 // Order of work: two shadow maps, ambient occlusion, the scene in HDR, bloom, then filmic tone mapping.
 import { cross, dot, norm, type Vec3 } from "../shared/math";
-import { LIGHT, LOW_SUN, SHADE } from "./shade";
+import { CLOUDY, LOW_SUN, RAYS } from "./air";
+import { LIGHT } from "./shade";
 import { AO_N, HILL_N, ROAD_N, type GroundLight } from "./bake";
 import { N, type World } from "../shared/world";
 import { GROUND_FS } from "./ground";
 import { Nature } from "./nature";
 import { Garage, type CarPart } from "./paint";
+import { Sea } from "./sea";
 import { Undead, type Horde } from "./undead";
-import { makeSurfaces } from "./surfaces";
+import { makeSurfaces, SURF_GLSL } from "./surfaces";
 import type { Mat4 } from "./gl";
 
-export const LIT_FS = SHADE + `
-in vec3 vW; flat in vec3 vC; out vec4 o;
-uniform int uKind; uniform sampler2D uLand; // 0 object, 1 sea
+export const LIT_SKY_FS = LIGHT + SURF_GLSL + `uniform float uTime;` + CLOUDY + `in vec2 p; out vec4 o; uniform vec3 uR, uU, uF; uniform sampler2D uAO;
 void main(){
-  vec3 d = vW - uEye, col; float dist = length(d); d /= dist;
-  if (uKind == 1) {
-    vec2 p = vW.xz; float t = uTime, deep = -texture(uLand, (p * .5 + 128.5) / 257.).z, shore = max(abs(p.x), abs(p.y)) < 255. ? 1. - smoothstep(0., 1.7, deep) : 0.;
-    vec3 n = normalize(vec3(sin(p.x*.35+t)*.05 + sin(p.y*.8-t*1.4)*.035, 1., cos(p.y*.3+t*.8)*.05 + sin(p.x*.9+t*1.2)*.035));
-    float fr = pow(1. - max(dot(-d, n), 0.), 4.);
-    vec3 r = reflect(d, n); r.y = abs(r.y);
-    col = mix(mix(vec3(.03,.11,.14), vec3(.20,.24,.19), shore * shore), sky(r), .10 + .7*fr) + vec3(1.,.55,.24) * pow(max(dot(r, SUN), 0.), 260.) * 7.;
-    float edge = deep - .10 - .07 * sin(t * .9 + p.x * .35 + sin(p.y * .5)); col = mix(col, vec3(.85,.75,.66), smoothstep(.10, 0., abs(edge)) * .5 * step(.01, shore)); // a thin line of foam that comes and goes
-  } else {
-    vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
-    col = lit(pow(vC, vec3(2.2)), n, -d, .9, vec3(.02), max(dot(n, SUN), 0.) * sunlight(vW, n, n, dist), occlusion(), uBoost) + pow(vC, vec3(2.2)) * lamps(vW, n);
-  }
-  o = vec4(squeeze(haze(col, d, dist)), 1.);
+  vec3 d = normalize(uF + uR*p.x + uU*p.y); float s = dot(d, SUN), ray = texture(uAO, gl_FragCoord.xy * .5 / vec2(textureSize(uAO, 0))).b;
+  o = vec4(squeeze(cloudy(d) * mix(1. - .6 * pow(max(s, 0.), 4.), 1., ray) + vec3(1.,.70,.34) * smoothstep(.99974, .99984, s) * 26. + airGlow(d, 400., ray)), 1.);
 }`;
-export const LIT_SKY_FS = LIGHT + `in vec2 p; out vec4 o; uniform vec3 uR, uU, uF;
-void main(){ vec3 d = normalize(uF + uR*p.x + uU*p.y); o = vec4(squeeze(sky(d) + vec3(1.,.66,.28) * smoothstep(.9997,.9998,dot(d,SUN)) * 30.), 1.); }`;
 export const LIT_DUST_FS = LIGHT + `in vec4 a; out vec4 o;
 void main(){ float r = length(gl_PointCoord - .5) * 2.; o = vec4(squeeze(pow(a.rgb, vec3(2.2)) * (ambient(vec3(0.,1.,0.)) + SUN_COL * .17)), a.a * smoothstep(1., .25, r)); }`;
 
 const FULL = `out vec2 p; void main(){ p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(p * 2. - 1., 0., 1.); }`; // p: 0..1 across the screen
 const FULL_VS = LIGHT + FULL;
-/** How much of the sky around each point is blocked by things close to it. */
-const AO_FS = LIGHT + `out vec4 o; uniform highp sampler2D uDepth; uniform vec2 uProj; uniform float uPixels; uniform int uN;
+/** How much of the sky around each point is blocked by things close to it (red), how far it is (green), and the sun rays in front of it (blue). */
+const AO_FS = LIGHT + RAYS + `out vec4 o; uniform highp sampler2D uDepth; uniform vec2 uProj; uniform float uPixels; uniform int uN;
 const float NEAR = .3, FAR = 1400., R = 1.1;
 float zAt(ivec2 q){ float d = texelFetch(uDepth, clamp(q, ivec2(0), textureSize(uDepth, 0) - 1), 0).r; return NEAR * FAR / (FAR - d * (FAR - NEAR)); }
 vec3 at(ivec2 q){ float z = zAt(q); return vec3(((vec2(q) + .5) / vec2(textureSize(uDepth, 0)) * 2. - 1.) * uProj * z, -z); }
 vec3 least(vec3 a, vec3 b){ return abs(a.z) < abs(b.z) ? a : b; }
 void main(){
   ivec2 q = ivec2(gl_FragCoord.xy); vec3 P = at(q); float z = -P.z, size = min(R * uPixels / z, 110.);
-  if (size < 1.5) { o = vec4(1., z, 0., 1.); return; }
+  int k = (q.x & 3) + ((q.y & 3) << 2); float turn = float((k * 7) & 15) / 16., sum = 0., ray = rays(P, turn + .03);
+  if (size < 1.5) { o = vec4(1., z, ray, 1.); return; }
   vec3 n = normalize(cross(least(at(q + ivec2(1,0)) - P, P - at(q - ivec2(1,0))), least(at(q + ivec2(0,1)) - P, P - at(q - ivec2(0,1)))));
-  int k = (q.x & 3) + ((q.y & 3) << 2); float turn = float((k * 7) & 15) / 16., sum = 0.;
   for (int i = 0; i < uN; i++){
     float t = (float(i) + fract(turn * 3.7 + .25)) / float(uN), a = (turn + t * 5.) * 6.2832;
     vec3 v = at(q + ivec2(vec2(cos(a), sin(a)) * t * size)) - P; float vv = dot(v, v), f = max(R * R - vv, 0.);
     sum += f * f * f * max((dot(v, n) - .015 - z * .0015) / (vv + .06), 0.);
   }
-  o = vec4(max(0., 1. - sum * 5. / (pow(R, 6.) * float(uN))), z, 0., 1.);
+  o = vec4(max(0., 1. - sum * 5. / (pow(R, 6.) * float(uN))), z, ray, 1.);
 }`;
 /** Averages the 4 x 4 pattern of the pass above, without mixing near and far things. */
 const AO_BLUR_FS = LIGHT + `out vec4 o; uniform sampler2D uTex;
 void main(){
-  ivec2 q = ivec2(gl_FragCoord.xy), top = textureSize(uTex, 0) - 1; float z = texelFetch(uTex, q, 0).g, w = 1. / z, sum = 0., all = 0.;
+  ivec2 q = ivec2(gl_FragCoord.xy), top = textureSize(uTex, 0) - 1; float z = texelFetch(uTex, q, 0).g, w = 1. / z, all = 0.; vec2 sum = vec2(0.);
   vec4 e = 1. / vec4(texelFetch(uTex, min(q + ivec2(1,0), top), 0).g, texelFetch(uTex, max(q - ivec2(1,0), ivec2(0)), 0).g, texelFetch(uTex, min(q + ivec2(0,1), top), 0).g, texelFetch(uTex, max(q - ivec2(0,1), ivec2(0)), 0).g) - w;
   vec2 tilt = vec2(abs(e.x) < abs(e.y) ? e.x : -e.y, abs(e.z) < abs(e.w) ? e.z : -e.w); // 1 / depth is a straight line on every flat surface
-  for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++){ vec2 t = texelFetch(uTex, clamp(q + ivec2(x, y), ivec2(0), top), 0).rg; float g = max(0., 1. - abs(1. / t.g - w - dot(tilt, vec2(x, y))) * z * 25.) + 1e-3; sum += t.r * g; all += g; }
-  o = vec4(sum / all, z, 0., 1.);
+  for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++){ vec3 t = texelFetch(uTex, clamp(q + ivec2(x, y), ivec2(0), top), 0).rgb; float g = max(0., 1. - abs(1. / t.g - w - dot(tilt, vec2(x, y))) * z * 25.) + 1e-3; sum += t.rb * g; all += g; }
+  o = vec4(sum.x / all, z, sum.y / all, 1.);
 }`;
 /** Keeps only the sun and other very bright spots. */
 const BRIGHT_FS = LIGHT + `in vec2 p; out vec4 o; uniform sampler2D uTex;
@@ -88,7 +75,7 @@ void main(){
   o = vec4(c + (g - .5) / 255., 1.);
 }`;
 
-export interface LightLevel { shadow: number; taps: number; search: number; ao: number; grass: number }
+export interface LightLevel { shadow: number; taps: number; search: number; ao: number; rays: number; grass: number }
 export interface Prog { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }
 interface Target { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number }
 /** What the renderer lends to this file: its programs and how to draw the scene with them. */
@@ -98,7 +85,7 @@ export interface Scene {
   world: World;
   /** Draws the plain cars, trees and houses of Low: good enough for shadows far away. */
   solids(u: Prog["u"]): void;
-  ground(u: Prog["u"]): void; sea(u: Prog["u"]): void; dust(u: Prog["u"]): void;
+  ground(u: Prog["u"]): void; dust(u: Prog["u"]): void;
 }
 export interface Frame {
   w: number; h: number; eye: Vec3; look: Vec3; focus: Vec3; vp: Mat4; tan: number; aspect: number; time: number; horde: Horde; hasDust: boolean;
@@ -108,16 +95,16 @@ export interface Frame {
 export class Light {
   /** False on the rare computer that can't draw HDR. The renderer then stays on Low. */
   static works(gl: WebGL2RenderingContext) { return !!gl.getExtension("EXT_color_buffer_float") && gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) >= 2; }
-  private lit; private ground; private surf: WebGLTexture; private land: WebGLTexture; private roads: WebGLTexture; private depth; private sky; private dust; private ao; private aoBlur; private bright; private down; private up; private final;
+  private ground; private surf: WebGLTexture; private land: WebGLTexture; private roads: WebGLTexture; private depth; private sky; private dust; private ao; private aoBlur; private bright; private down; private up; private final;
   private empty: WebGLVertexArrayObject; private raw: WebGLSampler; private hill: WebGLTexture; private open: WebGLTexture;
   private shadowTex: WebGLTexture | null = null; private shadowFb: WebGLFramebuffer[] = []; private shadowSize = 0;
   private w = 0; private h = 0; private free: (() => void)[] = []; private samples: number;
   private ms!: WebGLFramebuffer; private hdr!: Target; private depthHalf!: Target; private aoA!: Target; private aoB!: Target; private bloom: Target[] = [];
-  private axes: [Vec3, Vec3, Vec3]; private nature: Nature; private garage: Garage; private undead: Undead;
+  private axes: [Vec3, Vec3, Vec3]; private nature: Nature; private garage: Garage; private undead: Undead; private sea: Sea;
 
   constructor(private gl: WebGL2RenderingContext, private scene: Scene, baked: GroundLight) {
     const P = scene.program, V = scene.vs;
-    this.lit = P(V.model, LIT_FS); this.ground = P(V.model, GROUND_FS); this.depth = P(V.model, V.depthFs);
+    this.ground = P(V.model, GROUND_FS); this.depth = P(V.model, V.depthFs);
     this.sky = P(V.sky, LIT_SKY_FS); this.dust = P(V.dust, LIT_DUST_FS);
     this.ao = P(FULL_VS, AO_FS); this.aoBlur = P(FULL_VS, AO_BLUR_FS); this.bright = P(FULL_VS, BRIGHT_FS); this.down = P(FULL_VS, DOWN_FS); this.up = P(FULL_VS, UP_FS); this.final = P(FULL_VS, FINAL_FS);
     this.empty = gl.createVertexArray()!;
@@ -127,7 +114,7 @@ export class Light {
     this.open = this.texture(gl.R8, AO_N, AO_N, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, AO_N, AO_N, gl.RED, gl.UNSIGNED_BYTE, baked.open);
     this.land = this.texture(gl.RGBA16F, N + 1, N + 1, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N + 1, N + 1, gl.RGBA, gl.FLOAT, baked.land);
     this.roads = this.texture(gl.RGBA8, ROAD_N, ROAD_N, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROAD_N, ROAD_N, gl.RGBA, gl.UNSIGNED_BYTE, baked.roads);
-    this.surf = makeSurfaces(gl, P, 6); this.nature = new Nature(gl, P, scene.world, this.surf); this.garage = new Garage(gl, P); this.undead = new Undead(gl, P);
+    this.surf = makeSurfaces(gl, P, 6); this.nature = new Nature(gl, P, scene.world, this.surf); this.garage = new Garage(gl, P); this.undead = new Undead(gl, P); this.sea = new Sea(gl, P);
     this.samples = Math.min(4, (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)[0] ?? 0);
     const z = LOW_SUN, x = norm(cross([0, 1, 0], z)); this.axes = [x, cross(z, x), z];
   }
@@ -163,7 +150,7 @@ export class Light {
     this.hdr = this.target(gl.RGBA16F, w, h, gl.LINEAR);
     const hw = (w + 1) >> 1, hh = (h + 1) >> 1;
     this.depthHalf = this.target(gl.DEPTH_COMPONENT24, hw, hh, gl.NEAREST, true);
-    this.aoA = this.target(gl.RG16F, hw, hh, gl.NEAREST); this.aoB = this.target(gl.RG16F, hw, hh, gl.NEAREST);
+    this.aoA = this.target(gl.RGBA16F, hw, hh, gl.NEAREST); this.aoB = this.target(gl.RGBA16F, hw, hh, gl.NEAREST);
     this.bloom = Array.from({ length: 5 }, (_, i) => this.target(gl.R11F_G11F_B10F, Math.max(1, w >> (i + 2)), Math.max(1, h >> (i + 2)), gl.LINEAR));
   }
   private shadows(size: number) {
@@ -211,7 +198,10 @@ export class Light {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.depthHalf.fb); gl.viewport(0, 0, this.depthHalf.w, this.depthHalf.h); gl.clear(gl.DEPTH_BUFFER_BIT);
     this.depths(f.vp, f, true, 60);
     gl.disable(gl.DEPTH_TEST);
-    this.full(this.ao, this.aoA, { uDepth: this.depthHalf.tex }, (u) => { gl.uniform2f(u.uProj, f.tan * f.aspect, f.tan); gl.uniform1f(u.uPixels, this.depthHalf.h / (2 * f.tan)); gl.uniform1i(u.uN, q.ao); });
+    this.full(this.ao, this.aoA, { uDepth: this.depthHalf.tex }, (u) => { gl.uniform2f(u.uProj, f.tan * f.aspect, f.tan); gl.uniform1f(u.uPixels, this.depthHalf.h / (2 * f.tan)); gl.uniform1i(u.uN, q.ao);
+      this.bind(1, this.shadowTex, gl.TEXTURE_2D_ARRAY); this.bind(3, this.hill); gl.uniform1i(u.uShadow, 1); gl.uniform1i(u.uHill, 3); gl.uniform1i(u.uSteps, q.rays); gl.uniformMatrix4fv(u.uSunM, false, [...near.read, ...wide.read]);
+      gl.uniform3fv(u.uEye, f.eye); gl.uniform3fv(u.uR, f.right); gl.uniform3fv(u.uU, f.up); gl.uniform3fv(u.uF, f.forward);
+    });
     this.full(this.aoBlur, this.aoB, { uTex: this.aoA.tex });
     gl.enable(gl.DEPTH_TEST);
 
@@ -229,16 +219,16 @@ export class Light {
       gl.uniformMatrix4fv(u.uSunM, false, [...near.read, ...wide.read]); gl.uniform3fv(u.uSize, [...near.size, ...wide.size]);
       const [X, Y, Z] = this.axes; gl.uniformMatrix3fv(u.uSunAxes, false, [...X, ...Y, ...Z]);
       ["uShadow", "uDepths", "uAO", "uHill", "uOpen", "uLand", "uRoads", "uSurf"].forEach((n, i) => { if (u[n]) gl.uniform1i(u[n], i); });
-      gl.uniform1i(u.uTaps, q.taps); gl.uniform1i(u.uSearch, q.search); gl.uniform1i(u.uKind, 0);
+      gl.uniform1i(u.uTaps, q.taps); gl.uniform1i(u.uSearch, q.search);
       gl.uniform4fv(u.uCarA, carA); gl.uniform4fv(u.uCarB, carB); gl.uniform1i(u.uCars, cars.length);
       return u;
     };
     this.undead.draw(use); this.garage.draw(use, f.cars); this.nature.props(use, f.vp, f.eye);
     this.scene.ground(use(this.ground)); this.undead.marks(use); this.nature.plants(use, f.vp, f.eye, q.grass);
-    const u = use(this.lit); gl.uniform1i(u.uKind, 1); this.scene.sea(u);
+    this.sea.draw(use);
     gl.bindSampler(1, null);
 
-    gl.useProgram(this.sky.p); gl.depthFunc(gl.LEQUAL);
+    gl.useProgram(this.sky.p); gl.depthFunc(gl.LEQUAL); gl.uniform1f(this.sky.u.uTime, f.time); gl.uniform1i(this.sky.u.uAO, 2); gl.uniform1i(this.sky.u.uSurf, 7);
     const a = f.tan * f.aspect; gl.uniform3f(this.sky.u.uR, f.right[0] * a, f.right[1] * a, f.right[2] * a); gl.uniform3f(this.sky.u.uU, f.up[0] * f.tan, f.up[1] * f.tan, f.up[2] * f.tan); gl.uniform3fv(this.sky.u.uF, f.forward);
     gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthFunc(gl.LESS);
     if (f.hasDust) { gl.useProgram(this.dust.p); gl.uniformMatrix4fv(this.dust.u.uVP, false, f.vp); gl.uniform1f(this.dust.u.uH, f.h / (2 * f.tan)); this.scene.dust(this.dust.u); }
