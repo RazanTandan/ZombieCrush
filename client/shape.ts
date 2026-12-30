@@ -10,8 +10,11 @@ export class Shape {
   verts = 0; count = 0;
   /** Where the next points go, their material (see the shaders), their colour, and the size of one metre in the model. */
   xf: Xf = (v) => v; mat = 0; tint: Vec3 = [1, 1, 1]; unit = 1;
+  /** For models with joints: gives two free numbers and the extra for a point, instead of its texture place. */
+  bind: ((p: Vec3) => [number, number, number]) | null = null;
 
   vert(p: Vec3, n: Vec3, u: number, v: number, extra = 0) {
+    if (this.bind) [u, v, extra] = this.bind(p);
     if ((this.verts + 1) * 7 > this.f.length) { const f = new Float32Array(this.f.length * 2); f.set(this.f); this.f = f; this.b = new Uint8Array(f.buffer); this.s = new Int8Array(f.buffer); }
     const q = this.xf(p), o = this.xf([0, 0, 0]), m = norm(sub(this.xf(n), o)), i = this.verts * 7, k = i * 4;
     this.f[i] = q[0]; this.f[i + 1] = q[1]; this.f[i + 2] = q[2]; this.f[i + 4] = u * this.unit; this.f[i + 5] = v * this.unit;

@@ -7,6 +7,7 @@ import { N, type World } from "../shared/world";
 import { GROUND_FS } from "./ground";
 import { Nature } from "./nature";
 import { Garage, type CarPart } from "./paint";
+import { Undead, type Horde } from "./undead";
 import { makeSurfaces } from "./surfaces";
 import type { Mat4 } from "./gl";
 
@@ -93,30 +94,30 @@ interface Target { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number
 /** What the renderer lends to this file: its programs and how to draw the scene with them. */
 export interface Scene {
   program(vs: string, fs: string): Prog;
-  vs: { model: string; crowd: string; sky: string; dust: string; depthFs: string };
+  vs: { model: string; sky: string; dust: string; depthFs: string };
   world: World;
   /** Draws the plain cars, trees and houses of Low: good enough for shadows far away. */
   solids(u: Prog["u"]): void;
-  ground(u: Prog["u"]): void; crowd(): void; sea(u: Prog["u"]): void; dust(u: Prog["u"]): void;
+  ground(u: Prog["u"]): void; sea(u: Prog["u"]): void; dust(u: Prog["u"]): void;
 }
 export interface Frame {
-  w: number; h: number; eye: Vec3; look: Vec3; focus: Vec3; vp: Mat4; tan: number; aspect: number; time: number; hasCrowd: boolean; hasDust: boolean;
+  w: number; h: number; eye: Vec3; look: Vec3; focus: Vec3; vp: Mat4; tan: number; aspect: number; time: number; horde: Horde; hasDust: boolean;
   right: Vec3; up: Vec3; forward: Vec3; cars: CarPart[];
 }
 
 export class Light {
   /** False on the rare computer that can't draw HDR. The renderer then stays on Low. */
   static works(gl: WebGL2RenderingContext) { return !!gl.getExtension("EXT_color_buffer_float") && gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) >= 2; }
-  private lit; private litCrowd; private ground; private surf: WebGLTexture; private land: WebGLTexture; private roads: WebGLTexture; private depth; private crowdDepth; private sky; private dust; private ao; private aoBlur; private bright; private down; private up; private final;
+  private lit; private ground; private surf: WebGLTexture; private land: WebGLTexture; private roads: WebGLTexture; private depth; private sky; private dust; private ao; private aoBlur; private bright; private down; private up; private final;
   private empty: WebGLVertexArrayObject; private raw: WebGLSampler; private hill: WebGLTexture; private open: WebGLTexture;
   private shadowTex: WebGLTexture | null = null; private shadowFb: WebGLFramebuffer[] = []; private shadowSize = 0;
   private w = 0; private h = 0; private free: (() => void)[] = []; private samples: number;
   private ms!: WebGLFramebuffer; private hdr!: Target; private depthHalf!: Target; private aoA!: Target; private aoB!: Target; private bloom: Target[] = [];
-  private axes: [Vec3, Vec3, Vec3]; private nature: Nature; private garage: Garage;
+  private axes: [Vec3, Vec3, Vec3]; private nature: Nature; private garage: Garage; private undead: Undead;
 
   constructor(private gl: WebGL2RenderingContext, private scene: Scene, baked: GroundLight) {
     const P = scene.program, V = scene.vs;
-    this.lit = P(V.model, LIT_FS); this.litCrowd = P(V.crowd, LIT_FS); this.ground = P(V.model, GROUND_FS); this.depth = P(V.model, V.depthFs); this.crowdDepth = P(V.crowd, V.depthFs);
+    this.lit = P(V.model, LIT_FS); this.ground = P(V.model, GROUND_FS); this.depth = P(V.model, V.depthFs);
     this.sky = P(V.sky, LIT_SKY_FS); this.dust = P(V.dust, LIT_DUST_FS);
     this.ao = P(FULL_VS, AO_FS); this.aoBlur = P(FULL_VS, AO_BLUR_FS); this.bright = P(FULL_VS, BRIGHT_FS); this.down = P(FULL_VS, DOWN_FS); this.up = P(FULL_VS, UP_FS); this.final = P(FULL_VS, FINAL_FS);
     this.empty = gl.createVertexArray()!;
@@ -126,7 +127,7 @@ export class Light {
     this.open = this.texture(gl.R8, AO_N, AO_N, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, AO_N, AO_N, gl.RED, gl.UNSIGNED_BYTE, baked.open);
     this.land = this.texture(gl.RGBA16F, N + 1, N + 1, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N + 1, N + 1, gl.RGBA, gl.FLOAT, baked.land);
     this.roads = this.texture(gl.RGBA8, ROAD_N, ROAD_N, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROAD_N, ROAD_N, gl.RGBA, gl.UNSIGNED_BYTE, baked.roads);
-    this.surf = makeSurfaces(gl, P, 6); this.nature = new Nature(gl, P, scene.world, this.surf); this.garage = new Garage(gl, P);
+    this.surf = makeSurfaces(gl, P, 6); this.nature = new Nature(gl, P, scene.world, this.surf); this.garage = new Garage(gl, P); this.undead = new Undead(gl, P);
     this.samples = Math.min(4, (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)[0] ?? 0);
     const z = LOW_SUN, x = norm(cross([0, 1, 0], z)); this.axes = [x, cross(z, x), z];
   }
@@ -193,13 +194,13 @@ export class Light {
   private depths(vp: Mat4, f: Frame, ground: boolean, far: number) {
     const gl = this.gl;
     gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, vp); if (far) this.garage.depth(this.depth.u, f.cars); else this.scene.solids(this.depth.u); if (ground) this.scene.ground(this.depth.u);
-    if (f.hasCrowd) { gl.useProgram(this.crowdDepth.p); gl.uniformMatrix4fv(this.crowdDepth.u.uVP, false, vp); this.scene.crowd(); }
+    this.undead.depth(vp, !far);
     if (far) this.nature.depth(vp, f.eye, far, f.time);
   }
 
   render(f: Frame, q: LightLevel) {
     const gl = this.gl;
-    this.resize(f.w, f.h); this.shadows(Math.min(q.shadow, gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+    this.resize(f.w, f.h); this.shadows(Math.min(q.shadow, gl.getParameter(gl.MAX_TEXTURE_SIZE))); this.undead.update(f.horde, f.eye, f.time);
 
     // 1. Shadow maps: a sharp one around the car, a wide one for the rest.
     const dir = norm([f.look[0] - f.eye[0], 0, f.look[2] - f.eye[2]]), S = this.shadowSize;
@@ -232,9 +233,8 @@ export class Light {
       gl.uniform4fv(u.uCarA, carA); gl.uniform4fv(u.uCarB, carB); gl.uniform1i(u.uCars, cars.length);
       return u;
     };
-    if (f.hasCrowd) { gl.uniform1f(use(this.litCrowd).uBoost, 1.35); this.scene.crowd(); } // a little brighter, so zombies stand out in the shade
-    this.garage.draw(use, f.cars); this.nature.props(use, f.vp, f.eye);
-    this.scene.ground(use(this.ground)); this.nature.plants(use, f.vp, f.eye, q.grass);
+    this.undead.draw(use); this.garage.draw(use, f.cars); this.nature.props(use, f.vp, f.eye);
+    this.scene.ground(use(this.ground)); this.undead.marks(use); this.nature.plants(use, f.vp, f.eye, q.grass);
     const u = use(this.lit); gl.uniform1i(u.uKind, 1); this.scene.sea(u);
     gl.bindSampler(1, null);
 

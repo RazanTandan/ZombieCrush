@@ -150,7 +150,7 @@ function askRespawn() {
 }
 
 // Dust kicked up by the wheels, and zombie goo.
-const DUST: Vec3 = [0.66, 0.48, 0.35], GOO: Vec3 = [0.2, 0.3, 0.07];
+const DUST: Vec3 = [0.66, 0.48, 0.35], GOO: Vec3 = [0.2, 0.3, 0.07], DARK: Vec3 = [0.13, 0.07, 0.05];
 const MAXD = 420, dust = Array.from({ length: MAXD }, () => ({ p: [0, 0, 0] as Vec3, v: [0, 0, 0] as Vec3, age: 9, life: 1, size: 1, col: DUST, fall: 0 })), dustData = new Float32Array(MAXD * 8);
 let nextDust = 0;
 function kick(p: Vec3, v: Vec3, amount: number, dt: number) {
@@ -161,10 +161,19 @@ function kick(p: Vec3, v: Vec3, amount: number, dt: number) {
 }
 function splat(p: Vec3, v: Vec3, kind: number) {
   const big = kind === GIANT ? 2.2 : 1, j = () => Math.random() - 0.5;
+  if (R.detailed) puff(p, mul(v, 0.35), big * 1.1, 9);
   for (let i = 0; i < 16 * big; i++) {
     const d = dust[nextDust++ % MAXD];
     d.p = [p[0] + j() * big, p[1] + (0.4 + Math.random()) * big, p[2] + j() * big]; d.v = [v[0] * 0.6 + j() * 9, 2 + Math.random() * 5, v[2] * 0.6 + j() * 9];
-    d.age = 0; d.life = 0.5 + Math.random() * 0.5; d.size = (0.14 + Math.random() * 0.22) * big; d.col = GOO; d.fall = 15;
+    d.age = 0; d.life = 0.5 + Math.random() * 0.5; d.size = (0.14 + Math.random() * 0.22) * big * (R.detailed ? 0.62 : 1); d.col = R.detailed ? DARK : GOO; d.fall = 15;
+  }
+}
+/** A low cloud of dust, where a body hits the ground. Only on Medium and High. */
+function puff(p: Vec3, v: Vec3, size: number, n: number) {
+  for (let i = 0; i < n; i++) {
+    const d = dust[nextDust++ % MAXD], a = Math.random() * 6.28, out = (1 + Math.random() * 1.8) * size;
+    d.p = [p[0] + Math.sin(a) * 0.3 * size, p[1] + 0.15 * size, p[2] + Math.cos(a) * 0.3 * size]; d.v = [v[0] * 0.5 + Math.sin(a) * out, 0.4 + Math.random() * 0.9, v[2] * 0.5 + Math.cos(a) * out];
+    d.age = 0; d.life = 0.7 + Math.random() * 0.7; d.size = (0.4 + Math.random() * 0.4) * size; d.col = DUST; d.fall = 0;
   }
 }
 /** Shows a hit the moment it happens on this screen. The server confirms the kill a little later. */
@@ -302,6 +311,7 @@ function frame(now: number) {
   }
 
   crowd.animate(zombies, now, dt, world, (id) => (id === net.id ? { p, q } : seen.find((o) => o.id === id) ?? null));
+  if (R.detailed) for (const f of crowd.puffs) puff(f.p, f.v, f.size, 6);
 
   // Camera
   let eye: Vec3, look: Vec3, fov = 1.05;
@@ -330,7 +340,7 @@ function frame(now: number) {
     const t = d.age / d.life;
     dustData.set([...d.p, d.size * (d.fall ? 1 : 1 + t * 3), ...d.col, d.fall ? 0.95 * (1 - t * t) : 0.34 * (1 - t) * Math.min(1, t * 8)], n++ * 8);
   }
-  R.render(eye, look, fov, playing ? p : parked.p, ground, list, dustData, n, now / 1000, crowd.data, crowd.count);
+  R.render(eye, look, fov, playing ? p : parked.p, ground, list, dustData, n, now / 1000, crowd.data, crowd.count, crowd);
 
   if (playing) {
     for (const o of seen) { const pl = net.players.find((x) => x.id === o.id); if (pl) drawTag(o.id, pl.name, pl.color, o.p); }
