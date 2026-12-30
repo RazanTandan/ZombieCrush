@@ -1,0 +1,117 @@
+// The mixer: plays the sounds, puts them left, right, near and far, and keeps everything below the point where speakers distort.
+import { clamp, type Vec3 } from "../shared/math";
+import type { SoundName } from "./recipes";
+import { LEVEL, RATE } from "./tone";
+
+declare const MAKER: string; // the program of maker.ts, filled in by the build
+export const BUSES = ["effects", "engine", "island"] as const;
+export type Bus = (typeof BUSES)[number];
+export const MOST = 32; // sounds at once
+export const NORMAL = 0.7; // where the volume sliders stand at first
+
+/** Where the player listens from: the camera. right and ahead lie flat and are 1 long. */
+export interface Ear { p: Vec3; right: [number, number]; ahead: [number, number] }
+/** How a sound at p arrives: how loud (0 to 1), from which side (-1 left to 1 right), and up to which pitch: far away and behind it gets dull. near: full loudness up to here. far: not heard from here on. */
+export function arrive(ear: Ear, p: Vec3, near: number, far: number) {
+  const x = p[0] - ear.p[0], z = p[2] - ear.p[2], d = Math.hypot(x, p[1] - ear.p[1], z), flat = Math.hypot(x, z) || 1;
+  const side = (x * ear.right[0] + z * ear.right[1]) / flat, front = (x * ear.ahead[0] + z * ear.ahead[1]) / flat, close = Math.min(1, d / 4);
+  return { loud: (near / Math.max(near, d)) * clamp((far - d) / (far * 0.35), 0, 1), side: side * 0.85 * close, cut: Math.max(500, (15000 / (1 + (d / 55) ** 1.4)) * (front < 0 ? 1 + front * 0.6 * close : 1)) };
+}
+/** Picks one of several versions, never the same twice in a row. */
+export class Shuffle { private last = new Map<string, number>(); pick(name: string, many: number, r = Math.random()) { const l = this.last.get(name); let v = Math.floor(r * (l === undefined || many < 2 ? many : many - 1)); if (l !== undefined && many > 1 && v >= l) v++; this.last.set(name, v); return v; } }
+/** Decibels to the number a sound is multiplied with. */
+export const power = (db: number) => 10 ** ((db - LEVEL) / 20);
+
+export interface Play {
+  bus: Bus; /** in decibels; everything is made at LEVEL */ loud: number;
+  /** a place on the island; without one it is in the middle */ at?: Vec3; near?: number; far?: number;
+  rate?: number; /** how much the pitch may differ each time */ vary?: number; /** seconds from now */ wait?: number; version?: number; /** takes away everything above this pitch */ cut?: number;
+  /** more important than its loudness says: it is not the first to go when there are too many */ keep?: boolean;
+}
+interface Voice extends Play { src: AudioBufferSourceNode; gain: GainNode; pan?: StereoPannerNode; tone?: BiquadFilterNode; heard: number; /** when it is over */ end: number; key?: string; fresh?: boolean; now: { gain: number; rate: number; side: number; cut: number } }
+
+export class Sound {
+  ctx?: BaseAudioContext; volume: Record<Bus, number> = { effects: NORMAL, engine: NORMAL, island: NORMAL }; muted = false; /** false: the player is in the menu, or the tab is hidden */ on = false;
+  private voices = new Set<Voice>(); private loops = new Map<string, Voice>(); private buses?: Record<Bus, GainNode>; private low?: GainNode; private shuffle = new Shuffle();
+  private ear: Ear = { p: [0, 0, 0], right: [1, 0], ahead: [0, 1] }; private hush = 0; /** the start and the end of the limiter, for tests */ master?: GainNode; out?: AudioNode; made = false; onMade = () => {};
+  constructor(private bank = new Map<string, AudioBuffer[]>()) {}
+  /** A second mixer with the same sounds, for tests. */
+  copy() { return new Sound(this.bank); }
+  get playing() { return this.voices.size; }
+
+  /** Makes all sounds in the background. Nothing can be heard yet. */
+  make() {
+    try {
+      const url = URL.createObjectURL(new Blob([MAKER], { type: "text/javascript" })), w = new Worker(url);
+      w.onmessage = ({ data }) => { if (data) return this.add(data.name, data.version, data.w); this.made = true; w.terminate(); URL.revokeObjectURL(url); this.onMade(); };
+      w.onerror = (e) => console.error("Making the sounds failed:", e.message);
+    } catch (e) { console.error(e); } // the game goes on without sound
+  }
+  add(name: string, version: number, w: Float32Array<ArrayBuffer>) { const b = new AudioBuffer({ length: w.length, sampleRate: RATE, numberOfChannels: 1 }); b.copyToChannel(w, 0); let l = this.bank.get(name); if (!l) this.bank.set(name, l = []); l[version] = b; }
+  versions(name: SoundName) { return this.bank.get(name)?.length ?? 0; }
+
+  /** Only after a click: browsers do not allow sound before that. */
+  start(own?: BaseAudioContext) {
+    if (!this.ctx) try { this.wire(own ?? this.fresh()); } catch (e) { console.error(e); return; }
+    this.on = true; clearTimeout(this.hush); this.resume(); this.level();
+  }
+  private fresh() { try { return new AudioContext({ sampleRate: RATE, latencyHint: "interactive" }); } catch { return new AudioContext(); } } // the sounds are made for RATE, so nothing has to be converted
+  private resume() { const c = this.ctx; if (c instanceof AudioContext && c.state !== "running") c.resume().catch(() => {}); }
+  private wire(ctx: BaseAudioContext) {
+    this.ctx = ctx; const gain = (v: number) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    this.master = gain(0); this.low = gain(1); this.buses = { effects: gain(1), engine: gain(1), island: gain(1) };
+    this.buses.effects.connect(this.master); this.buses.island.connect(this.master); this.buses.engine.connect(this.low).connect(this.master);
+    // Loud moments are pressed together, and what still gets through is rounded off, so nothing ever reaches the limit of 1.
+    const press = ctx.createDynamicsCompressor(); press.threshold.value = -8; press.knee.value = 6; press.ratio.value = 12; press.attack.value = 0.002; press.release.value = 0.16; // it also makes everything 3 dB louder by itself
+    const back = gain(1 / 4), round = ctx.createWaveShaper(); round.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = ((i / 2048) - 1) * 4, a = Math.abs(x); return Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.27 * Math.tanh((a - 0.7) / 0.27)); });
+    this.master.connect(press).connect(back).connect(round).connect(ctx.destination); this.out = round;
+    for (const b of BUSES) this.setVolume(b, this.volume[b]);
+  }
+  setVolume(b: Bus, v: number) { this.volume[b] = v; if (this.buses && this.ctx) this.buses[b].gain.setTargetAtTime((v / NORMAL) ** 2, this.ctx.currentTime, 0.03); }
+  mute(m: boolean) { this.muted = m; this.level(); }
+  /** Fades everything out, and stops working after that: for a hidden tab and the menu. */
+  pause() { this.on = false; this.level(); clearTimeout(this.hush); this.hush = window.setTimeout(() => { if (this.ctx instanceof AudioContext) this.ctx.suspend().catch(() => {}); }, 700); }
+  private level() { if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.on && !this.muted ? 1 : 0, this.ctx.currentTime, this.on ? 0.05 : 0.12); }
+
+  /** The engines get quieter for a moment, so a hit feels stronger. */
+  duck(db: number, seconds: number) { if (!this.low || !this.ctx) return; const g = this.low.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(10 ** (-db / 20), t, 0.008); g.setTargetAtTime(1, t + seconds * 0.4, seconds * 0.35); }
+
+  /** Plays a sound once. Gives back whether it is played. */
+  play(name: SoundName, o: Play): boolean { return this.on && !!this.ctx && !this.muted && !!this.begin(name, o); }
+  /** A sound that goes on for as long as this is called for every picture. key: which one it is, such as "engine of car 3". */
+  hold(key: string, name: SoundName, o: Play) {
+    if (!this.on || !this.ctx) return; let v = this.loops.get(key); if (!v && o.loud < -62) return;
+    if (!v) { v = this.begin(name, o, key); if (!v) return; } else Object.assign(v, o); v.fresh = true;
+  }
+  /** Once for every picture, after everything else: where the player listens now. */
+  frame(ear: Ear) {
+    this.ear = ear; if (!this.ctx) return; const t = this.ctx.currentTime;
+    for (const v of this.voices) {
+      if (v.key && !v.fresh) { this.stop(v, 0.06); continue; }
+      v.fresh = false; if (t >= v.end) { this.voices.delete(v); continue; } if (v.key || v.at) this.set(v, 0.03);
+    }
+  }
+  private begin(name: SoundName, o: Play, key?: string): Voice | undefined {
+    const ctx = this.ctx!, list = this.bank.get(name); if (!list?.length) return; // not made yet
+    const buffer = list[o.version ?? this.shuffle.pick(name, list.length)]; if (!buffer) return;
+    const where = o.at && arrive(this.ear, o.at, o.near ?? 8, o.far ?? 150), heard = power(o.loud) * (where?.loud ?? 1); if (heard < 0.004) return;
+    for (const v of this.voices) if (ctx.currentTime >= v.end) this.voices.delete(v);
+    if (this.voices.size >= MOST) { // too many: the quietest has to go
+      let least: Voice | undefined, rank = heard * (o.keep || key ? 8 : 1); for (const v of this.voices) { const r = v.heard * (v.keep || v.key ? 8 : 1); if (r < rank) { rank = r; least = v; } }
+      if (!least) return; this.stop(least, 0.01);
+    }
+    const src = ctx.createBufferSource(), gain = ctx.createGain(), t = ctx.currentTime + (o.wait ?? 0), rate = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (o.vary ?? (key ? 0 : 0.05)));
+    src.buffer = buffer; src.loop = !!key; src.playbackRate.value = rate; gain.gain.value = key ? 0 : heard; let end: AudioNode = src;
+    const v: Voice = { ...o, src, gain, heard, key, end: key ? Infinity : t + buffer.duration / rate + 0.05, now: { gain: key ? 0 : heard, rate, side: where?.side ?? 0, cut: Math.min(o.cut ?? 16000, where?.cut ?? 16000) } };
+    if (o.at || o.cut) { v.tone = ctx.createBiquadFilter(); v.tone.type = "lowpass"; v.tone.Q.value = 0; v.tone.frequency.value = v.now.cut; end = end.connect(v.tone); }
+    end = end.connect(gain); if (o.at) { v.pan = ctx.createStereoPanner(); v.pan.pan.value = v.now.side; end = end.connect(v.pan); } end.connect(this.buses![o.bus]);
+    src.start(t, key ? Math.random() * buffer.duration : 0); this.voices.add(v); if (key) { this.loops.set(key, v); this.set(v, 0.05); } return v;
+  }
+  private stop(v: Voice, soft: number) { const t = this.ctx!.currentTime; v.gain.gain.cancelScheduledValues(t); v.gain.gain.setTargetAtTime(0, t, soft); try { v.src.stop(t + soft * 6); } catch { /* it has not begun */ } this.voices.delete(v); if (v.key && this.loops.get(v.key) === v) this.loops.delete(v.key); }
+  /** Moves loudness, pitch and side to where they should be now, softly. */
+  private set(v: Voice, soft: number) {
+    const t = this.ctx!.currentTime, w = v.at && arrive(this.ear, v.at, v.near ?? 8, v.far ?? 150), n = v.now, to = (p: AudioParam | undefined, k: keyof typeof n, x: number, least: number) => { if (p && Math.abs(x - n[k]) > least) { n[k] = x; p.setTargetAtTime(x, t, soft); } };
+    v.heard = power(v.loud) * (w?.loud ?? 1); to(v.gain.gain, "gain", v.heard, v.heard * 0.02 + 0.0002); if (v.key) to(v.src.playbackRate, "rate", v.rate ?? 1, 0.002);
+    to(v.pan?.pan, "side", w?.side ?? 0, 0.01); const cut = Math.min(v.cut ?? 16000, w?.cut ?? 16000); to(v.tone?.frequency, "cut", cut, cut * 0.03);
+  }
+}

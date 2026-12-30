@@ -5,12 +5,16 @@ import { CARS, COLORS, pack, SEND_HZ, unpack } from "../shared/protocol";
 import { IDENT, LEVELS, model, Renderer, type Draw, type Level } from "./gl";
 import { MODELS } from "./cars";
 import { Dust, soil } from "./dust";
+import { Ears } from "./ears";
 import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./mesh";
 import { Net } from "./net";
 import { RoundUi } from "./round";
+import { BUSES, NORMAL, Sound } from "./sound";
+import { soundTest } from "./soundtest";
 import { Clock, Tuner, type Pick } from "./tune";
 import { DOWN, GIANT, HOLD, impact, touches, ZOMBIE_DELAY } from "../shared/zombies";
 
+declare const DEV: boolean; // false in the build for the public site
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const rgb = COLORS.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as Vec3);
 const world = new World(), net = new Net();
@@ -64,6 +68,19 @@ for (const [key, name] of [["blur", "Motion blur"], ["shake", "Camera shake"]] a
   b.onclick = () => { wants[key] = !wants[key]; store.set("zc-" + key, wants[key] ? "on" : "off"); paintSwatches(); };
   $("effects").append(b);
 }
+// Sound: three sliders and a mute button. They move from the menu to the game and back.
+const sound = new Sound(), ears = new Ears(sound, world), kept = (store.get("zc-sound") ?? "").split("|"); sound.make();
+sound.muted = kept[3] === "off";
+BUSES.forEach((bus, i) => {
+  const l = document.createElement("label"), s = document.createElement("input"), v = Number(kept[i] || NaN); sound.volume[bus] = v >= 0 && v <= 1 ? v : NORMAL;
+  s.type = "range"; s.min = "0"; s.max = "100"; s.value = String(Math.round(sound.volume[bus] * 100)); s.oninput = () => { sound.setVolume(bus, Number(s.value) / 100); keepSound(); }; s.onchange = () => { if (playing) s.blur(); };
+  l.append(["Effects", "Engine", "Island"][i], s); $("mix").append(l);
+});
+const keepSound = () => { store.set("zc-sound", [...BUSES.map((b) => sound.volume[b].toFixed(2)), sound.muted ? "off" : "on"].join("|")); $("mute").textContent = sound.muted ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", String(sound.muted)); $("mixer").textContent = sound.muted ? "Sound: off" : "Sound"; };
+const mute = () => { sound.mute(!sound.muted); keepSound(); if (playing) { $("mute").blur(); ui.note(sound.muted ? "Sound off. Press M to turn it on again." : "Sound on", 1800); } };
+const showMix = (open: boolean) => { $("mixbox").hidden = !open; $("mixer").setAttribute("aria-expanded", String(open)); };
+$("mute").onclick = mute; $("mixer").onclick = () => { showMix(!!$("mixbox").hidden); $("mixer").blur(); }; keepSound();
+document.addEventListener("visibilitychange", () => { if (document.hidden) sound.pause(); else if (playing) sound.start(); });
 function paintSwatches() {
   for (const b of $("effects").children as Iterable<HTMLButtonElement>) { const key = b.dataset.key as "blur" | "shake"; b.setAttribute("aria-pressed", String(wants[key])); b.title = key === "blur" ? "Only on Medium and High" : ""; }
   $("gfxlab").textContent = tuner ? "Graphics (auto)" : "Graphics";
@@ -85,16 +102,16 @@ function begin(room?: string) {
   if (!name) { $("error").textContent = "Enter your name so your friends know who you are."; $("name").focus(); return; }
   if (room !== undefined && room.length !== 4) { $("error").textContent = "Enter the 4-letter room code from your friend."; code.focus(); return; }
   store.set("zc-name", name); store.set("zc-color", String(color)); store.set("zc-car", String(carType));
-  busy = true; $("error").textContent = "Connecting…";
+  busy = true; $("error").textContent = "Connecting…"; sound.start(); // browsers allow sound only after a click
   net.start(name, color, carType, room);
 }
 $("create").onclick = () => begin();
 $("form").onsubmit = (e) => { e.preventDefault(); begin(code.value ? code.value : undefined); };
 $("join").onclick = (e) => { e.preventDefault(); begin(code.value); };
-net.onError = (m) => { busy = false; playing = false; document.body.classList.remove("playing"); $("error").textContent = m; };
+net.onError = (m) => { busy = false; playing = false; sound.pause(); $("mixhome").append($("mix")); document.body.classList.remove("playing"); $("error").textContent = m; };
 net.onLink = (ok) => { $("lost").hidden = ok; };
 net.onJoin = () => {
-  busy = false; playing = true; $("error").textContent = "";
+  busy = false; playing = true; $("error").textContent = ""; $("mixbox").append($("mix")); showMix(false);
   document.body.classList.add("playing"); (document.activeElement as HTMLElement)?.blur();
   history.replaceState(null, "", `?room=${net.code}`);
   toStart();
@@ -133,6 +150,7 @@ net.onFix = (w) => { const s = unpack(w); car.p = s.p; car.q = s.q; car.v = [0, 
 const keys = new Set<string>();
 const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyR", "KeyC"]);
 addEventListener("keydown", (e) => {
+  if (e.code === "KeyM" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement && e.target.type !== "range")) mute();
   if (!playing || e.ctrlKey || e.metaKey || !GAME_KEYS.has(e.code)) return;
   e.preventDefault(); keys.add(e.code);
   if (e.code === "KeyR" && !e.repeat) askRespawn();
@@ -173,7 +191,7 @@ function askRespawn() {
   if (!crowd.load(net.id)) respawn(); else if (!escapeAt) escapeAt = performance.now() + 4000;
 }
 
-const dust = new Dust();
+const dust = new Dust(); dust.onBlow = (what, id, p, hard) => { if (playing) ears[what](id, p, hard); };
 /** A small shake of the camera: 0 = still, 1 = the most. Fades within half a second. */
 let shake = 0, falling = 0;
 const jolt = (a: number) => { shake = Math.min(1, shake + a); };
@@ -223,6 +241,7 @@ function drawCar(list: Draw[], id: number, type: number, p: Vec3, q: Quat, v: Ve
     if (R.tracks) R.tracks.roll(id * 4 + i, world, foot, v, dry && (i > 1 || slide > 0.25) ? Math.min(1, soil(world, foot[0], foot[2], foot[1]).mark + slide * 0.75) : 0, last / 1000);
   });
   dust.car(world, { id, type, p, q, v, slide, feet, down, hurt: look.hurt }, dt);
+  if (id >= 0) ears.car({ id, type, p, q, v, slide, push: dust.push(id), down });
 }
 function spinBy(q: Quat, axis: Vec3, a: number): Quat { // exact turn: q' = turn * q
   const s = Math.sin(a / 2), [x, y, z] = mul(axis, s), w = Math.cos(a / 2), [X, Y, Z, W] = q;
@@ -292,10 +311,11 @@ function frame(now: number) {
     const inp = waiting ? { throttle: 0, steer: 0, handbrake: true } : { ...readInput(), load };
     acc += dt;
     while (acc >= STEP) {
-      prevP = [...car.p]; prevQ = car.q;
-      stepCar(car, inp, world, seen); acc -= STEP;
+      prevP = [...car.p]; prevQ = car.q; const up = car.v[1];
+      stepCar(car, inp, world, seen); acc -= STEP; ears.bump((car.v[1] - up) / STEP);
       if (!car.grounded) falling = Math.min(falling, car.v[1]); else if (falling) land();
     }
+    ears.me = net.id; ears.pedal = inp.throttle;
     if (net.round.phase === "play") hitZombies(zombies, now);
     if (escapeAt) { if (!load) escapeAt = 0; else if (now >= escapeAt) { escapeAt = 0; respawn(); } }
     if (car.flipped > 1.6 || car.p[1] < -1.6) { lastReset = Math.min(lastReset, now - 2000); respawn(); }
@@ -342,6 +362,7 @@ function frame(now: number) {
   }
 
   shake *= Math.exp(-6.5 * dt); if (shake < 0.01) shake = 0;
+  if (playing) ears.frame(eye, look, dt);
   if (shake && wants.shake) { // a few centimetres, quick, in both directions
     const t = now / 1000, a = shake * 0.09, dy = (Math.sin(t * 61) + 0.5 * Math.sin(t * 97)) * a, dx = (Math.sin(t * 53 + 2) + 0.5 * Math.sin(t * 83)) * a * 0.6, sx = look[2] - eye[2], sz = eye[0] - look[0], l = Math.hypot(sx, sz) || 1;
     look = [look[0] + (sx / l) * dx * 1.6, look[1] + dy * 1.6, look[2] + (sz / l) * dx * 1.6]; eye = [eye[0], eye[1] - dy * 0.5, eye[2]];
@@ -366,6 +387,7 @@ function frame(now: number) {
     }
   }
 }
-requestAnimationFrame(frame);
+// The hidden page to judge the sounds by ear, only on the computer where the game is built: http://localhost:5757/?sounds
+if (DEV && /[?&]sounds\b/.test(location.search) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) soundTest(sound, world); else requestAnimationFrame(frame);
 // Read-only peek at the game, used by the automatic tests.
-(window as any).__zc = () => ({ R, p: car.p, v: car.v, q: car.q, playing, scale: R.scale, level, cost, tuning: !!tuner?.busy, frame: slow, code: net.code, round: net.round, players: net.players, load: crowd.load(net.id), zombies: crowd.sample(net.now() - ZOMBIE_DELAY), others: [...net.remotes].map(([id, r]) => ({ id, s: r.sample(net.now()) })) });
+(window as any).__zc = () => ({ R, sound, p: car.p, v: car.v, q: car.q, playing, scale: R.scale, level, cost, tuning: !!tuner?.busy, frame: slow, code: net.code, round: net.round, players: net.players, load: crowd.load(net.id), zombies: crowd.sample(net.now() - ZOMBIE_DELAY), others: [...net.remotes].map(([id, r]) => ({ id, s: r.sample(net.now()) })) });
