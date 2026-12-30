@@ -26,6 +26,17 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 - They drive and hit exactly the same. The gun on Dusti's roof is only decoration until stage 3.
 - To add one: a line in `CARS` (`shared/protocol.ts`) and a model at the same place in `MODELS` (`client/cars.ts`).
 
+## Graphics (being made more realistic, one step at a time)
+Rules from the owner for every step:
+- Change only how the game looks. Driving, zombies, scoring, networking, controls and the camera stay the same. Don't edit `server/` or `shared/`.
+- Keep our own WebGL2 renderer. Make all textures in code, with no downloads.
+- Zombies and cars must stay easy to see.
+- Before and after each step: pictures from the same 4 places (road, forest, village, beach), look at them, fix what looks wrong, and measure the frame time. Run `npm test` and `npm run check`.
+- Commit only after the owner approves the step.
+
+The menu has Low, Medium and High (`LEVELS` in `client/gl.ts`, saved per browser, Medium at first). **Low must keep the stage 2 look.** So far Medium and High only change shadows, and High also allows a sharper picture on high-resolution screens.
+`npx tsx test/shots.ts <folder> <label> low,medium,high fast|slow` takes the pictures and times, after `npm run build`. "slow" is the laptop's built-in graphics chip.
+
 ## Proposed details (suggested to the owner, not individually confirmed: check before building)
 - Guns only slow zombies down. Only crushing them with the car scores a kill.
 - Respawn after 5 seconds, away from other players, with a short shield.

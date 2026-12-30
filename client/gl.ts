@@ -2,6 +2,18 @@
 import { cross, dot, norm, sub, type Quat, type Vec3 } from "../shared/math";
 import type { Mesh } from "./mesh";
 
+/**
+ * The graphics levels in the menu. Low must keep looking like stage 2. New effects go into Medium and High.
+ * shadow: size of the shadow picture. soft: 0 = the original 4 samples, n = a square of (2n+1)² samples,
+ * spread: distance between those samples, in shadow pixels. sharp: most screen pixels per page pixel.
+ */
+export const LEVELS = {
+  low: { shadow: 2048, soft: 0, spread: 1, sharp: 1.5 },
+  medium: { shadow: 3072, soft: 1, spread: 1.3, sharp: 1.5 },
+  high: { shadow: 4096, soft: 2, spread: 1.4, sharp: 2 },
+};
+export type Level = keyof typeof LEVELS;
+
 export type Mat4 = Float32Array;
 export function multiply(a: Mat4, b: Mat4): Mat4 {
   const o = new Float32Array(16);
@@ -58,12 +70,16 @@ void main(){
 }`;
 const FS = COMMON + `
 in vec3 vW; flat in vec3 vC; out vec4 o;
-uniform vec3 uEye; uniform mat4 uSVP; uniform highp sampler2DShadow uShadow; uniform float uTime; uniform int uSea;
+uniform vec3 uEye; uniform mat4 uSVP; uniform highp sampler2DShadow uShadow; uniform float uTime; uniform int uSea, uSoft; uniform float uSpread;
 float shadow(vec3 n){
   vec4 s = uSVP * vec4(vW + n * .07, 1.); vec3 c = s.xyz * .5 + .5;
   vec2 e = abs(s.xy); float edge = smoothstep(.82, 1., max(e.x, e.y));
   if (edge >= 1.) return 1.;
   float v = 0.; vec2 px = vec2(1.) / vec2(textureSize(uShadow, 0));
+  if (uSoft > 0) {
+    for (int x = -uSoft; x <= uSoft; x++) for (int y = -uSoft; y <= uSoft; y++) v += texture(uShadow, vec3(c.xy + px * vec2(x, y) * uSpread, c.z - .0012));
+    return mix(v / float((2*uSoft + 1) * (2*uSoft + 1)), 1., edge);
+  }
   for (int i = 0; i < 4; i++) v += texture(uShadow, vec3(c.xy + px * (vec2(i & 1, i >> 1) * 1.4 - .7), c.z - .0012));
   return mix(v * .25, 1., edge);
 }
@@ -98,11 +114,11 @@ precision mediump float; void main(){}`;
 
 export interface Geo { vao: WebGLVertexArrayObject; count: number; indexed: boolean }
 export interface Draw { geo: Geo; m: Mat4; paint?: Vec3 }
-const SH = 2048, IDENT = model([0, 0, 0], [0, 0, 0, 1]);
+const IDENT = model([0, 0, 0], [0, 0, 0, 1]);
 
 export class Renderer {
   gl: WebGL2RenderingContext;
-  scale = Math.min(devicePixelRatio || 1, 1.5);
+  scale = 1; private level = LEVELS.low; private shadowTex: WebGLTexture | null = null; private shadowSize = 0;
   vp: Mat4 = IDENT;
   private main; private depth; private crowd; private crowdDepth; private crowdGeo?: Geo; private crowdBuf!: WebGLBuffer; private sky; private dust;
   private fb: WebGLFramebuffer; private dustBuf: WebGLBuffer; private dustVao: WebGLVertexArrayObject; private empty: WebGLVertexArrayObject;
@@ -113,15 +129,8 @@ export class Renderer {
     if (!gl) throw new Error("webgl");
     this.gl = gl;
     this.main = this.program(VS, FS); this.depth = this.program(VS, DEPTH_FS); this.crowd = this.program(CROWD_VS, FS); this.crowdDepth = this.program(CROWD_VS, DEPTH_FS); this.sky = this.program(SKY_VS, SKY_FS); this.dust = this.program(DUST_VS, DUST_FS);
-    const tex = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SH, SH);
-    for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     this.fb = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
-    gl.drawBuffers([gl.NONE]);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.setLevel("low");
     this.empty = gl.createVertexArray()!;
     this.dustVao = gl.createVertexArray()!; this.dustBuf = gl.createBuffer()!;
     gl.bindVertexArray(this.dustVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf);
@@ -130,6 +139,21 @@ export class Renderer {
     const S = 1500;
     this.sea = this.geo(new Float32Array([-S, 0, -S, -S, 0, S, S, 0, -S, S, 0, S, S, 0, -S, -S, 0, S]), new Uint8Array(24));
     gl.enable(gl.DEPTH_TEST);
+  }
+  /** Switches the graphics level. Works at any time. */
+  setLevel(name: Level) {
+    const gl = this.gl; this.level = LEVELS[name];
+    this.scale = Math.min(devicePixelRatio || 1, this.level.sharp);
+    const size = Math.min(this.level.shadow, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    if (size === this.shadowSize) return;
+    gl.deleteTexture(this.shadowTex); this.shadowTex = gl.createTexture(); this.shadowSize = size;
+    gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
+    for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowTex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   private program(vs: string, fs: string) {
     const gl = this.gl, p = gl.createProgram()!;
@@ -141,7 +165,7 @@ export class Renderer {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     const u: Record<string, WebGLUniformLocation | null> = {};
-    for (const n of ["uModel", "uVP", "uPaint", "uEye", "uSVP", "uShadow", "uTime", "uSea", "uR", "uU", "uF", "uH"]) u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["uModel", "uVP", "uPaint", "uEye", "uSVP", "uShadow", "uTime", "uSea", "uSoft", "uSpread", "uR", "uU", "uF", "uH"]) u[n] = gl.getUniformLocation(p, n);
     return { p, u };
   }
   geo(pos: Float32Array, col: Uint8Array, idx?: Uint32Array): Geo {
@@ -189,7 +213,7 @@ export class Renderer {
     const R = 48, snap = (v: number) => Math.round(v / 2) * 2, f = focus.map(snap) as Vec3;
     const svp = multiply(ortho(R, 1, 260), view([f[0] + SUN[0] * 130, f[1] + SUN[1] * 130, f[2] + SUN[2] * 130], f));
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.viewport(0, 0, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.viewport(0, 0, this.shadowSize, this.shadowSize); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, svp);
     for (const d of casters) this.draw(d, this.depth.u);
     if (crowdCount) {
@@ -202,6 +226,7 @@ export class Renderer {
       gl.useProgram(p);
       gl.uniformMatrix4fv(u.uVP, false, this.vp); gl.uniformMatrix4fv(u.uSVP, false, svp);
       gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uTime, time); gl.uniform1i(u.uShadow, 0); gl.uniform1i(u.uSea, 0);
+      gl.uniform1i(u.uSoft, this.level.soft); gl.uniform1f(u.uSpread, this.level.spread);
       return u;
     };
     if (crowdCount) { use(this.crowd); this.drawCrowd(crowdCount); }

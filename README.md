@@ -18,6 +18,9 @@ W A S D or arrows: drive. Space: handbrake. C: look back. R: back to the road.
 ## Cars
 Pick Old Buggy, Sanku ko Gadi or Dusti in the menu. They look different but drive the same. Everyone in a room gets their own colour.
 
+## Graphics
+Choose Low, Medium or High in the menu. If the game stutters, pick Low.
+
 ## Rules
 - Hit a zombie at 36 km/h or more to crush it. Slower hits only knock it over.
 - Zombies hide in woods, in the village and behind hills. Slow or stopped cars get grabbed: drive fast or swerve to shake them off.

@@ -2,7 +2,7 @@ import { add, clamp, lerp, mul, nlerp, rotate, type Quat, type Vec3 } from "../s
 import { HALF, N, World } from "../shared/world";
 import { castWheel, forwardSpeed, newCar, stepCar, STEP, WHEEL_R, WHEELS, type Input, type Other } from "../shared/car";
 import { CARS, COLORS, pack, SEND_HZ, unpack } from "../shared/protocol";
-import { IDENT, model, Renderer, type Draw } from "./gl";
+import { IDENT, LEVELS, model, Renderer, type Draw, type Level } from "./gl";
 import { MODELS } from "./cars";
 import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./mesh";
 import { Net } from "./net";
@@ -42,7 +42,17 @@ COLORS.forEach((c, i) => {
   b.onclick = () => { color = i; painted = true; paintSwatches(); };
   $("colors").append(b);
 });
+const levels = Object.keys(LEVELS) as Level[], saved = store.get("zc-graphics") as Level;
+let level: Level = levels.includes(saved) ? saved : "medium";
+for (const l of levels) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "btn"; b.textContent = l[0].toUpperCase() + l.slice(1);
+  b.onclick = () => { level = l; store.set("zc-graphics", l); R.setLevel(l); paintSwatches(); };
+  $("graphics").append(b);
+}
+R.setLevel(level);
 function paintSwatches() {
+  [...$("graphics").children].forEach((b, i) => b.setAttribute("aria-pressed", String(levels[i] === level)));
   [...$("cars").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === carType)));
   [...$("colors").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === color)));
 }

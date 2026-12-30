@@ -18,7 +18,8 @@
   label,.lab { display:block; margin-bottom:6px; color:var(--dust); font-size:14px; }
   input { width:100%; padding:11px 13px; font:inherit; font-size:17px; color:var(--bone); background:rgba(28,21,17,.7); border:2px solid #7a614a; border-radius:3px; }
   input::placeholder { color:#94806a; }
-  #cars { display:flex; gap:7px; } #cars .btn { flex:1 1 auto; padding:10px 9px; font-size:15px; } #cars .btn[aria-pressed=true] { background:var(--dust); color:var(--ink); }
+  #cars { display:flex; gap:7px; } #cars .btn { flex:1 1 auto; padding:10px 9px; font-size:15px; } #cars .btn[aria-pressed=true],#graphics .btn[aria-pressed=true] { background:var(--dust); color:var(--ink); }
+  #gfx { display:flex; align-items:center; justify-content:space-between; } #gfx .lab { margin:0; } #graphics { display:flex; gap:6px; } #graphics .btn { padding:6px 12px; font-size:14px; }
   #colors { display:flex; gap:9px; }
   #colors button { width:42px; height:30px; border:2px solid var(--ink); border-radius:3px; cursor:pointer; }
   #colors button[aria-pressed=true] { outline:3px solid var(--bone); outline-offset:1px; }
@@ -27,6 +28,7 @@
   :focus-visible { outline:3px solid #ffd98a; outline-offset:2px; }
   .row { display:flex; gap:9px; } #code { text-transform:uppercase; letter-spacing:.2em; }
   #error { min-height:22px; color:#ffc27a; }
+  @media (max-height:740px) { h1 { font-size:58px; } h1 br { display:none; } } /* small laptops: title on one line, so the menu fits */
   #hud { display:none; } .playing #hud { display:block; } .playing #menu { display:none; }
   #hud > * { position:fixed; text-shadow:0 1px 3px rgba(28,21,17,.9); }
   #room { top:18px; left:20px; } #room b { font:400 34px/1 Impact,"Arial Narrow Bold",sans-serif; letter-spacing:.06em; }
@@ -68,11 +70,12 @@
 <body>
 <canvas id="view"></canvas>
 <div id="menu"><form id="form" autocomplete="off">
-  <h1>Zombie<br>Crush</h1>
+  <h1>Zombie <br>Crush</h1>
   <p>A deserted island, a beat-up car and up to 5 friends. Crush the most zombies before time runs out.</p>
   <div><label for="name">Your name</label><input id="name" maxlength="14" placeholder="Name your friends will see"></div>
   <div><span class="lab">Your car</span><div id="cars" role="group" aria-label="Your car"></div></div>
   <div><span class="lab">Car colour</span><div id="colors"></div></div>
+  <div id="gfx"><span class="lab">Graphics</span><div id="graphics" role="group" aria-label="Graphics"></div></div>
   <button class="btn primary" id="create" type="button">Create a room</button>
   <div><label for="code">Or join a friend's room</label><div class="row"><input id="code" maxlength="4" placeholder="CODE"><button class="btn" id="join" type="button">Join room</button></div></div>
   <div id="error" role="status"></div>
