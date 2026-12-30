@@ -3,7 +3,6 @@ import { HALF, N, World } from "../shared/world";
 import { castWheel, forwardSpeed, newCar, stepCar, STEP, WHEEL_R, WHEELS, type Input, type Other } from "../shared/car";
 import { CARS, COLORS, pack, SEND_HZ, unpack } from "../shared/protocol";
 import { IDENT, LEVELS, model, Renderer, type Draw, type Level } from "./gl";
-import { bakeGround } from "./bake";
 import { MODELS } from "./cars";
 import { groundColor, propsMesh, terrainMesh, zombieMesh } from "./mesh";
 import { Net } from "./net";
@@ -15,13 +14,13 @@ const rgb = COLORS.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 1
 const world = new World(), net = new Net();
 const canvas = $<HTMLCanvasElement>("view");
 let R: Renderer;
-try { R = new Renderer(canvas, (sun) => bakeGround(world, sun)); } catch (e) {
+try { R = new Renderer(canvas, world); } catch (e) {
   console.error(e);
   $("error").textContent = "Your browser can't show 3D graphics. Use an up-to-date Chrome or Edge, and turn on hardware acceleration in its settings.";
   throw e;
 }
 const T = terrainMesh(world), ground: Draw = { geo: R.geo(T.pos, T.col, T.idx), m: IDENT };
-const props: Draw = { geo: R.fromMesh(propsMesh(world)), m: IDENT };
+const props: Draw = { geo: R.fromMesh(propsMesh(world)), m: IDENT, nature: true };
 const models = MODELS.map((c) => ({ body: R.fromMesh(c.body()), wheel: R.fromMesh(c.wheel()), r: c.r }));
 R.setCrowd(zombieMesh());
 

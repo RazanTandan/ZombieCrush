@@ -1,7 +1,8 @@
 // Small WebGL2 renderer. This file holds the models, and the whole Low graphics level: flat colours, sun shadows,
 // sunset sky, sea and dust. The lighting of Medium and High is in light.ts.
 import { cross, dot, norm, sub, type Quat, type Vec3 } from "../shared/math";
-import type { GroundLight } from "./bake";
+import type { World } from "../shared/world";
+import { bakeGround } from "./bake";
 import { Light, type LightLevel } from "./light";
 import { LOW_SUN } from "./shade";
 import type { Mesh } from "./mesh";
@@ -9,12 +10,13 @@ import type { Mesh } from "./mesh";
 /**
  * The graphics levels in the menu. Low must keep looking like stage 2. New effects go into Medium and High.
  * sharp: most screen pixels per page pixel. light: settings for light.ts: size of each shadow map,
- * samples for soft shadows (taps) and for finding what blocks the sun (search), samples for ambient occlusion.
+ * samples for soft shadows (taps) and for finding what blocks the sun (search), samples for ambient occlusion,
+ * and how far away grass is drawn, in metres.
  */
 export const LEVELS: Record<"low" | "medium" | "high", { sharp: number; light?: LightLevel }> = {
   low: { sharp: 1.5 },
-  medium: { sharp: 1.5, light: { shadow: 2048, taps: 12, search: 8, ao: 10 } },
-  high: { sharp: 2, light: { shadow: 3072, taps: 24, search: 14, ao: 18 } },
+  medium: { sharp: 1.5, light: { shadow: 2048, taps: 12, search: 8, ao: 10, grass: 30 } },
+  high: { sharp: 2, light: { shadow: 3072, taps: 24, search: 14, ao: 18, grass: 48 } },
 };
 export type Level = keyof typeof LEVELS;
 
@@ -113,8 +115,8 @@ const DEPTH_FS = `#version 300 es
 precision mediump float; void main(){}`;
 
 export interface Geo { vao: WebGLVertexArrayObject; count: number; indexed: boolean }
-/** car: this is a car's body, which darkens the ground under it. */
-export interface Draw { geo: Geo; m: Mat4; paint?: Vec3; car?: boolean }
+/** car: this is a car's body, which darkens the ground under it. nature: the plain trees and houses, which Medium and High replace. */
+export interface Draw { geo: Geo; m: Mat4; paint?: Vec3; car?: boolean; nature?: boolean }
 const SH = 2048, IDENT = model([0, 0, 0], [0, 0, 0, 1]);
 
 export class Renderer {
@@ -125,8 +127,7 @@ export class Renderer {
   private fb: WebGLFramebuffer; private dustBuf: WebGLBuffer; private dustVao: WebGLVertexArrayObject; private empty: WebGLVertexArrayObject;
   private sea: Geo;
 
-  /** bake: works out the light that never changes. Only called when Medium or High is used. */
-  constructor(private canvas: HTMLCanvasElement, private bake: (sun: Vec3) => GroundLight) {
+  constructor(private canvas: HTMLCanvasElement, private world: World) {
     const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
     if (!gl) throw new Error("webgl");
     this.gl = gl;
@@ -166,9 +167,9 @@ export class Renderer {
   private makeLight() {
     return new Light(this.gl, {
       program: (vs, fs) => this.program(vs, fs), vs: { model: VS, crowd: CROWD_VS, sky: SKY_VS, dust: DUST_VS, depthFs: DEPTH_FS },
-      solids: (u) => { for (const d of this.now.casters) this.draw(d, u); }, ground: (u) => this.draw(this.now.ground!, u),
+      world: this.world, solids: (u, simple) => { for (const d of this.now.casters) if (simple || !d.nature) this.draw(d, u); }, ground: (u) => this.draw(this.now.ground!, u),
       crowd: () => this.drawCrowd(this.now.crowd), sea: (u) => this.draw({ geo: this.sea, m: IDENT }, u), dust: () => this.drawDust(this.now.dust),
-    }, this.bake(LOW_SUN));
+    }, bakeGround(this.world, LOW_SUN));
   }
   private program(vs: string, fs: string) {
     const gl = this.gl, p = gl.createProgram()!;

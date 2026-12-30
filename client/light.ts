@@ -3,8 +3,9 @@
 import { cross, dot, norm, type Vec3 } from "../shared/math";
 import { LIGHT, LOW_SUN, SHADE } from "./shade";
 import { AO_N, HILL_N, ROAD_N, type GroundLight } from "./bake";
-import { N } from "../shared/world";
+import { N, type World } from "../shared/world";
 import { GROUND_FS } from "./ground";
+import { Nature } from "./nature";
 import { makeSurfaces } from "./surfaces";
 import type { Mat4 } from "./gl";
 
@@ -85,15 +86,16 @@ void main(){
   o = vec4(c + (g - .5) / 255., 1.);
 }`;
 
-export interface LightLevel { shadow: number; taps: number; search: number; ao: number }
+export interface LightLevel { shadow: number; taps: number; search: number; ao: number; grass: number }
 export interface Prog { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }
 interface Target { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number }
 /** What the renderer lends to this file: its programs and how to draw the scene with them. */
 export interface Scene {
   program(vs: string, fs: string): Prog;
   vs: { model: string; crowd: string; sky: string; dust: string; depthFs: string };
-  /** Draws cars, trees and houses. */
-  solids(u: Prog["u"]): void;
+  world: World;
+  /** Draws the cars. simple: also the plain trees and houses of Low, good enough for shadows far away. */
+  solids(u: Prog["u"], simple: boolean): void;
   ground(u: Prog["u"]): void; crowd(): void; sea(u: Prog["u"]): void; dust(u: Prog["u"]): void;
 }
 export interface Frame {
@@ -109,7 +111,7 @@ export class Light {
   private shadowTex: WebGLTexture | null = null; private shadowFb: WebGLFramebuffer[] = []; private shadowSize = 0;
   private w = 0; private h = 0; private free: (() => void)[] = []; private samples: number;
   private ms!: WebGLFramebuffer; private hdr!: Target; private depthHalf!: Target; private aoA!: Target; private aoB!: Target; private bloom: Target[] = [];
-  private axes: [Vec3, Vec3, Vec3];
+  private axes: [Vec3, Vec3, Vec3]; private nature: Nature;
 
   constructor(private gl: WebGL2RenderingContext, private scene: Scene, baked: GroundLight) {
     const P = scene.program, V = scene.vs;
@@ -123,7 +125,7 @@ export class Light {
     this.open = this.texture(gl.R8, AO_N, AO_N, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, AO_N, AO_N, gl.RED, gl.UNSIGNED_BYTE, baked.open);
     this.land = this.texture(gl.RGBA16F, N + 1, N + 1, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N + 1, N + 1, gl.RGBA, gl.FLOAT, baked.land);
     this.roads = this.texture(gl.RGBA8, ROAD_N, ROAD_N, gl.LINEAR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROAD_N, ROAD_N, gl.RGBA, gl.UNSIGNED_BYTE, baked.roads);
-    this.surf = makeSurfaces(gl, P, 6);
+    this.surf = makeSurfaces(gl, P, 6); this.nature = new Nature(gl, P, scene.world, this.surf);
     this.samples = Math.min(4, (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)[0] ?? 0);
     const z = LOW_SUN, x = norm(cross([0, 1, 0], z)); this.axes = [x, cross(z, x), z];
   }
@@ -186,10 +188,12 @@ export class Light {
     Object.entries(inputs).forEach(([name, tex], i) => { this.bind(i, tex); gl.uniform1i(prog.u[name], i); });
     set?.(prog.u); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  private depths(vp: Mat4, f: Frame, ground: boolean) {
+  /** far: how far the detailed trees and houses are drawn, 0 = plain ones instead. */
+  private depths(vp: Mat4, f: Frame, ground: boolean, far: number) {
     const gl = this.gl;
-    gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, vp); this.scene.solids(this.depth.u); if (ground) this.scene.ground(this.depth.u);
+    gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, vp); this.scene.solids(this.depth.u, !far); if (ground) this.scene.ground(this.depth.u);
     if (f.hasCrowd) { gl.useProgram(this.crowdDepth.p); gl.uniformMatrix4fv(this.crowdDepth.u.uVP, false, vp); this.scene.crowd(); }
+    if (far) this.nature.depth(vp, f.eye, far, f.time);
   }
 
   render(f: Frame, q: LightLevel) {
@@ -199,11 +203,11 @@ export class Light {
     // 1. Shadow maps: a sharp one around the car, a wide one for the rest.
     const dir = norm([f.look[0] - f.eye[0], 0, f.look[2] - f.eye[2]]), S = this.shadowSize;
     const near = this.sunView([f.focus[0] + dir[0] * 10, f.focus[1], f.focus[2] + dir[2] * 10], 26, 17, 170, S), wide = this.sunView([f.focus[0] + dir[0] * 60, f.focus[1], f.focus[2] + dir[2] * 60], 150, 75, 560, S);
-    [near, wide].forEach((v, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFb[i]); gl.viewport(0, 0, S, S); gl.clear(gl.DEPTH_BUFFER_BIT); this.depths(v.draw, f, false); });
+    [near, wide].forEach((v, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFb[i]); gl.viewport(0, 0, S, S); gl.clear(gl.DEPTH_BUFFER_BIT); this.depths(v.draw, f, false, i ? 0 : 1e9); });
 
     // 2. Ambient occlusion at half size, from a quick depth picture.
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.depthHalf.fb); gl.viewport(0, 0, this.depthHalf.w, this.depthHalf.h); gl.clear(gl.DEPTH_BUFFER_BIT);
-    this.depths(f.vp, f, true);
+    this.depths(f.vp, f, true, 60);
     gl.disable(gl.DEPTH_TEST);
     this.full(this.ao, this.aoA, { uDepth: this.depthHalf.tex }, (u) => { gl.uniform2f(u.uProj, f.tan * f.aspect, f.tan); gl.uniform1f(u.uPixels, this.depthHalf.h / (2 * f.tan)); gl.uniform1i(u.uN, q.ao); });
     this.full(this.aoBlur, this.aoB, { uTex: this.aoA.tex });
@@ -228,9 +232,9 @@ export class Light {
       return u;
     };
     if (f.hasCrowd) { gl.uniform1f(use(this.litCrowd).uBoost, 1.35); this.scene.crowd(); } // a little brighter, so zombies stand out in the shade
-    this.scene.ground(use(this.ground));
-    const u = use(this.lit); this.scene.solids(u);
-    gl.uniform1i(u.uKind, 1); this.scene.sea(u);
+    this.scene.solids(use(this.lit), false); this.nature.props(use, f.vp, f.eye);
+    this.scene.ground(use(this.ground)); this.nature.plants(use, f.vp, f.eye, q.grass);
+    const u = use(this.lit); gl.uniform1i(u.uKind, 1); this.scene.sea(u);
     gl.bindSampler(1, null);
 
     gl.useProgram(this.sky.p); gl.depthFunc(gl.LEQUAL);

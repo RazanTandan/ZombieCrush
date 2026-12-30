@@ -26,6 +26,21 @@ export const SURFACES = {
     vec2 w = u + (vec2(fbm(u, 4, 4), fbm(u + .61, 4, 4)) - .5) * .16; vec4 a = cells(w, 5, 1), b = cells(w, 13, 2); float f = fbm(u, 5, 7), r = 0., q = .5;
     for (int k = 0; k < 5; k++) { int n = 6 << k; r += q * (1. - abs(noise(w * float(n), ivec2(n), k + 40) * 2. - 1.)); q *= .5; }
     h = r * .55 + a.z * .25 + f * .2; h -= smoothstep(.06, .0, a.y) * .55; h -= smoothstep(.05, .0, b.y) * .2 * step(.5, b.z); h = clamp(h, 0., 1.); t = f * .65 + a.z * .2 + r * .15;` },
+  bark: { size: 1.4, bump: 0.05, code: `
+    vec2 q = u + vec2(fbm(u, 6, 4) - .5, 0.) * .07; float a = 1. - abs(noise(q * vec2(23., 5.), ivec2(23, 5), 1) * 2. - 1.), b = 1. - abs(noise(q * vec2(41., 9.), ivec2(41, 9), 2) * 2. - 1.), f = fbm(u, 12, 5);
+    h = clamp(1. - a * a * .75 - b * b * .3 + (f - .5) * .5, 0., 1.); t = h * .6 + f * .4;` },
+  plaster: { size: 3.6, bump: 0.02, code: `
+    float f = fbm(u, 4, 7), g = fbm(u + .4, 9, 5); vec4 a = cells(u + (vec2(f, g) - .5) * .1, 6, 1); h = f; t = g; h = clamp(h * 1.25 - smoothstep(.02, .0, a.y) * .25 * step(.55, a.z), 0., 1.);` },
+  brick: { size: 1.5, bump: 0.03, code: `
+    vec2 q = u * vec2(6., 18.); q.x += floor(mod(q.y, 2.)) * .5; ivec2 i = wrap(ivec2(floor(q)), ivec2(6, 18)); vec2 e = min(fract(q), 1. - fract(q)) * vec2(.25, .083) * 12.; float f = fbm(u, 14, 5);
+    h = smoothstep(.05, .2, min(e.x, e.y) + (f - .5) * .18) * (.75 + f * .3); t = rnd(i, 5) * .6 + f * .4;` },
+  sheet: { size: 2.4, bump: 0.045, code: `
+    float w = .5 + .5 * cos(u.x * 6.2832 * 20.), f = fbm(u, 5, 6), s = fbm(vec2(u.x * 5., u.y), 5, 4); t = clamp(f * .75 + s * .5 - .1, 0., 1.); h = w * .85 + f * .15;` },
+  planks: { size: 1.6, bump: 0.03, code: `
+    float n = 10., k = floor(u.x * n), x = fract(u.x * n), e = min(x, 1. - x); ivec2 i = ivec2(int(k), 0); float g = noise(vec2(u.x * 110., u.y * 6. + rnd(i, 3) * 6.), ivec2(110, 6), 4), f = fbm(u, 8, 5);
+    h = smoothstep(.02, .09, e) * (.62 + g * .22 + f * .16); t = rnd(i, 1) * .45 + g * .35 + f * .2;` },
+  rust: { size: 1.6, bump: 0.012, code: `
+    float f = fbm(u, 5, 7), g = fbm(u + .3, 17, 5); t = f; h = clamp(f * .6 + g * .5 - .05, 0., 1.);` },
   /** Not a surface: red, green, blue and alpha are clouds of four sizes, used for large differences in colour. */
   clouds: { size: 1, bump: 0, code: `t = fbm(u, 3, 6); h = fbm(u + .29, 5, 5);` },
 } as const;

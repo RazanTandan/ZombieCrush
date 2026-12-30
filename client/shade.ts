@@ -25,13 +25,16 @@ vec3 squeeze(vec3 c){ return c / (1. + max(c.r, max(c.g, c.b))); }
 vec3 unsqueeze(vec3 c){ return c / max(1. - max(c.r, max(c.g, c.b)), .004); }
 `;
 
-/** Sun, shadows, shade and haze: shared by everything that is drawn. */
-export const SHADE = LIGHT + `
+/** The camera, the shadow maps and the cars. Works in vertex shaders too; SHADE does not. */
+export const SCENE = LIGHT + `
 uniform vec3 uEye; uniform float uTime, uBoost;
 uniform mat4 uSunM[2]; uniform mat3 uSunAxes; uniform vec3 uSize[2]; // shadow maps: matrix to 0..1, and size in metres
 uniform sampler2DArrayShadow uShadow; uniform sampler2DArray uDepths; uniform int uTaps, uSearch;
 uniform sampler2D uAO, uHill; uniform vec4 uCarA[6], uCarB[6]; uniform int uCars;
+`;
 
+/** Sun, shadows, shade and haze: shared by everything that is drawn. */
+export const SHADE = SCENE + `
 float grain(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 /** Averages with the neighbours in each block of 2 x 2 pixels, which look at different samples. Smoother for free. */
 vec2 mates(vec2 v){ vec2 q = vec2(ivec2(gl_FragCoord.xy) & 1); return (dFdx(v * q.x) - dFdx(v * (1. - q.x)) + dFdy(v * q.y)) / 3.; }
@@ -78,6 +81,13 @@ float sunlight(vec3 w, vec3 n, vec3 m, float dist){
   if (near) s.x = shade(0, p0, rnd, f0, extra); if (wide) s.y = shade(1, p1, rnd, f1, extra);
   s = mates(s);
   return v * mix(s.x, mix(s.y, 1., none), far);
+}
+/** Sun visibility with a few samples: good enough for leaves, which are a jumble of light and shade anyway. */
+float sunQuick(vec3 w, float dist){
+  vec2 hill = texture(uHill, w.xz / 512. + .5).rg; float soft = .12 + hill.y * .02, v = smoothstep(-soft, soft, w.y - hill.x); if (v <= 0.) return 0.;
+  vec3 q = (uSunM[0] * vec4(w, 1.)).xyz; vec2 a = abs(q.xy * 2. - 1.); int i = max(a.x, a.y) < .96 ? 0 : 1; if (i == 1) { q = (uSunM[1] * vec4(w, 1.)).xyz; a = abs(q.xy * 2. - 1.); if (max(a.x, a.y) > .97) return v; }
+  float s = 0., turn = grain(gl_FragCoord.xy) * 6.28; for (int k = 0; k < 4; k++) s += texture(uShadow, vec4(q.xy + swirl(k, 4, vec2(turn, .5)) * (i == 0 ? .07 : .35) / uSize[i].xy, float(i), q.z - (i == 0 ? .08 : .4) / uSize[i].z));
+  return v * s * .25;
 }
 /** The ambient occlusion picture is half size: take the nearby pixels that belong to the same surface. */
 float occlusion(){
