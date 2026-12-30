@@ -1,8 +1,8 @@
 // Everything about the round on screen: start panel, timer, scores and the winner screen.
 import { COLORS, LENGTHS } from "../shared/protocol";
 import type { Net } from "./net";
+import { $ } from "./page";
 
-const $ = (id: string) => document.getElementById(id)!;
 const el = (tag: string, cls = "", text = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 
 export class RoundUi {

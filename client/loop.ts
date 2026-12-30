@@ -1,0 +1,83 @@
+// The main loop. For every picture, in this order: drive my car, put cars and zombies into the picture, place the camera, draw, and update what is written on the screen.
+import { forwardSpeed, WHEEL_R, type Other } from "../shared/car";
+import type { Vec3 } from "../shared/math";
+import { COLORS } from "../shared/protocol";
+import type { World } from "../shared/world";
+import { ZOMBIE_DELAY } from "../shared/zombies";
+import type { Camera } from "./camera";
+import type { Controls } from "./controls";
+import type { CarDrawer } from "./drawcar";
+import type { Dust } from "./graphics/dust";
+import type { Draw, Renderer } from "./graphics/gl";
+import { hex } from "./graphics/mesh";
+import type { Quality } from "./graphics/tune";
+import type { Menu } from "./menu";
+import type { Minimap } from "./minimap";
+import { SHOW_YAW, type MyCar } from "./mycar";
+import type { NameTags } from "./nametags";
+import type { Net } from "./net";
+import { $ } from "./page";
+import type { RoundUi } from "./round";
+import type { Ears } from "./sound/ears";
+
+/** All parts of the game. main.ts makes them. ground and props: the island and everything that stands on it. */
+export interface Game {
+  world: World; net: Net; menu: Menu; ui: RoundUi; controls: Controls; my: MyCar; camera: Camera; map: Minimap; tags: NameTags;
+  R: Renderer; quality: Quality; ground: Draw; props: Draw; cars: CarDrawer; dust: Dust; ears: Ears;
+}
+
+const PAINTS = COLORS.map(hex);
+
+export function run({ world, net, menu, ui, controls, my, camera, map, tags, R, quality, ground, props, cars, dust, ears }: Game) {
+  const { crowd } = net; let last = performance.now(), hud = 0; // hud: when the numbers on the screen are due again
+
+  function frame(now: number) {
+    requestAnimationFrame(frame);
+    const raw = (now - last) / 1000, dt = Math.min(0.1, raw), { playing } = menu, { phase } = net.round; last = now;
+    quality.sharpness(now, raw);
+
+    // Friends and zombies, a moment in the past, and my own car.
+    const friends: (Other & { id: number; steer: number; slide: number })[] = [];
+    if (playing) for (const [id, r] of net.remotes) { const s = r.sample(net.now()); if (s) friends.push({ id, ...s }); }
+    const load = playing ? crowd.load(net.id) : 0, zombies = playing ? crowd.sample(net.now() - ZOMBIE_DELAY) : [];
+    if (playing) my.drive(now, dt, controls.input(), load, friends, zombies);
+
+    // Everything into the picture.
+    const { car, parked } = my, { p, q } = my.pose(), me = net.players.find((x) => x.id === net.id), color = me?.color ?? menu.color, list: Draw[] = [props];
+    if (playing) {
+      const inp = controls.input(), v = forwardSpeed(car), stop = inp.handbrake || (inp.throttle < 0 && v > 0.5) || (inp.throttle > 0 && v < -0.5) || phase === "countdown";
+      cars.draw(list, { id: net.id, type: me?.car ?? menu.car, p, q, v: car.v, steer: car.steer, roll: car.roll, slide: car.slide, paint: PAINTS[color] }, now, dt, stop);
+    } else cars.draw(list, { id: -1, type: menu.car, p: parked.p, q: parked.q, v: [0, 0, 0], steer: 0.35, roll: 0, slide: 0, paint: PAINTS[menu.color] }, now, dt);
+    for (const o of friends) {
+      const pl = net.players.find((x) => x.id === o.id), r = net.remotes.get(o.id)!;
+      r.roll += (forwardSpeed(o) / WHEEL_R) * dt;
+      if (pl) cars.draw(list, { ...o, type: pl.car, roll: r.roll, paint: PAINTS[pl.color] }, now, dt);
+    }
+    crowd.animate(zombies, now, dt, world, (id) => (id === net.id ? { p, q } : friends.find((o) => o.id === id) ?? null));
+    for (const f of crowd.puffs) dust.puff(f.p, f.v, f.size, 6);
+
+    // The camera. The player hears from the same place.
+    const view = playing ? camera.follow(p, q, Math.hypot(...car.v), !!controls.held("KeyC"), dt) : camera.around(parked.p, SHOW_YAW, now);
+    if (playing) { ears.clock(net.round, net.now(), net.id); ears.frame(view.eye, view.look, dt, phase === "play" ? zombies.filter((z) => !crowd.hidden(z.id, now)) : []); }
+    const { eye, look, fov } = camera.shaken(view, now, dt, menu.wants.shake);
+
+    // Smoke gets thinner in front of zombies up to 90 metres away, and in front of the road ahead.
+    const keep: Vec3[] = []; for (const z of zombies) if (Math.hypot(z.x - eye[0], z.z - eye[2]) < 90) keep.push([z.x, world.ground(z.x, z.z).h + 0.9, z.z]);
+    const near = keep.length; if (playing) { const x = look[0] - eye[0], z = look[2] - eye[2], l = 26 / Math.hypot(x, z), at: Vec3 = [eye[0] + x * l, 0, eye[2] + z * l]; at[1] = world.ground(at[0], at[2]).h + 1.2; keep.push(at); }
+    dust.rich = R.detailed; dust.step(dt, eye, keep, near);
+    const draw = () => R.render(eye, look, fov, playing ? p : parked.p, ground, list, dust.data, dust.count, now / 1000, crowd.data, crowd.count, crowd, playing && menu.wants.blur ? { v: car.v, car: p } : undefined);
+    quality.draw(draw, now, raw, playing && (phase === "countdown" || phase === "play"));
+
+    // What is written on the screen. Names move with every picture, the rest changes 15 times a second.
+    if (!playing) return;
+    for (const o of friends) { const pl = net.players.find((x) => x.id === o.id); if (pl) tags.draw(pl, o.p); }
+    if (now <= hud) return; hud = now + 66;
+    tags.leaders = ui.leaders(); ui.tick(net.now());
+    $("grab").hidden = !load;
+    if (load) $("grab").textContent = my.escapeAt ? `Back to the road in ${Math.ceil((my.escapeAt - now) / 1000)}…` : load > 2 ? "Swarmed! Swerve hard to shake them off" : "Grabbed! Drive fast or swerve";
+    $("kmh").textContent = String(Math.round(Math.abs(forwardSpeed(car)) * 3.6));
+    $("ping").textContent = net.ping ? `${net.ping} ms` : "";
+    map.draw({ id: net.id, p: car.p, q: car.q, color }, friends.map((o) => ({ id: o.id, p: o.p, color: net.players.find((x) => x.id === o.id)?.color ?? 0 })), tags.leaders);
+  }
+  requestAnimationFrame(frame);
+}

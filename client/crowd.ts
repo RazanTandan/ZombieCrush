@@ -17,7 +17,7 @@ const near = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a)
 export class Crowd {
   data = new Float32Array(MAX_CROWD * STRIDE); count = 0;
   /** The same zombies for Medium and High, with more to go on for their movements. */
-  actors: Actor[] = []; stains: Stain[] = []; /** Places where a body just hit the ground: main.ts makes dust there and empties the list. */ puffs: { p: Vec3; v: Vec3; size: number }[] = []; private dolls: Doll[] = [];
+  actors: Actor[] = []; stains: Stain[] = []; /** Places where a body just hit the ground: loop.ts makes dust there. */ puffs: { p: Vec3; v: Vec3; size: number }[] = []; private dolls: Doll[] = [];
   private snaps: { at: number; z: Map<number, Seen> }[] = [];
   private looks = new Map<number, Look>();
   private gone = new Map<number, number>(); // crushed on this screen: hidden until this time
