@@ -65,14 +65,14 @@ export default {
   id: "van",
   name: "Old Van",
   color: "Green",
-  engine: { sound: "buggy", gears: [8.5, 15, 23.5, 36], idle: 27, max: 178, shift: 0.22, quick: 9, pipes: [[-0.45, -0.31, -2.3]], smoke: [0, 0.42, 1.5] },
+  engine: { sound: "buggy", gears: [8.5, 15, 23.5, 36], idle: 28, max: 178, shift: 0.22, quick: 9, pipes: [[-0.45, -0.31, -2.3]], smoke: [0, 0.42, 1.5] },
 } satisfies CarInfo;
 ```
 
 - `id` is the name of the folder. Never change it later, because browsers remember it.
 - `name` is what players see in the menu.
 - `color` is Red, Blue, Yellow, Green, Purple, White or Black, until the player picks another one.
-- `engine` only decides how the car sounds and smokes. Keep this line for an old petrol engine, or copy the one from `cars/dusti/info.ts` for a diesel. For an electric car write `engine: null`: it whines, and it never smokes.
+- `engine` only decides how the car sounds and smokes. `sound` is one of our three engines: `"buggy"` (an old petrol engine), `"hilux"` (a pickup diesel) or `"truck"` (a heavy diesel). Copy the whole line from the car that has it, because the other numbers belong to it. For an electric car write `engine: null`: it whines, and it never smokes.
 
 There is no speed in this file. All cars drive and hit exactly the same, so nobody has an advantage.
 
@@ -167,7 +167,7 @@ export default {
   share: 0.08,
   r: 0.6, scale: 1.35, speed: 3.6,
   crush: 14, knock: 5, worth: 3, weight: 2, grip: 1.4,
-  voice: { wander: ["growl", 0, 0.8], chase: ["snarl", 0, 0.8], hang: ["snarl", 0, 0.8], fall: ["grunt", 0, 0.8], death: ["walker", 0, 0.8] },
+  voice: { call: ["groan", 0, 0.8], death: ["walker", 0, 0.8] },
 } satisfies ZombieInfo;
 ```
 
@@ -176,7 +176,7 @@ export default {
 - `crush` is the speed a car needs to crush it. `knock` is the speed that only knocks it over.
 - `worth` is how many kills it counts as. `weight` is how much it drags on a car, and `grip` how hard it is to shake off.
 - Speeds are in metres per second. Multiply by 3.6 to get km/h: 10 is 36 km/h, 14 is 50 km/h.
-- `voice` uses sounds we already have: far away, chasing, on a car, knocked over, crushed. The first number makes a sound louder or quieter (0 changes nothing). The second makes it higher or lower (1 changes nothing, 0.8 is deeper).
+- `voice` uses voices we already have: `call` while it lives (`groan`, `screech` or `roar`), and `death` when it is crushed (`walker`, `runner` or `giant`). The first number makes a sound louder or quieter (0 changes nothing). The second makes it higher or lower (1 changes nothing, 0.8 is deeper).
 
 `zombies/list.ts` explains every line and has a few more, such as `dodges` (it jumps out of the way) and `rare` (it comes alone, like the giant).
 
@@ -267,14 +267,11 @@ Take another number than 77 for your own object: it decides where the things sta
 
 ## 6. Sounds and weapons
 
-**Sounds.** For a new car or zombie you choose sounds we already have, in `info.ts`. Every sound is made in code. To make a new one:
+**Sounds.** There are only three: the engine of the car, the voices of the zombies, and the island. Please don't add effects such as crashes, beeps or skids: the owner took them out.
 
-1. Add a line to `RECIPES` in `client/sound/recipes.ts`. The tools are in `client/sound/tone.ts`.
-2. Give it a name in `LABELS` in `client/sound/soundtest.ts`.
-3. Play it from `client/sound/ears.ts`, which decides what players hear.
-4. Listen to it at http://localhost:5757/?sounds.
+For a new car or zombie you choose an engine or a voice we already have, in `info.ts`. Listen to all of them at http://localhost:5757/?sounds.
 
-The owner wants few and soft sounds, quieter than the engine. Nothing may ring like coins, bells or loose metal. Never rename a sound: its name decides how it sounds.
+If you want a new one, send the owner a link to a recording. It must be free to use in a game (CC0 is best), and never from YouTube or another game. The owner cuts it with `scripts/sounds.mjs` and writes the author, link and licence into `CREDITS.md`. You can't run that script for the sounds we have, because the big original recordings are not on GitHub.
 
 **Weapons** are not built yet. They will work the same way: a folder `weapons/` with a `list.ts`, and one folder for each weapon with `info.ts` and `model.ts`. Please wait until the plan is agreed.
 
@@ -328,7 +325,7 @@ Keep both cars. Delete only the three lines with `<<<<<<<`, `=======` and `>>>>>
 - **One thing for each pull request.** A small one is quick to check.
 - **`npm test` and `npm run check` have to pass.** Never delete or weaken a test to make it pass.
 - **Nobody gets an advantage.** Don't change how cars drive, what zombies are worth, or how far you can see, unless the owner agrees.
-- **No downloads.** All models, pictures and sounds are made in code. Don't add packages without asking.
+- **No downloads for the picture.** All models and textures are made in code. Only sounds may come from recordings (see part 6). Don't add packages without asking.
 - **No blood and gore.** Dust and dark spots are enough.
 - **Never change an id** or the name of a folder once it is in the game.
 - **No passwords, keys or private things** in the code. Everyone on the internet can read it.

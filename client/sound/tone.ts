@@ -1,4 +1,4 @@
-// The toolbox for making sounds in code: noise, filters, ringing metal, thuds and throats. Everything is plain numbers, so it also runs in tests and in a worker.
+// The toolbox for making sounds in code: noise, filters and throats. Everything is plain numbers, so it also runs in tests and in a worker.
 
 export const RATE = 32000; // samples a second
 export type Rnd = () => number;

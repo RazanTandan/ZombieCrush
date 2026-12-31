@@ -1,4 +1,4 @@
-// The sounds that are still made in code, from the toolbox in tone.ts. Sound files take their place one by one.
+// The sounds of the island: wind, waves and birds, made in code with the toolbox in tone.ts. Cars and zombies come from the files in sounds/ (see files.ts).
 import { between, cycle, dice, even, filter, finish, hiss, path, RATE, samples, throat, type Rnd } from "./tone";
 
 /** many: how many versions there are. loop: repeats without a seam. */
@@ -7,6 +7,7 @@ const TAU = 6.28319;
 
 /** Adds one sound to another, at seconds after its start. */
 const mix = (into: Float32Array, w: Float32Array, at: number, loud: number) => { const o = Math.round(at * RATE); for (let i = 0; i < w.length && i + o < into.length; i++) into[i + o] += w[i] * loud; return into; };
+
 export const RECIPES = {
   // ---------- the island ----------
   /** Wind over dry grass. It swells and dies down within its 9 seconds. */
