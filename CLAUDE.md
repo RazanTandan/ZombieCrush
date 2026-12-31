@@ -49,7 +49,7 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 
 **Limits found before starting:**
 - Render's free plan gives a tenth of a processor: about 5 ms for each of the 20 ticks a second, for everything. So aim for under 2 ms on the owner's PC.
-- Render's free plan includes 5 GB of data a month, then it stops the game. The owner wants to save data. Since part 8 that is enough for about 170 full 10-minute rounds with 6 players.
+- Render's free plan includes 5 GB of data a month, then it stops the game. The owner wants to save data. Since part 8 that is enough for about 150 full 10-minute rounds with 6 players.
 - At most 400 zombies are drawn (`MAX_CROWD` in `client/crowd.ts` for Low, `MAX` in `client/graphics/undead.ts` for Medium and High). More would be invisible, but could still grab.
 
 **How the big horde works (part 2).** The numbers are in `modes/battlefield.ts`, `modes/list.ts` explains them.
@@ -112,7 +112,8 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 | Of a processor, used | 7.3% | 6.3% | 5.8% |
 | KB a second for each player, average | 24.2 | 13.8 | 12.7 |
 
-- With only 5% it no longer works (ticks 0.45 seconds late). So 315 zombies are fine if Render's processor is at most about 30% slower than the owner's in power saver mode. **Not measured on Render yet.** Once this version runs there and nobody plays: `AT=https://zombie-crush.onrender.com npx tsx test/load.ts battlefield` (5 minutes, about 20 MB of the month's data). If "% of ticks late enough to see" is above about 1, tell the owner which number of zombies works.
+- With only 5% it no longer works (ticks 0.45 seconds late).
+- **Measured on Render itself (31 December 2026, 6 simulated players from the owner's PC, two rounds of 5 minutes): 315 zombies work.** Six who drive: 99 of 100 ticks at most 2 ms late, 1 in 600 late enough to see in the final minute, 8.7 KB a second for each player, 12.2 in the final minute. All six standing together with 310 zombies around each: also at most 2 ms late, 12.2 and 22.1 KB a second. So Render gives more than the tenth of a processor it promises, at least for this long. To measure again while nobody plays: `AT=https://zombie-crush.onrender.com npx tsx test/load.ts battlefield` (5 minutes, about 20 MB of the month's data).
 - **A real 5-minute round** with six who drive: 7.5 KB a second for each player, 15 in the final minute, 22 at most: 2.7 MB each. Normal with six players: 3.5 KB a second, 4.5 in the final minute (12.2 and 14.4 as text), and the same work for the server.
 - **Pictures** with 316 zombies and all six guns firing, 1920x1080: RTX 4050 High 218 a second and Low 736. Built-in Radeon 760M Low 523 and Medium 76. The same chip with a processor made 4 times slower (`WEAK=4`), Low: 132. That is only a guess at a weak laptop: none was measured.
 
