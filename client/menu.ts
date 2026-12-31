@@ -85,18 +85,18 @@ export class Menu {
   /** In a room, the Gun slider only shows in modes with guns. */
   guns(on: boolean) { this.gunSlider.hidden = !on; }
   // Only what the player has changed is kept, so a new start value reaches everybody else.
-  // Kept as: car, zombie, island, on or off, gun. The gun came later, so it stands at the end.
+  // Kept as: car, zombie, nothing, on or off, gun. The nothing was a slider for the island, and people still have it in their browser.
   private mixer() {
     const { sound } = this, kept = (store.get("zc-volume") ?? "").split("|"); sound.muted = kept[3] === "off";
     BUSES.forEach((bus, i) => {
-      const l = document.createElement("label"), s = document.createElement("input"), v = Number(kept[bus === "gun" ? 4 : i] || NaN); if (v >= 0 && v <= 1) sound.volume[bus] = v;
+      const l = document.createElement("label"), s = document.createElement("input"), v = Number(kept[[0, 1, 4][i]] || NaN); if (v >= 0 && v <= 1) sound.volume[bus] = v;
       s.type = "range"; s.min = "0"; s.max = "100"; s.value = String(Math.round(sound.volume[bus] * 100)); s.oninput = () => { sound.setVolume(bus, Number(s.value) / 100); this.keepSound(); }; s.onchange = () => { if (this.playing) s.blur(); }; if (bus === "gun") this.gunSlider = l;
-      l.append(["Car", "Zombie", "Island", "Gun"][i], s); $("mix").append(l);
+      l.append(["Car", "Zombie", "Gun"][i], s); $("mix").append(l);
     });
     $("mute").onclick = () => this.mute(); $("mixer").onclick = () => { this.showMixer(!!$("mixbox").hidden); $("mixer").blur(); }; this.showSound();
     document.addEventListener("visibilitychange", () => { if (document.hidden) sound.pause(); else if (this.playing) sound.start(); });
   }
-  private keepSound() { const { sound } = this; const [car, zombie, island, gun] = BUSES.map((b) => (sound.volume[b] === START[b].at ? "" : sound.volume[b].toFixed(2))); store.set("zc-volume", [car, zombie, island, sound.muted ? "off" : "on", gun].join("|")); this.showSound(); }
+  private keepSound() { const { sound } = this; const [car, zombie, gun] = BUSES.map((b) => (sound.volume[b] === START[b].at ? "" : sound.volume[b].toFixed(2))); store.set("zc-volume", [car, zombie, "", sound.muted ? "off" : "on", gun].join("|")); this.showSound(); }
   private showSound() { const { muted } = this.sound; $("mute").textContent = muted ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", String(muted)); $("mixer").textContent = muted ? "Sound: off" : "Sound"; }
   private showMixer(open: boolean) { $("mixbox").hidden = !open; $("mixer").setAttribute("aria-expanded", String(open)); }
   /** The mute button, and key M. */

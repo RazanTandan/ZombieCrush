@@ -17,7 +17,7 @@ W A S D or arrows: drive. Space: handbrake. C: look back. R: back to the road. M
 To drift: go faster than about 35 km/h, steer and tap Space, then keep W pressed. Steer the other way to swing into the opposite drift. Let go of W and the steering to end it.
 
 ## Sound
-It starts when you create or join a room. Sliders set how loud the cars, the zombies, the island and the guns are: in the menu behind the gear at the top right, and during the game behind the "Sound" button at the top left. Headphones are best: you hear which side a zombie is on. When the birds are quiet, one may be near. The recordings are free to use; `CREDITS.md` says who made them.
+It starts when you create or join a room. Sliders set how loud the cars, the zombies and the guns are: in the menu behind the gear at the top right, and during the game behind the "Sound" button at the top left. Headphones are best: you hear which side a zombie is on. The recordings are free to use; `CREDITS.md` says who made them.
 
 ## Cars
 Pick Old Buggy, Sanku ko Gadi, Dusti, Toyota Hilux or Ghost in the menu. They look different but drive the same. Everyone in a room gets their own colour.

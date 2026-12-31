@@ -276,7 +276,7 @@ Take another number than 77 for your own object: it decides where the things sta
 
 ## 6. Sounds
 
-There are only three: the engine of the car, the voices of the zombies, and the island. Please don't add effects such as crashes, beeps or skids: the owner took them out.
+There are only three: the engine of the car, the voices of the zombies, and the gun in Battlefield. Please don't add effects such as crashes, beeps, skids, wind or birds: the owner took them out.
 
 For a new car, zombie or weapon you choose an engine, a voice or a gun we already have, in `info.ts`. Listen to all of them at http://localhost:5757/?sounds.
 

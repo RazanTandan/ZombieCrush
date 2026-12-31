@@ -1,4 +1,4 @@
-// The sounds themselves (no broken numbers, no clicks, equally loud) and the rules for playing them. What they sound like can only be judged by ear: http://localhost:5757/?sounds
+// The sound files and the rules for playing them. What they sound like can only be judged by ear: http://localhost:5757/?sounds
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHASE, DOWN, WANDER } from "../shared/zombies";
@@ -14,26 +14,12 @@ import { Ears, vague } from "../client/sound/ears";
 import LIST from "../sounds/list.json";
 import { Drive } from "../client/sound/gears";
 import { GUN, VOICES } from "../client/sound/files";
-import { make, NAMES, RECIPES, type Recipe } from "../client/sound/recipes";
 import { arrive, BUSES, share, Shuffle, START, type Play } from "../client/sound/mixer";
-import { LEVEL, loudness } from "../client/sound/tone";
 import { CLICKS, DROPS, handling } from "../client/reload";
 import { WEAPONS, weaponInfo } from "../weapons/list";
 
 const MG = weaponInfo("machinegun"), PARTS = CLICKS.map(([, n]) => n);
 
-test("every sound has clean numbers, soft ends and the same loudness", () => {
-  for (const name of NAMES) for (let v = 0; v < (RECIPES[name] as Recipe).many; v++) {
-    const w = make(name, v), loop = !!(RECIPES[name] as Recipe).loop; let top = 0, jump = 0; const at = `${name} ${v + 1}`;
-    for (let i = 0; i < w.length; i++) { assert.ok(Number.isFinite(w[i]), at); top = Math.max(top, Math.abs(w[i])); if (i) jump = Math.max(jump, Math.abs(w[i] - w[i - 1])); }
-    if (loop) assert.ok(Math.abs(w[0] - w[w.length - 1]) <= jump * 1.2, `${at}: a click where it starts again`);
-    else assert.ok(Math.abs(w[0]) < top * 0.02 && Math.abs(w[w.length - 1]) < top * 0.02, `${at}: a click at an end`);
-    assert.ok(Math.abs((loudness(w, loop) + loudness(w, loop, true)) / 2 - LEVEL) < 0.1, at); assert.ok(top < 2, `${at}: too spiky, ${top}`);
-  }
-});
-test("the versions of a sound differ, and each is the same on every computer", () => {
-  for (const name of NAMES) { const a = make(name, 0); assert.deepEqual(a, make(name, 0)); if ((RECIPES[name] as Recipe).many > 1) assert.notDeepEqual(a.slice(200, 400), make(name, 1).slice(200, 400), name); }
-});
 test("never the same version twice in a row, and all of them are used", () => {
   const s = new Shuffle(), used = new Set<number>(); let last = -1;
   for (let i = 0; i < 400; i++) { const v = s.pick("x", 5); assert.notEqual(v, last); assert.ok(v >= 0 && v < 5); used.add(v); last = v; } assert.equal(used.size, 5); assert.equal(s.pick("one", 1), 0); assert.equal(s.pick("one", 1), 0);
@@ -55,8 +41,8 @@ test("sounds come from the right side, get quieter and duller far away, and end"
 // ---------- zombies: a pretend mixer writes down what is played ----------
 type Call = { name: string; o: Play };
 function listen() {
-  const calls: Call[] = [], mixer = { play: (name: string, o: Play) => { calls.push({ name, o }); return true; }, hold: () => {}, engine: () => {}, frame: () => {} };
-  const ears = new Ears(mixer as any, { ground: () => ({ h: 0, n: [0, 1, 0] }), height: new Float32Array(257 * 257).fill(5), props: [[30, 10], [-20, 40], [50, -30]].map(([x, z]) => ({ type: "pine", x, y: 5, z })) } as any); ears.me = 1; const go = (seconds: number, zombies: Seen[] = []) => { for (let i = 0; i < seconds * 60; i++) ears.frame([0, 2, 0], [0, 2, 10], 1 / 60, zombies); };
+  const calls: Call[] = [], mixer = { play: (name: string, o: Play) => { calls.push({ name, o }); return true; }, engine: () => {}, frame: () => {} };
+  const ears = new Ears(mixer as any, { ground: () => ({ h: 0, n: [0, 1, 0] }) } as any); ears.me = 1; const go = (seconds: number, zombies: Seen[] = []) => { for (let i = 0; i < seconds * 60; i++) ears.frame([0, 2, 0], [0, 2, 10], 1 / 60, zombies); };
   return { ears, calls, go, names: () => calls.map((c) => c.name) };
 }
 const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
@@ -69,10 +55,6 @@ test("growls only from known zombies, never from the exact place, and listening 
   for (const n of ["groan", "screech"]) { const places = new Set(t.calls.filter((c) => c.name === n).map((c) => `${c.o.at![0].toFixed(3)} ${c.o.at![2].toFixed(3)}`)); assert.equal(places.size, 1); }
   for (let id = 0; id < 200; id++) for (const d of [30, 70, 140]) { const [x, y] = vague(id, d, 0, [0, 0, 0], 0.4), off = Math.hypot(x - d, y); assert.ok(off > d * 0.1 && off <= 25, `${off} metres`); }
 });
-test("birds sing in the trees and are quiet with a zombie around", () => {
-  const birds = (z: Seen[]) => { const t = listen(); t.go(120, z); return t.names().filter((x) => ["bird", "crow", "gull"].includes(x)).length; };
-  assert.ok(birds([]) > 10); assert.equal(birds([zombie(1, WALKER, DOWN, 20, 20)]), 0); assert.ok(birds([zombie(1, WALKER, DOWN, 130, 0)]) > 10);
-});
 test("a crush: one voice, at once, quieter for a friend's kill, and at most 4 together", () => {
   const own = listen(), friend = listen(); own.ears.crushed([0, 0, 5], WALKER, true); friend.ears.crushed([0, 0, 5], WALKER, false); assert.deepEqual(own.names(), ["walker"]); assert.equal(own.calls[0].o.wait ?? 0, 0); assert.ok(friend.calls[0].o.loud < own.calls[0].o.loud);
   const t = listen(); for (let i = 0; i < 12; i++) t.ears.crushed([0, 0, 5], RUNNER, true); assert.equal(t.calls.length, 4); t.ears.crushed([0, 0, 5], GIANT, false); assert.equal(count(t.names(), "giant"), 1); t.go(1); t.ears.crushed([0, 0, 5], RUNNER, true); assert.equal(count(t.names(), "runner"), 5);
@@ -82,7 +64,7 @@ test("a crowd does not chatter all the time", () => {
   t.calls.length = 0; t.go(60, crowd(WANDER)); assert.ok(t.calls.length > 5 && t.calls.length < 25, `${t.calls.length} from a crowd that wanders`);
 });
 test("the sliders: silent at 0, never quieter when pushed up, and the start is in between", () => {
-  assert.deepEqual([...BUSES], ["car", "zombie", "island", "gun"]); for (const b of BUSES) { assert.equal(share(b, 0), 0); assert.ok(Math.abs(share(b, START[b].at) - START[b].gain) < 1e-9); for (let v = 0.01; v < 1; v += 0.01) assert.ok(share(b, v + 0.01) > share(b, v)); }
+  assert.deepEqual([...BUSES], ["car", "zombie", "gun"]); for (const b of BUSES) { assert.equal(share(b, 0), 0); assert.ok(Math.abs(share(b, START[b].at) - START[b].gain) < 1e-9); for (let v = 0.01; v < 1; v += 0.01) assert.ok(share(b, v + 0.01) > share(b, v)); }
 });
 
 // ---------- guns ----------
@@ -128,7 +110,7 @@ test("every gun has all its sounds, and several versions of the shot", () => {
 });
 test("a zombie that nobody is near is not heard, and the electric car is silent when it stands", () => {
   const t = listen(); t.go(60, [zombie(1, WALKER, WANDER, 130, 0), zombie(2, RUNNER, WANDER, 0, 120)]); assert.ok(!t.names().some((n) => (VOICES as readonly string[]).includes(n)));
-  const used: string[] = [], ears = new Ears({ play: () => true, hold: () => {}, engine: (_: string, g: string) => used.push(g), frame: () => {} } as any, { ground: () => ({ h: 0 }), height: new Float32Array(257 * 257).fill(5), props: [] } as any); ears.me = 1;
+  const used: string[] = [], ears = new Ears({ play: () => true, engine: (_: string, g: string) => used.push(g), frame: () => {} } as any, { ground: () => ({ h: 0 }) } as any); ears.me = 1;
   const drive = (type: string, v: number) => { used.length = 0; for (let i = 0; i < 60; i++) { ears.car({ id: 1, type, p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, v], slide: 0, push: 0, down: true }); ears.frame([0, 2, -6], [0, 2, 10], 1 / 60); } return [...new Set(used)]; };
   assert.deepEqual(drive("sanku", 0), []); assert.deepEqual(drive("sanku", 15), ["electric"]); assert.deepEqual(drive("buggy", 0), ["buggy"]); assert.deepEqual(drive("dusti", 15), ["truck"]); assert.deepEqual(drive("hilux", 15), ["hilux"]); assert.deepEqual(drive("ghost", 0), ["v8"]);
 });

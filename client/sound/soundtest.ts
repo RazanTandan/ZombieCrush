@@ -30,10 +30,6 @@ const trip = (c: CarInfo): Scene => {
   const speed = path([0, 0], [0.12, 0], [0.25, 13], [0.4, 22], [0.62, 32], [0.75, 24], [0.86, 8], [0.95, 0], [1, 0]), pedal = path([0, 0], [0.119, 0], [0.12, 1], [0.62, 1], [0.621, 0], [1, 0]);
   return { name: c.name, hint: `stands still, drives off with full gas${c.engine ? " through all gears" : ""}, lets go of the gas, and stops`, seconds: 20, step: (t, dt, { ears }) => { own(ears, c.id, speed(t / 20), pedal(t / 20)); ears.frame(EYE, PLACE, dt); } };
 };
-/** Standing still somewhere on the island, without a car. */
-const stand = (name: string, hint: string, seconds: number, where: (w: World) => [number, number]): Scene => { let p: Vec3 | undefined; return { name, hint, seconds, step: (_, dt, { ears, world }) => { if (!p) { const [x, z] = where(world); p = [x, world.ground(x, z).h + 2.5, z]; } ears.frame(p, [p[0], p[1], p[2] + 10], dt); } }; };
-const beach = (w: World): [number, number] => { let x = 0; while (w.ground(x, 0).h > 0.8) x += 1; return [x, 0]; };
-const forest = (w: World): [number, number] => { const pines = w.props.filter((p) => p.type === "pine"), many = (a: { x: number; z: number }) => pines.filter((b) => Math.hypot(a.x - b.x, a.z - b.z) < 40).length, best = pines.reduce((a, b) => (many(b) > many(a) ? b : a)); return [best.x, best.z]; };
 
 const scenes = (): Scene[] => [
   ...CARS.map(trip),
@@ -42,8 +38,6 @@ const scenes = (): Scene[] => [
   { name: "Zombies far away", hint: "you stand still, 14 zombies wander between 30 and 140 metres away", seconds: 20, step: (_, dt, { ears }) => { own(ears, "buggy", 0, 0); ears.frame(EYE, PLACE, dt, ring(14, 30, 140, WANDER)); } },
   { name: "Zombies chase you", hint: "ten of them, two are runners, while you drive slowly", seconds: 12, step: (_, dt, { ears }) => { own(ears, "buggy", 6, 0.3); ears.frame(EYE, PLACE, dt, ring(10, 14, 40, CHASE)); } },
   { name: "The giant", hint: "wanders 60 metres away, then chases you, and dies", seconds: 24, step: (t, dt, { ears }) => { own(ears, "buggy", 0, 0); if (once(t, dt, 20)) ears.crushed([0, 12, 2.6], GIANT, true); ears.frame(EYE, PLACE, dt, t < 20 ? [zombie(10, GIANT, t < 9 ? WANDER : CHASE, 12, t < 9 ? 60 : Math.max(8, 60 - (t - 9) * 5))] : []); } },
-  stand("Forest", "wind and birds", 24, forest),
-  stand("Beach", "waves in front of you on the left, gulls", 24, beach),
   { name: "Your gun: short bursts", hint: "while you drive", seconds: 9, step: (t, dt, { ears }) => { own(ears, "buggy", 14, 0.5); for (const [a, b] of [[0.6, 0.9], [1.6, 2.1], [3, 4], [5, 7.5]]) fire(ears, t, dt, a, b); ears.frame(EYE, PLACE, dt); } },
   { name: "Your gun: a whole magazine", hint: "100 shots, two clicks without bullets, and reloading", seconds: 18, step: (t, dt, { ears }) => { own(ears, "buggy", 0, 0); fire(ears, t, dt, 0.5, 0.5 + HOLDS); for (const a of [0.9, 1.3]) if (once(t, dt, a + HOLDS)) ears.empty(MG); load(ears, t, 2 + HOLDS); ears.frame(EYE, PLACE, dt); } },
   { name: "A friend's gun", hint: "three bursts: 8, 40 and 110 metres away. Then the friend reloads next to you", seconds: 14, step: (t, dt, { ears }) => { own(ears, "buggy", 0, 0); [8, 40, 110].forEach((d, i) => fire(ears, t, dt, 0.5 + i * 2.5, 2 + i * 2.5, [-d * 0.6, 12, d * 0.8], false)); load(ears, t, 8.5, 2, [-4, 12, 5], false); ears.frame(EYE, PLACE, dt); } },
