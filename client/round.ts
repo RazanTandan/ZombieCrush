@@ -5,6 +5,7 @@ import type { Net } from "./net";
 import { $ } from "./page";
 
 const el = (tag: string, cls = "", text = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const many = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 export class RoundUi {
   private shownFrenzy = false; private lastCount = 0; private noteTimer = 0;
@@ -35,7 +36,8 @@ export class RoundUi {
       if (lead.has(p.id)) li.append(el("span", "crown", "♛"));
       return li;
     }));
-    $("mykills").textContent = String(net.players.find((p) => p.id === net.id)?.kills ?? 0);
+    const me = net.players.find((p) => p.id === net.id), { words, assists } = modeInfo(net.round.mode); $("mykills").textContent = String(me?.kills ?? 0); $("scoreword").textContent = words.score;
+    $("myassists").hidden = !assists; $("myassists").textContent = many(me?.assists ?? 0, "assist");
     this.panel();
   }
 
@@ -45,15 +47,15 @@ export class RoundUi {
     $("panel").hidden = !(r.phase === "lobby" || over); $("panel").classList.toggle("over", over);
     $("clock").hidden = r.phase !== "play"; $("score").hidden = r.phase !== "play";
     if ($("panel").hidden) return;
-    const best = res[0]?.kills ?? 0, won = res.filter((p) => p.kills === best);
+    const { words, assists } = modeInfo(r.mode), best = res[0]?.kills ?? 0, won = res.filter((p) => p.kills === best);
     const names = won.map((p) => (p.id === net.id ? "you" : p.name)).join(won.length > 2 ? ", " : " and ");
     $("ptitle").textContent = !over ? "Warm up" : !best ? "Nobody wins" : won.length > 1 ? "It's a tie" : won[0].id === net.id ? "You win" : `${won[0].name} wins`;
     $("ptext").textContent = !over ? "Drive around while your friends join. The zombies come when the round starts."
-      : !best ? "Not a single zombie was crushed." : won.length > 1 ? `Shared by ${names}, with ${best} kills each.` : `${best} kill${best === 1 ? "" : "s"}.`;
+      : !best ? words.none : won.length > 1 ? `Shared by ${names}, with ${best} kills each.` : `${many(best, "kill")}${assists && won[0].assists ? ` and ${many(won[0].assists, "assist")}` : ""}.`;
     $("ranking").hidden = !over;
     $("ranking").replaceChildren(...res.map((p) => {
       const li = el("li"), dot = el("i"); dot.style.background = COLORS[p.color];
-      li.append(el("em", "", String(1 + res.filter((q) => q.kills > p.kills).length)), dot, el("span", "", p.name + (p.id === net.id ? " (you)" : "")), el("b", "", String(p.kills)));
+      li.append(el("em", "", String(1 + res.filter((q) => q.kills > p.kills).length)), dot, el("span", "", p.name + (p.id === net.id ? " (you)" : "")), ...(assists ? [el("small", "", many(p.assists, "assist"))] : []), el("b", "", String(p.kills)));
       return li;
     }));
     [...$("modes").children].forEach((b, i) => b.setAttribute("aria-pressed", String(MODES[i].id === modeInfo(r.mode).id)));
@@ -68,13 +70,14 @@ export class RoundUi {
     $("note").textContent = text; $("note").hidden = false;
     clearTimeout(this.noteTimer); this.noteTimer = window.setTimeout(() => { $("note").hidden = true; }, ms);
   }
-  pop(text: string) {
-    const p = el("span", "", text); p.style.top = `${$("pops").childElementCount * 46}px`; $("pops").append(p); setTimeout(() => p.remove(), 900);
+  /** small: for something that is worth less than a kill. */
+  pop(text: string, small = false) {
+    const p = el("span", small ? "small" : "", text); p.style.top = `${$("pops").childElementCount * 46}px`; $("pops").append(p); setTimeout(() => p.remove(), 900);
   }
   changed() {
     this.shownFrenzy = false; this.lastCount = 0;
     $("count").hidden = this.net.round.phase !== "countdown";
-    if (this.net.round.phase === "play") { this.pulse("CRUSH THEM!"); setTimeout(() => { $("count").hidden = true; }, 900); }
+    if (this.net.round.phase === "play") { this.pulse(modeInfo(this.net.round.mode).words.go); setTimeout(() => { $("count").hidden = true; }, 900); }
     this.players();
   }
   private pulse(text: string) { const c = $("count"); c.textContent = text; c.hidden = false; c.style.animation = "none"; void c.offsetWidth; c.style.animation = ""; }

@@ -1,6 +1,6 @@
 // The main loop. For every picture, in this order: drive my car, put cars and zombies into the picture, place the camera, draw, and update what is written on the screen.
 import { forwardSpeed, WHEEL_R, type Other } from "../shared/car";
-import { rotate, type Vec3 } from "../shared/math";
+import type { Vec3 } from "../shared/math";
 import { carInfo } from "../cars/list";
 import { COLORS } from "../shared/protocol";
 import type { World } from "../shared/world";
@@ -11,7 +11,8 @@ import type { Controls } from "./controls";
 import type { CarDrawer } from "./drawcar";
 import type { Crates } from "./crates";
 import type { GunDrawer } from "./drawgun";
-import type { MyGun, Pose } from "./gun";
+import type { FriendGuns } from "./friendguns";
+import type { MyGun } from "./gun";
 import type { GunHud } from "./gunhud";
 import type { Dust } from "./graphics/dust";
 import type { Draw, Renderer } from "./graphics/gl";
@@ -25,17 +26,18 @@ import type { NameTags } from "./nametags";
 import type { Net } from "./net";
 import { $ } from "./page";
 import type { RoundUi } from "./round";
+import type { Pose } from "./shots";
 import type { Ears } from "./sound/ears";
 
 /** All parts of the game. main.ts makes them. ground and props: the island and everything that stands on it. */
 export interface Game {
   world: World; net: Net; menu: Menu; ui: RoundUi; controls: Controls; my: MyCar; camera: Camera; map: Minimap; tags: NameTags; bars: HealthBars;
-  R: Renderer; quality: Quality; ground: Draw; props: Draw; cars: CarDrawer; dust: Dust; ears: Ears; gun: MyGun; guns: GunDrawer; aimHud: GunHud; crates: Crates;
+  R: Renderer; quality: Quality; ground: Draw; props: Draw; cars: CarDrawer; dust: Dust; ears: Ears; gun: MyGun; guns: GunDrawer; friendGuns: FriendGuns; aimHud: GunHud; crates: Crates;
 }
 
 const PAINTS = COLORS.map(hex);
 
-export function run({ world, net, menu, ui, controls, my, camera, map, tags, bars, R, quality, ground, props, cars, dust, ears, gun, guns, aimHud, crates }: Game) {
+export function run({ world, net, menu, ui, controls, my, camera, map, tags, bars, R, quality, ground, props, cars, dust, ears, gun, guns, friendGuns, aimHud, crates }: Game) {
   const { crowd } = net; let last = performance.now(), hud = 0; // hud: when the numbers on the screen are due again
 
   function frame(now: number) {
@@ -69,7 +71,10 @@ export function run({ world, net, menu, ui, controls, my, camera, map, tags, bar
     // My gun turns to what the middle of the screen shows. It fires together with the message that tells the server where I am.
     if (playing) {
       const type = me?.car ?? menu.car, { weapon } = gun; gun.aim(view, p, q, type, zombies, pose, now, dt); my.report(now, gun, type, zombies, pose);
-      if (weapon) { guns.draw(list, net.id, carInfo(type), weapon, p, q, gun.way, dt); for (const o of friends) guns.draw(list, o.id, carInfo(net.players.find((x) => x.id === o.id)?.car ?? ""), weapon, o.p, o.q, rotate(o.q, [0, 0.06, 1]), dt); guns.fly(list, dt); crates.draw(list, view.eye); }
+      if (weapon) {
+        guns.draw(list, net.id, carInfo(type), weapon, p, q, gun.way, dt, gun.reloading(net.now() - ZOMBIE_DELAY));
+        friendGuns.draw(list, friends.map((o) => ({ ...o, type: net.players.find((x) => x.id === o.id)?.car ?? "", aim: net.remotes.get(o.id)!.aim(net.now()) })), weapon, zombies, pose, view.eye, now, dt); guns.fly(list, dt); crates.draw(list, view.eye);
+      }
     }
     if (playing) { ears.frame(view.eye, view.look, dt, phase === "play" ? zombies.filter((z) => !crowd.hidden(z.id, now)) : []); }
     const { eye, look, fov } = camera.shaken(view, now, dt, menu.wants.shake);

@@ -14,12 +14,16 @@ export interface ModeInfo {
   keys: string;
   /** How to play it, in one line below the keys. */
   tip: string;
+  /** The words for a dead zombie: next to your number under the timer, when the round starts, and when nobody has got one. */
+  words: { score: string; go: string; none: string };
   /** How many zombies there are at most. frenzy: it is the wild last part of a round. */
   zombies(players: number, frenzy: boolean): number;
   /** Quiet moments and big attacks. Without this line zombies stay near their hiding places until a car comes close. */
   attacks?: AttackRules;
   /** Zombies have health and die when it is gone. Without this line one fast hit with a car is enough. How much each type has is in its info.ts. */
   health?: HealthRules;
+  /** Killing is shared work: whoever did the most damage gets the kill, and everyone else who helped gets an assist. Without this line the last hit gets the kill. Only in modes with health. */
+  assists?: boolean;
   /** Every car has a gun on its roof. The mouse aims it, R reloads, and T brings the car back to the road instead of R. Only in modes with health. */
   gun?: GunRules;
   /** For hundreds of zombies: the server moves them 10 times a second instead of 20, as often as players hear about them, and sends them as a few bytes instead of text. That takes half the work and a third of the data. */

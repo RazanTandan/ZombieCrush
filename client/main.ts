@@ -12,6 +12,7 @@ import { Crates } from "./crates";
 import { GunDrawer } from "./drawgun";
 import { Dust } from "./graphics/dust";
 import { IDENT, Renderer, type Draw } from "./graphics/gl";
+import { FriendGuns } from "./friendguns";
 import { MyGun } from "./gun";
 import { GunHud } from "./gunhud";
 import { HealthBars } from "./healthbars";
@@ -27,6 +28,7 @@ import { NameTags } from "./nametags";
 import { Net } from "./net";
 import { $ } from "./page";
 import { RoundUi } from "./round";
+import { Shots } from "./shots";
 import { Ears } from "./sound/ears";
 import { Sound } from "./sound/mixer";
 import { soundTest } from "./sound/soundtest";
@@ -48,7 +50,7 @@ const cars = new CarDrawer(world, R, dust, ears, camera); R.setCrowd(zombieMesh(
 const ui = new RoundUi(net), quality = new Quality(R), menu = new Menu(net, sound, quality, ui);
 const my = new MyCar(world, net, camera, dust, ears), map = new Minimap(world), tags = new NameTags(R), bars = new HealthBars(R, world);
 const controls = new Controls({ playing: () => menu.playing, pressed: () => sound.wake(), mute: () => menu.mute(), respawn: () => my.askRespawn(), gun: () => !!gun.weapon, reload: () => gun.askReload() });
-const mouse = new Mouse($("view"), () => menu.playing && gun.armed), guns = new GunDrawer(R, dust), gun: MyGun = new MyGun(world, net, mouse, camera, guns, dust), aimHud = new GunHud(gun, mouse), crates = new Crates(world, R);
+const mouse = new Mouse($("view"), () => menu.playing && gun.armed), guns = new GunDrawer(R, dust), shots = new Shots(world, guns, dust, (id, now) => net.crowd.hidden(id, now)), friendGuns = new FriendGuns(shots, guns), gun: MyGun = new MyGun(world, net, mouse, camera, shots), aimHud = new GunHud(gun, mouse), crates = new Crates(world, R);
 
 /** Shows the keys for a while. */
 const help = () => { $("help").hidden = false; clearTimeout(helpEnds); helpEnds = window.setTimeout(() => { $("help").hidden = true; }, 12000); }; let helpEnds = 0;
@@ -75,17 +77,17 @@ net.onGun = (s) => gun.fix(s);
 net.onCrates = (list) => { crates.list = list; };
 net.onRare = (id) => { const { name, worth, crush } = zombieInfo(id); ui.note(`A ${name.toLowerCase()} is somewhere on the island. Worth ${worth} kills, but ${modeInfo(net.round.mode).health ? "it takes a lot of damage: fight it together" : `hit it at ${Math.round(crush * 0.36) * 10} km/h or more`}.`, 5000); };
 net.onHit = (h) => {
-  const mine = h.by === net.id, kind = zombieInfo(h.kind), shot = h.way !== undefined, v: Vec3 = shot ? [Math.sin(h.way!) * 3.4, 0, Math.cos(h.way!) * 3.4] : mine ? my.car.v : net.remotes.get(h.by)?.sample(net.now())?.v ?? [0, 0, 0];
+  const last = h.last ?? h.by, mine = last === net.id, kind = zombieInfo(h.kind), shot = h.way !== undefined, v: Vec3 = shot ? [Math.sin(h.way!) * 3.4, 0, Math.cos(h.way!) * 3.4] : mine ? my.car.v : net.remotes.get(last)?.sample(net.now())?.v ?? [0, 0, 0]; // whoever hit it in the end decides how it falls, even if the kill is somebody else's
   if (shot && mine) gun.killAt = performance.now();
   const p = crowd.crush(h.z, performance.now(), v, world, undefined, shot ? 0.12 : 1); // null when my browser has already shown it
   if (p) { dust.splat(p, v, kind); ears.crushed(p, kind, mine); }
-  if (mine) ui.pop(`+${kind.worth}${kind.rare ? ` ${kind.name.toUpperCase()}` : ""}`);
+  if (h.by === net.id) ui.pop(`+${kind.worth}${kind.rare ? ` ${kind.name.toUpperCase()}` : ""}`); else if (h.help?.some(([id]) => id === net.id)) ui.pop("Assist", true);
   ui.players();
 };
 
 // ---------- go ----------
 // The hidden page to judge the sounds by ear, only on the computer where the game is built: http://localhost:5757/?sounds
 if (DEV && /[?&]sounds\b/.test(location.search) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) soundTest(sound, world);
-else run({ world, net, menu, ui, controls, my, camera, map, tags, bars, R, quality, ground, props, cars, dust, ears, gun, guns, aimHud, crates });
+else run({ world, net, menu, ui, controls, my, camera, map, tags, bars, R, quality, ground, props, cars, dust, ears, gun, guns, friendGuns, aimHud, crates });
 // Read-only peek at the game, used by the automatic tests.
 (window as any).__zc = () => ({ R, sound, p: my.car.p, v: my.car.v, q: my.car.q, playing: menu.playing, scale: R.scale, level: quality.level, cost: quality.cost, tuning: quality.trying, frame: quality.pace, code: net.code, round: net.round, players: net.players, load: crowd.load(net.id), zombies: crowd.sample(net.now() - ZOMBIE_DELAY), gun: { armed: gun.armed, aiming: gun.aiming, loaded: gun.loaded, spare: gun.spare, yaw: gun.yaw, pitch: gun.pitch, off: gun.off, hitAt: gun.hitAt, blocked: gun.blocked, crates: crates.list }, others: [...net.remotes].map(([id, r]) => ({ id, s: r.sample(net.now()) })) });

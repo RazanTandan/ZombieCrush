@@ -9,8 +9,9 @@ import { DOWN, HOLD, impact, ram, RAM_AGAIN, touches, ZOMBIE_DELAY } from "../sh
 import type { Camera } from "./camera";
 import type { Seen } from "./crowd";
 import type { Dust } from "./graphics/dust";
-import type { MyGun, Pose } from "./gun";
+import type { MyGun } from "./gun";
 import type { Net } from "./net";
+import type { Pose } from "./shots";
 import type { Ears } from "./sound/ears";
 
 /** How the chosen car stands behind the menu: with the sun on its front. */

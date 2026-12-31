@@ -6,15 +6,17 @@ export const COLOR_NAMES = ["Red", "Blue", "Yellow", "Green", "Purple", "White",
 export type ColorName = (typeof COLOR_NAMES)[number];
 /** px,py,pz, qx,qy,qz,qw, vx,vy,vz, steer, slide */
 export type Wire = number[];
-/** car: the id of a car from cars/list.ts */
-export interface Player { id: number; name: string; color: number; car: string; slot: number; kills: number }
+/** car: the id of a car from cars/list.ts. assists: always 0 in modes without them. */
+export interface Player { id: number; name: string; color: number; car: string; slot: number; kills: number; assists: number }
 /** until: server time when this phase ends. mode (an id from modes/list.ts) and mins: what is played now, or what the host has chosen for the next round. frenzy: length of the wild last part, in ms. */
 export interface Round {
   phase: "lobby" | "countdown" | "play" | "over"; until: number; mode: string; mins: number; frenzy: number; host: number;
-  results?: Pick<Player, "id" | "name" | "color" | "kills">[];
+  results?: Pick<Player, "id" | "name" | "color" | "kills" | "assists">[];
 }
 /** The gun of a player, see shared/gun.ts. Times are in ms on the server's clock. at: the last position message it has seen. ready: when it can fire again. full: when the new magazine is in, 0 = not reloading. heat: 0 to 1 in a long burst. shots: how many so far. */
 export interface GunState { at: number; loaded: number; spare: number; ready: number; full: number; heat: number; shots: number }
+/** What friends see of a gun: which way it aims and how high (in thousandths of a radian), how many shots so far, and 1 while it reloads. */
+export type GunView = [number, number, number, 0 | 1];
 export const LENGTHS = [5, 10];
 export type ToServer =
   /** key: a random number of this browser tab, so a player who drops out gets their kills back */
@@ -29,8 +31,8 @@ export type ToClient =
   | { t: "welcome"; id: number; code: string; players: Player[] }
   | { t: "players"; players: Player[] }
   | { t: "round"; at: number; round: Round }
-  /** A zombie is dead. kind: the id of a type from zombies/list.ts. way: which way the bullet flew that killed it, if it was one. */
-  | { t: "hit"; z: number; kind: string; by: number; kills: number; way?: number }
+  /** A zombie is dead. kind: the id of a type from zombies/list.ts. by: who gets the kill, and kills: how many they have now. way: which way the bullet flew that killed it, if it was one. last: whose car or bullet it was in the end, if that is somebody else. help: who gets an assist, and how many they have now. */
+  | { t: "hit"; z: number; kind: string; by: number; kills: number; way?: number; last?: number; help?: [number, number][] }
   /** Your gun, when a crate has filled it up or when your screen shows something else than the server knows. */
   | ({ t: "gun" } & GunState)
   /** All ammo crates: x, z, and 1 if it is there. */
@@ -38,7 +40,7 @@ export type ToClient =
   /** a rare one has appeared */
   | { t: "rare"; kind: string }
   /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message, and not in modes with a huge horde: there packCrowd sends them on their own. */
-  | { t: "snap"; at: number; cars: [number, Wire][]; z?: number[] }
+  | { t: "snap"; at: number; cars: [number, Wire, GunView?][]; z?: number[] }
   | { t: "fix"; s: Wire }
   | { t: "pong"; at: number }
   | { t: "error"; msg: string };

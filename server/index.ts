@@ -1,9 +1,9 @@
 // Starts the server and connects its parts: what a message from a player does, and what happens 20 times a second.
 import { WebSocketServer, type WebSocket } from "ws";
 import { modeInfo } from "../modes/list";
-import { packCrowd, SEND_HZ, type ToClient, type Wire } from "../shared/protocol";
+import { packCrowd, SEND_HZ, type GunView, type ToClient, type Wire } from "../shared/protocol";
 import { move } from "./checks";
-import { arm, crates, restock, shoot } from "./guns";
+import { arm, crates, restock, shoot, shown } from "./guns";
 import { drop, join, rooms, send, sweep, tellRound } from "./rooms";
 import { advance, choose, hunt, score, start } from "./rounds";
 import { http, open } from "./web";
@@ -42,7 +42,7 @@ setInterval(() => {
     const dt = Math.min(0.2, (at - room.last) / 1000), drivers = [...room.conns.values()].filter((c) => c.state);
     room.last = at; room.tick++;
     hunt(room, drivers, at, dt);
-    const cars = drivers.map((c): [number, Wire] => [c.id, c.state!]), plain = JSON.stringify({ t: "snap", at, cars } satisfies ToClient);
+    const cars = drivers.map((c): [number, Wire, GunView?] => { const gun = shown(room, c); return gun ? [c.id, c.state!, gun] : [c.id, c.state!]; }), plain = JSON.stringify({ t: "snap", at, cars } satisfies ToClient);
     const { huge } = modeInfo(room.round.mode);
     // Skip anyone whose connection is backed up, instead of queueing old positions.
     for (const c of room.conns.values()) {

@@ -20,9 +20,11 @@ export interface Zombie {
   jam: number; // how far others pushed it in the last step, in metres
   by: number; // the only car that can't hurt it until immune is over, or 0 for all cars
   health: number; lame: number; stun: number; // only in modes with health: what is left, and until when a hit in the leg, or any hit, slows it down
+  hurt?: Map<number, number>; // only in modes with health: how much each player has taken from it, by their id
   trail: [number, number, number, number?][]; // recent [time, x, z, state], to check hits as the player saw them
 }
-export interface Hit { z: number; kind: ZombieInfo; worth: number }
+/** hurt: see Zombie. */
+export interface Hit { z: number; kind: ZombieInfo; worth: number; hurt?: Map<number, number> }
 
 /** Hiding places: in the woods, in the village or behind a hill, and always off the roads. */
 export function hidingSpots(world: World): [number, number][] {
@@ -184,10 +186,10 @@ export class Horde {
     const { health } = this.rules, { tough } = z.kind; if (!health) return 1;
     const m = mood(z.kind, z.health / this.full(z.kind)); return (now < z.stun ? 0.25 : 1) * (now < z.lame ? health.leg.pace : 1) * (m ? tough![m] : 1);
   }
-  /** Only in modes with health: a zombie is hit. Returns true if that kills it. Whoever calls this then takes it off the list. */
-  wound(z: Zombie, damage: number, part: Part, now: number) {
-    const { head, leg } = this.rules.health!, { tough } = z.kind;
-    z.health -= damage * (part === "head" && !tough ? head : 1);
+  /** Only in modes with health: a zombie is hit. by: the player who did it. Returns true if that kills it. Whoever calls this then takes it off the list. */
+  wound(z: Zombie, damage: number, part: Part, now: number, by = 0) {
+    const { head, leg } = this.rules.health!, { tough } = z.kind, much = Math.min(z.health, damage * (part === "head" && !tough ? head : 1)); // more than it has left doesn't count
+    z.health -= much; (z.hurt ??= new Map()).set(by, (z.hurt.get(by) ?? 0) + much);
     if (part === "leg" && !tough) z.lame = now + leg.time * 1000;
     if (!tough || part === "body") z.stun = now + STUN;
     return z.health <= 0;
@@ -266,9 +268,9 @@ export class Horde {
       let hit = false;
       for (let i = 1; i <= steps && !hit; i++) hit = touches(c.p.map((v, j) => lerp(from[j], v, i / steps)) as Vec3, c.q, x, y, h, z.kind, 0.2);
       if (!hit) return true;
-      if (health) this.wound(z, ram(z.kind, health, fast)!.damage, "body", now);
+      if (health) this.wound(z, ram(z.kind, health, fast)!.damage, "body", now, c.id);
       if (what === "stagger") { z.immune = now + RAM_AGAIN; z.by = c.id; return true; }
-      if (what === "crush") { hits.push({ z: z.id, kind: z.kind, worth: z.kind.worth }); return false; }
+      if (what === "crush") { hits.push({ z: z.id, kind: z.kind, worth: z.kind.worth, hurt: z.hurt }); return false; }
       const dx = z.x - c.p[0], dz = z.z - c.p[2], l = Math.hypot(dx, dz) || 1;
       // Not immune without health: speeding up while still driving over it is a real crush.
       const trail = z.trail; this.fall(z, now, c.v[0] * 0.9 + (dx / l) * 3, c.v[2] * 0.9 + (dz / l) * 3); z.trail = trail; z.immune = health ? now + RAM_AGAIN : 0; z.by = c.id;
@@ -289,6 +291,8 @@ export class Horde {
     }
     return best;
   }
+  /** A player who dropped out is back with a new id: the damage they did is still theirs. */
+  rename(old: number, id: number) { for (const { hurt } of this.list) if (hurt?.has(old)) { hurt.set(id, hurt.get(old)!); hurt.delete(old); } }
   /** Takes a dead one off the list. */
   remove(z: Zombie) { this.list = this.list.filter((o) => o !== z); }
   /** Where a zombie was at that moment, and what it was doing. */

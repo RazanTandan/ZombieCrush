@@ -5,13 +5,13 @@
 // HORDE=316 takes as many zombies as the final minute of Battlefield has, in its mode and half of them hurt.
 // PROFILE=1 shows only where our own code on the processor spends its time: milliseconds for each picture, by function.
 // SLIDE=1 lets all 6 cars slide sideways in a ring the whole time: the most smoke there can be.
-// FIRE=1 with HORDE=316: my gun fires all the time.
+// FIRE=1 with HORDE=316: all six guns fire all the time.
 // The graphics chip's own clock is read for every part of the picture. "slow" uses the laptop's built-in graphics chip.
 import { mkdirSync } from "node:fs";
 import { CARS } from "../cars/list";
 import { forwardSpeed, newCar, STEP, stepCar } from "../shared/car";
 import { fromYaw } from "../shared/math";
-import { pack } from "../shared/protocol";
+import { pack, type GunView } from "../shared/protocol";
 import { World } from "../shared/world";
 import { CHASE, WANDER } from "../shared/zombies";
 import { ZOMBIES, zombieInfo, type ZombieInfo } from "../zombies/list";
@@ -39,7 +39,10 @@ const server = await stage({
   scene: () => {
     const t = (Date.now() - t0) / 1000;
     return {
-      cars: players.slice(1).map((_, i): [number, number[]] => [i + 2, SLIDE ? slid(t, i + 1) : at(t + [0.75, 1.3, 1.9, -0.9, 3][i])]),
+      cars: players.slice(1).map((_, i): [number, number[], GunView?] => {
+        const car = SLIDE ? slid(t, i + 1) : at(t + [0.75, 1.3, 1.9, -0.9, 3][i]);
+        return process.env.FIRE ? [i + 2, car, [Math.round(Math.sin(t / 3 + i) * 3100), -30, Math.floor(t * 10), 0]] : [i + 2, car];
+      }),
       z: horde.flatMap(({ a, r, kind }, i) => { // they walk in circles around the cars
         const speed = i < NEAR ? 4 : 1.2, b = a + (((i & 1) * 2 - 1) * t * speed) / r, x = mid.x + Math.sin(b) * r, z = mid.z + Math.cos(b) * r;
         return [i + 1, ZOMBIES.indexOf(kind) * 8 + (i < NEAR ? CHASE : WANDER), Math.round(x * 10), Math.round(z * 10), (Math.round(((b + ((i & 1) * 2 - 1) * 1.57) / 6.2832) * 64) & 63) + (MANY > 106 && i & 1 ? 128 * (30 + (i * 37) % 200) : 0), 0, 0];

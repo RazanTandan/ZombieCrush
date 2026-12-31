@@ -2,7 +2,7 @@
 import { carInfo } from "../cars/list";
 import { modeInfo } from "../modes/list";
 import { newCar, stepCar, STEP, forwardSpeed } from "../shared/car";
-import { meets, stop, type Target } from "../shared/bullets";
+import { meets, ON_CAR, stop, type Target } from "../shared/bullets";
 import { Gun, joint } from "../shared/gun";
 import { norm, rotate, sub, type Vec3 } from "../shared/math";
 import { pack, unpackCrowd, type Wire } from "../shared/protocol";
@@ -16,6 +16,8 @@ const world = new World(), spots = hidingSpots(world);
 export class Bot {
   ws!: WebSocket; id = 0; code = ""; players: any[] = []; round: any; hits: any[] = []; fixes = 0; held = 0; bytes = 0; parked = false; bait = false; quiet = false; zombies: number[] = [];
   /** Its gun, the ammo crates, how many bullets it has fired, how often it has changed the magazine, and how often the server knew better. */
+  /** heard: how many shots of each friend it has seen, by their id. */
+  heard = new Map<number, number>();
   gun?: Gun; crates: [number, number, 0 | 1][] = []; fired = 0; reloads = 0; gunFixes = 0;
   car = newCar(world.spawn(0).p, 0); private offset = 0; private timer: any; private reset = true; private goal: [number, number] = [0, 0]; private stuck = 0; private space = 0; private closed = false;
   private old = new Map<number, [number, number]>(); private crowdAt = 0; private crowdGap = 100; private steps: [number, boolean, boolean][] = []; private burst = false;
@@ -37,6 +39,7 @@ export class Bot {
   }
   send(m: object) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); }
   leave() { clearInterval(this.timer); this.closed = true; this.ws.close(); this.round = undefined; this.id = 0; }
+  get assists() { return this.players.find((p) => p.id === this.id)?.assists ?? 0; }
   get kills() { return this.players.find((p) => p.id === this.id)?.kills ?? 0; }
 
   private toStart() { const s = world.spawn(this.players.find((p) => p.id === this.id)?.slot ?? 0); this.place(s.p, s.yaw); }
@@ -48,9 +51,9 @@ export class Bot {
     else if (m.t === "round") { if (m.round.phase === "countdown" && this.round?.phase !== "countdown") this.toStart(); if (m.round.phase === "play" && this.round?.phase !== "play") { const { gun } = modeInfo(m.round.mode); this.gun = gun && new Gun(weaponInfo(gun.weapon)); this.steps = []; } this.round = m.round; }
     else if (m.t === "crates") this.crates = m.list;
     else if (m.t === "gun") { this.gunFixes++; this.gun?.set(m); for (const [t, fire, reload] of this.steps) if (t > m.at) this.gun?.step(t, fire, reload); }
-    else if (m.t === "hit") { this.hits.push(m); const p = this.players.find((x) => x.id === m.by); if (p) p.kills = m.kills; }
+    else if (m.t === "hit") { this.hits.push(m); const p = this.players.find((x) => x.id === m.by); if (p) p.kills = m.kills; for (const [id, n] of m.help ?? []) { const h = this.players.find((x) => x.id === id); if (h) h.assists = n; } }
     else if (m.t === "fix") { this.fixes++; this.place([m.s[0], m.s[1], m.s[2]], 0); }
-    else if (m.t === "snap") { this.offset = m.at - performance.now(); if (m.z) this.zombies = m.z; }
+    else if (m.t === "snap") { this.offset = m.at - performance.now(); if (m.z) this.zombies = m.z; for (const [id, , gun] of m.cars) if (gun) this.heard.set(id, gun[2]); }
   }
   /** Aims at the nearest zombie it can see, in the body, and fires in bursts. The answer is what a browser sends with its position. */
   private shoot(s: Wire, seen: number): number[] | undefined {
@@ -58,7 +61,8 @@ export class Bot {
     const o = joint(s, carInfo(""), gun.info), k = (seen - this.crowdAt) / this.crowdGap, near: { d: number; at: Target }[] = [];
     for (let i = 0; i < Z.length; i += 7) {
       const st = Z[i + 1] & 7, was = this.old.get(Z[i]) ?? [Z[i + 2], Z[i + 3]], x = (Z[i + 2] + (Z[i + 2] - was[0]) * k) / 10, z = (Z[i + 3] + (Z[i + 3] - was[1]) * k) / 10, d = Math.hypot(x - o[0], z - o[2]); // it has walked on since then
-      if (st !== HOLD && d > 3 && d < 90) near.push({ d, at: { kind: ZOMBIES[Z[i + 1] >> 3], x, z, h: world.ground(x, z).h, yaw: ((Z[i + 4] & 127) / 64) * 6.2832, down: st === DOWN } });
+      if ((st !== HOLD || Z[i + 5] !== this.id) && d > 3 && d < 90) near.push({ d: st === HOLD ? d - 25 : d, at: { kind: ZOMBIES[Z[i + 1] >> 3], x, z, h: world.ground(x, z).h + (st === HOLD ? ON_CAR : 0), // helping a friend comes first
+        yaw: ((Z[i + 4] & 127) / 64) * 6.2832, down: st === DOWN } });
     }
     let aim: Vec3 | null = null; near.sort((a, b) => a.d - b.d);
     for (const { at } of near.slice(0, 4)) { const lie = at.down ? 1.05 * at.kind.scale : 0, to: Vec3 = [at.x - Math.sin(at.yaw) * lie, at.h + (at.down ? 0.2 : 1.15) * at.kind.scale, at.z - Math.cos(at.yaw) * lie], d = norm(sub(to, o)), hit = meets(world, o, d, at); if (hit && stop(world, o, d, hit.t) >= hit.t - 0.01) { aim = d; break; } }

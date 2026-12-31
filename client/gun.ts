@@ -2,23 +2,20 @@
 // It runs the same gun as the server (shared/gun.ts), one step with every position message, so everything shows at once. The server decides what really happens.
 import { carInfo } from "../cars/list";
 import { modeInfo } from "../modes/list";
-import { along, meets, ON_CAR, stop, type Target } from "../shared/bullets";
+import { along, stop } from "../shared/bullets";
 import { flight, Gun, joint, shaking, spread } from "../shared/gun";
 import { add, clamp, dot, norm, rotate, sub, unrotate, type Quat, type Vec3 } from "../shared/math";
 import type { GunState, Wire } from "../shared/protocol";
 import type { World } from "../shared/world";
-import { DOWN, HOLD, SPOTS } from "../shared/zombies";
 import { weaponInfo, type WeaponInfo } from "../weapons/list";
 import type { Camera, View } from "./camera";
 import type { Seen } from "./crowd";
-import type { GunDrawer } from "./drawgun";
-import type { Dust } from "./graphics/dust";
 import type { Mouse } from "./mouse";
 import type { Net } from "./net";
+import type { Pose, Shots } from "./shots";
 
-const SHOW = 600, BRIGHT = 4; // ms: how long the health of a zombie shows after aiming at it; and every fourth shot is a tracer
+const SHOW = 600; // ms: how long the health of a zombie shows after aiming at it
 const DEG = Math.PI / 180;
-export type Pose = (car: number) => { p: Vec3; q: Quat } | null;
 
 export class MyGun {
   /** Where the camera looks while the mouse aims. zoom: 0 to 1. */
@@ -30,7 +27,7 @@ export class MyGun {
   private gun?: Gun; private holding = false; private wants = false; private point: Vec3 = [0, 0, 0]; private was?: Wire; private shake = 0;
   private steps: [number, boolean, boolean][] = []; private aimedAt = { id: 0, until: 0 };
 
-  constructor(private world: World, private net: Net, private mouse: Mouse, private camera: Camera, private guns: GunDrawer, private dust: Dust) {}
+  constructor(private world: World, private net: Net, private mouse: Mouse, private camera: Camera, private shots: Shots) {}
 
   /** The weapon on every car in this mode. */
   get weapon(): WeaponInfo | null { const { gun } = modeInfo(this.net.round.mode); return gun ? weaponInfo(gun.weapon) : null; }
@@ -60,23 +57,12 @@ export class MyGun {
     return this.camera.aimed(p, this.yaw, this.pitch, this.zoom, speed, dt);
   }
 
-  private targets(zombies: Seen[], pose: Pose): (Target & { s: Seen })[] {
-    const now = performance.now(), { crowd, id } = this.net;
-    return zombies.filter((s) => !(s.st === HOLD && s.car === id) && !crowd.hidden(s.id, now)).map((s) => {
-      const on = s.st === HOLD ? pose(s.car) : null, o = on && rotate(on.q, [SPOTS[s.spot][0], 0, SPOTS[s.spot][1]]), x = on ? on.p[0] + o![0] : s.x, z = on ? on.p[2] + o![2] : s.z; // on a friend's car it is where that car is on this screen
-      return { s, kind: s.kind, x, z, h: this.world.ground(x, z).h + (s.st === HOLD ? ON_CAR : 0), yaw: s.yaw, down: s.st === DOWN };
-    });
-  }
-  private first(list: (Target & { s: Seen })[], o: Vec3, d: Vec3, far: number) {
-    let best: { s: Seen; t: number } | null = null; for (const z of list) { if (Math.hypot(z.x - o[0], z.z - o[2]) > far + 3) continue; const hit = meets(this.world, o, d, z); if (hit && hit.t < far) { best = { s: z.s, t: hit.t }; far = hit.t; } } return best;
-  }
-
   /** Finds what the middle of the screen shows, and turns the gun there. p, q: my car. */
   aim(view: View, p: Vec3, q: Quat, car: string, zombies: Seen[], pose: Pose, now: number, dt: number) {
     const w = this.weapon; if (!w) return;
     const { roof } = carInfo(car), o = add(p, rotate(q, [roof[0], roof[1] + w.height, roof[2]]));
     if (this.armed) {
-      const d = norm(sub(view.look, view.eye)), past = Math.max(0, dot(sub(o, view.eye), d)), from = along(view.eye, d, past), end = stop(this.world, from, d, w.range), hit = this.first(this.targets(zombies, pose), from, d, end); // what is between the camera and the car doesn't count
+      const d = norm(sub(view.look, view.eye)), past = Math.max(0, dot(sub(o, view.eye), d)), from = along(view.eye, d, past), end = stop(this.world, from, d, w.range), hit = this.shots.first(this.shots.marks(zombies, pose, this.net.id, now), from, d, end); // what is between the camera and the car doesn't count
       if (hit) this.aimedAt = { id: hit.s.id, until: now + SHOW };
       this.point = along(from, d, Math.max(2, hit?.t ?? end)); let way = norm(sub(this.point, o));
       const l = unrotate(q, way), up = clamp(Math.asin(l[1]), w.tilt[0] * DEG, w.tilt[1] * DEG), k = Math.cos(up) / (Math.hypot(l[0], l[2]) || 1); way = rotate(q, [l[0] * k, Math.sin(up), l[2] * k]);
@@ -96,13 +82,10 @@ export class MyGun {
     const { mouse } = this, fire = mouse.locked && (mouse.fire || mouse.pressed) && !jumped, reload = this.wants && !jumped; if (!jumped) { mouse.pressed = false; this.wants = false; }
     const o = joint(s, carInfo(car), g.info), d = norm(sub(this.point, o)), round = (v: number) => Math.round(v * 1e4) / 1e4, yaw = round(Math.atan2(d[0], d[2])), pitch = round(Math.asin(d[1])), shot = g.step(t, fire, reload);
     this.steps.push([t, fire, reload]); if (this.steps.length > 80) this.steps.shift(); const shake = shaking(g.info, was, s); this.shake = Math.max(this.shake, shake);
-    if (shot) this.show(g, o, flight(yaw, pitch, spread(g.info, g.heat, shake), g.shots), [s[7], s[8], s[9]], this.targets(zombies, pose));
+    if (shot) { // the server decides, but the player sees it at once
+      const now = performance.now(), hit = this.shots.show(this.net.id, g.info, g.shots, o, flight(yaw, pitch, spread(g.info, g.heat, shake), g.shots), [s[7], s[8], s[9]], this.shots.marks(zombies, pose, this.net.id, now));
+      if (hit) { this.net.crowd.look(hit.id).hit = this.hitAt = now; this.aimedAt = { id: hit.id, until: now + SHOW }; }
+    }
     return [yaw, pitch, fire ? 1 : 0, reload ? 1 : 0, g.loaded, g.spare];
-  }
-  private show({ info, shots }: Gun, o: Vec3, d: Vec3, v: Vec3, list: (Target & { s: Seen })[]) {
-    const { world, dust, net: { crowd, id } } = this, far = stop(world, o, d, info.range), hit = this.first(list, o, d, far), end = along(o, d, hit?.t ?? far);
-    this.guns.shot(id, info, o, end, v, shots % BRIGHT === 1);
-    if (hit) { const now = performance.now(); dust.bleed(end, d, hit.s.kind.scale); crowd.look(hit.s.id).hit = this.hitAt = now; this.aimedAt = { id: hit.s.id, until: now + SHOW }; }
-    else if (far < info.range) dust.strike(world, end);
   }
 }

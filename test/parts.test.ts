@@ -126,6 +126,8 @@ test("every mode is complete and in the list", async () => {
     ...files.filter((f) => !listed.includes(f)).map((f) => `modes/${f}.ts is not in modes/list.ts. Add this line at the end of the list:  import ${f} from "./${f}"; MODES.push(${f});`),
     ...listed.flatMap((f, i) => (MODES[i]?.id === f ? [] : [`modes/${f}.ts says  id: "${MODES[i]?.id}"  but the file is called ${f}. They have to be the same.`])),
     ...MODES.flatMap((m) => (["name", "text", "keys", "tip"] as const).filter((n) => !m[n]).map((n) => `modes/${m.id}.ts has no ${n}`)),
+    ...MODES.filter((m) => !(["score", "go", "none"] as const).every((n) => m.words?.[n])).map((m) => `modes/${m.id}.ts: words needs score, go and none`),
+    ...MODES.filter((m) => m.assists && !m.health).map((m) => `modes/${m.id}.ts has assists but no health. Without health nobody can help.`),
     ...MODES.filter((m) => Array.from({ length: MAX_PLAYERS }, (_, i) => [m.zombies(i + 1, false), m.zombies(i + 1, true)]).flat().some((n) => !(n > 0))).map((m) => `modes/${m.id}.ts: zombies has to give a number above 0 for 1 to ${MAX_PLAYERS} players`),
     ...MODES.flatMap((m) => (!m.gun ? [] : [
       ...(WEAPONS.some((w) => w.id === m.gun!.weapon) ? [] : [`modes/${m.id}.ts: there is no weapon "${m.gun.weapon}". Choose one of ${WEAPONS.map((w) => w.id).join(", ")}.`]),

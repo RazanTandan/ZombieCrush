@@ -49,6 +49,7 @@
   #clock { top:12px; left:50%; transform:translateX(-50%); font:400 54px/1 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
   #clock.hot { color:#ff7a4d; }
   #score { left:50%; top:66px; transform:translateX(-50%); font-size:17px; } #score b { font:400 24px/1 Impact,"Arial Narrow Bold",sans-serif; }
+  #score small { display:block; text-align:center; font-size:14px; opacity:.85; } #pops span.small { font-size:28px; color:#f3e6d0; }
   #pops { left:50%; top:34%; pointer-events:none; } #pops span { position:absolute; transform:translateX(-50%); white-space:nowrap; font:400 46px/1 Impact,"Arial Narrow Bold",sans-serif; color:#ffe08a; animation:rise .9s ease-out forwards; }
   @keyframes rise { to { transform:translate(-50%,-70px); opacity:0; } }
   #count { left:50%; top:30%; transform:translate(-50%,-50%); pointer-events:none; white-space:nowrap; font:400 clamp(70px,13vw,170px)/1 Impact,"Arial Narrow Bold",sans-serif; animation:thump .35s ease-out; }
@@ -62,6 +63,7 @@
   #ranking { list-style:none; padding:0; display:grid; gap:2px; }
   #ranking li { display:flex; align-items:center; gap:10px; padding:7px 0; border-top:1px solid #5a4838; font-size:17px; }
   #ranking i { width:14px; height:14px; border-radius:2px; } #ranking em { width:18px; font-style:normal; color:var(--dust); }
+  #ranking small { margin-left:auto; font-size:14px; color:var(--dust); } #ranking small + b { margin-left:0; min-width:44px; text-align:right; }
   #ranking b { margin-left:auto; font:400 24px/1 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
   #hostrow { display:flex; flex-wrap:wrap; gap:9px; justify-content:space-between; } #lengths { display:flex; gap:6px; }
   #modes { display:flex; gap:6px; } #modes .btn { flex:1; } #modes .btn,#lengths .btn { padding:12px 11px; font-size:15px; } #modes .btn[aria-pressed=true],#lengths .btn[aria-pressed=true] { background:var(--dust); color:var(--ink); }
@@ -110,7 +112,7 @@
   <div id="room"><small>Room code</small><b id="roomcode"></b><small id="mode"></small><button class="btn" id="invite" type="button">Copy invite link</button> <button class="btn" id="mixer" type="button" aria-expanded="false" aria-controls="mixbox">Sound</button><div id="mixbox" hidden></div><ul id="players"></ul></div>
   <canvas id="map"></canvas>
   <div id="clock" role="timer" hidden></div>
-  <div id="score" hidden><b id="mykills">0</b> crushed</div>
+  <div id="score" hidden><b id="mykills">0</b> <span id="scoreword">crushed</span><small id="myassists" hidden></small></div>
   <div id="pops"></div><div id="count" hidden></div><div id="note" role="status" hidden></div><div id="grab" hidden></div>
   <div id="panel" hidden><h2 id="ptitle"></h2><p id="ptext"></p><ol id="ranking" hidden></ol>
     <div id="modes" role="group" aria-label="Mode"></div><p id="modetext"></p>
