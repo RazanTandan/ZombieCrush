@@ -1,6 +1,6 @@
 // Connection to the server.
 import { modeInfo, MODES } from "../modes/list";
-import { unpackSnap, type GunState, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
+import { unpackSnap, VERSION, type GunState, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
 import { Crowd } from "./crowd";
 import { Remote } from "./remote";
 
@@ -29,7 +29,7 @@ export class Net {
     const old = this.ws; this.ws = undefined; old?.close();
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
     this.ws = ws; ws.binaryType = "arraybuffer";
-    ws.onopen = () => this.send(code ? { t: "join", code, name, color, car, rejoin, key: this.key } : { t: "create", name, color, car, key: this.key });
+    ws.onopen = () => this.send(code ? { t: "join", v: VERSION, code, name, color, car, rejoin, key: this.key } : { t: "create", v: VERSION, name, color, car, key: this.key });
     ws.onmessage = (e) => {
       if (ws === this.ws) this.receive(typeof e.data === "string" ? JSON.parse(e.data) : unpackSnap(e.data));
     };

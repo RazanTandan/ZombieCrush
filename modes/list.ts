@@ -26,7 +26,7 @@ export interface ModeInfo {
   assists?: boolean;
   /** Every car has a gun on its roof. The mouse aims it, R reloads, and T brings the car back to the road instead of R. Only in modes with health. */
   gun?: GunRules;
-  /** For hundreds of zombies: the server moves them 10 times a second instead of 20, as often as players hear about them, and sends them as a few bytes instead of text. That takes half the work and a third of the data. */
+  /** For hundreds of zombies: the server moves them 10 times a second instead of 20, as often as players hear about them. That takes half the work. */
   huge?: boolean;
 }
 /** Two numbers are the least and the most. Times are in seconds, distances in metres. */

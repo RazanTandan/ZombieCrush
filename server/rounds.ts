@@ -10,7 +10,7 @@ export const spots = hidingSpots(world);
 
 /** What the next round will be. Only the host decides, and only between rounds. Says no by returning false. */
 export function choose(room: Room, by: Conn, mode: unknown, mins: number) {
-  const { round } = room, known = mode === undefined || MODES.some((m) => m.id === mode); // no mode: a browser with an older version of the game
+  const { round } = room, known = mode === undefined || MODES.some((m) => m.id === mode); // no mode: it stays as it is
   if (by.id !== round.host || !known || !LENGTHS.includes(mins) || (round.phase !== "lobby" && round.phase !== "over")) return false;
   room.round = { ...round, mode: (mode as string) ?? round.mode, mins }; return true;
 }

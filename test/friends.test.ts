@@ -9,7 +9,7 @@ import { shoot, shown } from "../server/guns";
 import { hidingSpots, Horde, type Zombie } from "../server/horde";
 import { advance, kill, score } from "../server/rounds";
 import { fromYaw, rng, type Vec3 } from "../shared/math";
-import { pack } from "../shared/protocol";
+import { pack, VERSION } from "../shared/protocol";
 import { World } from "../shared/world";
 import { HOLD } from "../shared/zombies";
 import { weaponInfo } from "../weapons/list";
@@ -47,7 +47,7 @@ test("in Normal the hit gets the kill, and there are no assists", () => {
   const g = room("normal"), z = g.horde.add(WALKER, 0, 0); kill(g.r, g.r.conns.get(2), { z: z.id, kind: WALKER, worth: 1, hurt: new Map([[1, 500], [2, 1]]) }); assert.equal(g.points(), "0+0 1+0 0+0"); assert.deepEqual(g.hit(), { t: "hit", z: 1, kind: "walker", by: 2, kills: 1 });
 });
 test("whoever drops out gets nothing while away, and has their damage back after coming back", async () => {
-  const { drop, join, rooms } = await import("../server/rooms"), g = room(), key = "key-of-player-1", ws: any = { OPEN: 1, readyState: 1, send() {}, terminate() {} }, back = (): any => join(ws, { t: "join", code: "TEST", name: "P1", key })!.me; for (let i = 0; i < 3; i++) join(ws, { t: "create" }); rooms.set("TEST", Object.assign(g.r, { code: "TEST" }));
+  const { drop, join, rooms } = await import("../server/rooms"), g = room(), key = "key-of-player-1", ws: any = { OPEN: 1, readyState: 1, send() {}, terminate() {} }, back = (): any => join(ws, { t: "join", v: VERSION, code: "TEST", name: "P1", key })!.me; for (let i = 0; i < 3; i++) join(ws, { t: "create", v: VERSION }); rooms.set("TEST", Object.assign(g.r, { code: "TEST" }));
   const one = g.r.conns.get(1); one.kills = 7; one.assists = 4; const a = g.horde.add(WALKER, 0, 0), b = g.horde.add(WALKER, 9, 9); g.horde.wound(a, 150, "body", 1000, 1); g.horde.wound(b, 150, "body", 1000, 1); drop(g.r, one);
   g.fight(a, [[2, 50]]); assert.equal(g.points(), "- 1+0 0+0"); const again = back(); assert.notEqual(again.id, 1); assert.deepEqual([again.kills, again.assists], [7, 4]);
   g.fight(b, [[2, 50]]); assert.deepEqual([again.kills, again.assists], [8, 4]); assert.equal(g.points(), "- 1+1 0+0"); rooms.delete("TEST");

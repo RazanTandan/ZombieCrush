@@ -1,4 +1,6 @@
 import type { Quat, Vec3 } from "./math";
+/** Count this up when a page from before can't understand the messages any more. Whoever still has it open is then asked to reload it. */
+export const VERSION = 2;
 export const MAX_PLAYERS = 6, SEND_HZ = 20, NAME_MAX = 14;
 /** The colours of the cars. Messages contain the position in this list. */
 export const COLORS = ["#d8432b", "#2f7fd6", "#e8b021", "#3f9c52", "#9b54c8", "#e8e2d2", "#2a2c33"];
@@ -19,9 +21,9 @@ export interface GunState { at: number; loaded: number; spare: number; ready: nu
 export type GunView = [number, number, number, 0 | 1];
 export const LENGTHS = [5, 10];
 export type ToServer =
-  /** key: a random number of this browser tab, so a player who drops out gets their kills back */
-  | { t: "create"; name: string; color: number; car: string; key: string }
-  | { t: "join"; code: string; name: string; color: number; car: string; key: string; rejoin?: boolean }
+  /** v: see VERSION. key: a random number of this browser tab, so a player who drops out gets their kills back */
+  | { t: "create"; v: number; name: string; color: number; car: string; key: string }
+  | { t: "join"; v: number; code: string; name: string; color: number; car: string; key: string; rejoin?: boolean }
   /** seen: the server time of the zombies on this player's screen. gun: only in modes with a gun: [which way the player aims, how high, 1 = fires, 1 = wants to reload, bullets loaded, bullets spare] */
   | { t: "s"; s: Wire; seen: number; gun?: number[]; reset?: boolean }
   /** the host chooses in the start panel, and everyone sees it. The same again when the round starts. */
@@ -39,7 +41,7 @@ export type ToClient =
   | { t: "crates"; list: [number, number, 0 | 1][] }
   /** a rare one has appeared */
   | { t: "rare"; kind: string }
-  /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message. Modes with a huge horde send all of it as bytes: see packSnap. */
+  /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message. This one travels as bytes, see packSnap, and without the player's own car. */
   | { t: "snap"; at: number; cars: [number, Wire, GunView?][]; z?: number[] }
   | { t: "fix"; s: Wire }
   | { t: "pong"; at: number }
@@ -47,7 +49,7 @@ export type ToClient =
 
 /** All cars, and with every second message the zombies: where they are at one moment. */
 export type Snap = Extract<ToClient, { t: "snap" }>;
-/** The same as bytes, a third of the data: 24 for each car, 6 more for its gun. Usually 6 for each zombie, 1 more if it has lost health and 3 more if it hangs on a car. The zombies must be in the order of their ids. */
+/** The same as bytes, a third of the text: 24 for each car, 6 more for its gun. Usually 6 for each zombie, 1 more if it has lost health and 3 more if it hangs on a car. The zombies must be in the order of their ids. */
 export function packSnap({ at, cars, z }: Snap): Uint8Array {
   const n = z?.length ?? 0, d = new DataView(new ArrayBuffer(13 + cars.length * 30 + (n / 7) * 11)), small = (v: number, k: number, most: number) => Math.max(-most, Math.min(most, Math.round(v * k)));
   let o = 9; d.setFloat64(0, at); d.setUint8(8, cars.length + (z ? 128 : 0));

@@ -5,7 +5,7 @@ import { newCar, stepCar, STEP, forwardSpeed } from "../shared/car";
 import { meets, ON_CAR, stop, type Target } from "../shared/bullets";
 import { Gun, joint } from "../shared/gun";
 import { norm, rotate, sub, type Vec3 } from "../shared/math";
-import { pack, SEND_HZ, unpackSnap, type Wire } from "../shared/protocol";
+import { pack, SEND_HZ, unpackSnap, VERSION, type Wire } from "../shared/protocol";
 import { weaponInfo } from "../weapons/list";
 import { World } from "../shared/world";
 import { DOWN, HOLD } from "../shared/zombies";
@@ -31,7 +31,7 @@ export class Bot {
       const text = typeof e.data === "string"; this.bytes += text ? e.data.length : e.data.byteLength; this.receive(text ? JSON.parse(e.data) : unpackSnap(e.data));
     };
     await new Promise((r, no) => { this.ws.onopen = r; this.ws.onerror = no; });
-    this.send(code ? { t: "join", code, name: this.name, color: 0, key: this.key } : { t: "create", name: this.name, color: 0, key: this.key });
+    this.send(code ? { t: "join", v: VERSION, code, name: this.name, color: 0, key: this.key } : { t: "create", v: VERSION, name: this.name, color: 0, key: this.key });
     for (let i = 0; i < 100 && !this.round; i++) await new Promise((r) => setTimeout(r, 20));
     this.timer = setInterval(() => this.drive(), 50);
     return this;

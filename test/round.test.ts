@@ -55,7 +55,7 @@ test("the host chooses the mode, everyone sees it, and nobody else can change it
   host.send({ t: "choose", mode: "normal", mins: 5 }); await wait(200); assert.ok(sees("battlefield", 10)(), "not in the middle of a round");
   await until("the end", () => all.every((b) => b.round.phase === "over"), 27000);
   host.send({ t: "choose", mode: "normal", mins: 5 }); await until("a new choice after the round", sees("normal", 5), 500); assert.equal(ann.round.results.length, 3, "the winner screen stays");
-  host.send({ t: "start", mins: 5 }); await until("a rematch, started by a browser that knows no modes", () => ann.round.phase === "countdown" && ann.round.mode === "normal", 500);
+  host.send({ t: "start", mins: 5 }); await until("a rematch that doesn't say a mode keeps the chosen one", () => ann.round.phase === "countdown" && ann.round.mode === "normal", 500);
   all.forEach((b) => b.leave());
 });
 

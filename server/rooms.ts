@@ -3,7 +3,7 @@ import { randomInt } from "node:crypto";
 import type { WebSocket } from "ws";
 import { carInfo } from "../cars/list";
 import { MODES } from "../modes/list";
-import { COLORS, LENGTHS, MAX_PLAYERS, NAME_MAX, type Player, type Round, type ToClient, type Wire } from "../shared/protocol";
+import { COLORS, LENGTHS, MAX_PLAYERS, NAME_MAX, type Player, type Round, type ToClient, VERSION, type Wire } from "../shared/protocol";
 import { World } from "../shared/world";
 import type { Gun } from "../shared/gun";
 import type { Crate } from "./crates";
@@ -42,6 +42,7 @@ export function sweep(room: Room, now: number) { if (now - room.emptySince > 120
 // ---------- joining and leaving ----------
 /** What a player's first message asks for: a new room, or a place in a friend's room. Nothing if that doesn't work: then the player gets an answer that says why. */
 export function join(ws: WebSocket, m: any): { room: Room; me: Conn } | undefined {
+  if ((m.t === "create" || m.t === "join") && m.v !== VERSION) { send(ws, { t: "error", msg: "The game has been updated. Please reload the page." }); return; }
   if (m.t === "create") {
     if (rooms.size >= MOST) { send(ws, { t: "error", msg: "The server is full. Try again in a few minutes." }); return; }
     const room = newRoom(newCode()); return { room, me: enter(ws, room, m) };

@@ -1,7 +1,6 @@
 // Starts the server and connects its parts: what a message from a player does, and what happens 20 times a second.
 import { WebSocketServer, type WebSocket } from "ws";
-import { modeInfo } from "../modes/list";
-import { packSnap, SEND_HZ, type GunView, type Snap, type Wire } from "../shared/protocol";
+import { packSnap, SEND_HZ, type GunView, type Wire } from "../shared/protocol";
 import { move } from "./checks";
 import { arm, crates, restock, shoot, shown } from "./guns";
 import { drop, join, rooms, send, sweep, tellRound } from "./rooms";
@@ -43,13 +42,11 @@ setInterval(() => {
     room.last = at; room.tick++;
     hunt(room, drivers, at, dt);
     const cars = drivers.map((c): [number, Wire, GunView?] => { const gun = shown(room, c); return gun ? [c.id, c.state!, gun] : [c.id, c.state!]; });
-    const { huge } = modeInfo(room.round.mode), plain = JSON.stringify({ t: "snap", at, cars } satisfies Snap);
     // Skip anyone whose connection is backed up, instead of queueing old positions.
     for (const c of room.conns.values()) {
       if (c.ws.readyState !== c.ws.OPEN || c.ws.bufferedAmount > 20000) continue;
       const z = room.tick % 2 || !c.state ? undefined : room.horde?.wire(c.p) ?? [];
-      if (huge) c.ws.send(packSnap({ t: "snap", at, cars: cars.filter(([id]) => id !== c.id), z })); // everyone knows their own car
-      else c.ws.send(z ? JSON.stringify({ t: "snap", at, cars, z } satisfies Snap) : plain);
+      c.ws.send(packSnap({ t: "snap", at, cars: cars.filter(([id]) => id !== c.id), z })); // everyone knows their own car
     }
   }
 }, 1000 / SEND_HZ);

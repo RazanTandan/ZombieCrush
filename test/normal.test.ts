@@ -8,6 +8,7 @@ import { Controls } from "../client/controls";
 import { hidingSpots, Horde } from "../server/horde";
 import { hunt, score } from "../server/rounds";
 import { fromYaw, rng, type Vec3 } from "../shared/math";
+import { pack, packSnap, unpackSnap, type Snap } from "../shared/protocol";
 import { World } from "../shared/world";
 import { DOWN, HOLD, impact } from "../shared/zombies";
 import { ZOMBIES } from "../zombies/list";
@@ -56,6 +57,19 @@ test("two minutes with six cars go exactly as before", () => {
   all.update(said.join("\n"));
   const got = { kills: cars.map((c) => c.kills).join(" "), said: said.length, held, down, most, all: all.digest("hex").slice(0, 16) };
   assert.deepEqual(got, { kills: "10 37 12 0 7 0", said: 67, held: 6, down: 4606, most: 106, all: "9e97f458c1112f45" });
+});
+
+test("the small messages say exactly what the text said before, in every moment of a round", () => {
+  const horde = new Horde(world, hidingSpots(world), 0, rng(7)), R = rng(8); let text = 0, bytes = 0, held = 0, n = 0;
+  const cars = Array.from({ length: 6 }, (_, i) => { const r = world.roads[i * 90 + 20]; return { ...driver(i + 1, []), p: [r.x, world.ground(r.x, r.z).h + 0.9, r.z] as Vec3, safeUntil: 0 }; }), room = { horde, round: round(60000), conns: new Map(cars.map((c) => [c.id, c])) } as any;
+  for (let now = 50; now <= 60000; now += 50) {
+    if (now % 5000 === 0) for (const c of cars) { const z = horde.list[Math.floor(R() * horde.list.length)]; c.p = [z.x + 2, world.ground(z.x, z.z).h + 0.9, z.z]; c.q = fromYaw(R() * 6); } // they stop next to somebody
+    hunt(room, cars as any, now, 0.05); if (now % 500) continue;
+    const all = cars.map((c): Snap["cars"][number] => [c.id, pack(c.p, c.q, [R() * 60 - 30, R() - 0.5, R() * 60 - 30], R() - 0.5, R())]);
+    for (const c of cars) { const m: Snap = { t: "snap", at: 1.7e12 + now, cars: all, z: horde.wire(c.p) }, was = JSON.stringify(m), b = packSnap(m); assert.equal(JSON.stringify(unpackSnap(b.slice().buffer as ArrayBuffer)), was); text += was.length; bytes += b.length; n++; }
+    held += horde.list.filter((z) => z.st === HOLD).length;
+  }
+  console.log({ messages: n, held, text: Math.round(text / n), bytes: Math.round(bytes / n) }); assert.ok(held > 50); assert.ok(bytes < text * 0.35);
 });
 
 test("the keys do the same as always", () => {
