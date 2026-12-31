@@ -65,11 +65,12 @@ test("every car is complete, and no two share an id", async () => {
 test("every type of zombie is complete, and no two share an id", async () => {
   const all = await parts("zombies", "ZOMBIES"), first = (await import("../zombies/list")).ZOMBIES[0].id, sum = all.reduce((s, { info }) => s + (info.share ?? 0), 0);
   report(all.flatMap(({ f, at, info, model }: { f: string; at: string; info: ZombieInfo; model: any }) => {
-    const wrong = (["r", "scale", "speed", "crush", "knock", "worth", "weight", "grip"] as const).filter((n) => !(info[n] > 0)).map((n) => `${at}/info.ts has no ${n}. It has to be a number above 0.`);
+    const wrong = (["r", "scale", "speed", "crush", "knock", "health", "worth", "weight", "grip"] as const).filter((n) => !(info[n] > 0)).map((n) => `${at}/info.ts has no ${n}. It has to be a number above 0.`);
     for (const n of ["shirts", "plainShirts", "tall", "broad"]) if (!model[n]?.length) wrong.push(`${at}/model.ts has no ${n}`);
     for (const n of ["call", "death"] as const) if (!VOICES.includes(info.voice?.[n]?.[0])) wrong.push(`${at}/info.ts: voice has no ${n} with a name from VOICES in client/sound/files.ts`);
     if (f !== first && !info.share && !info.rare) wrong.push(`${at}/info.ts: this type never appears. Give it a share or rare.`);
     if (f === first && (info.share || info.rare)) wrong.push(`${at}/info.ts: the first type in zombies/list.ts is all the rest, so it can't have share or rare`);
+    if (info.tough && !(["ram", "slow", "angry"] as const).every((n) => info.tough![n] > 0)) wrong.push(`${at}/info.ts: tough needs ram, slow and angry. All of them have to be above 0.`);
     if (info.knock > info.crush) wrong.push(`${at}/info.ts: knock has to be lower than crush`);
     return wrong;
   }));
@@ -93,7 +94,7 @@ test("every mode is complete and in the list", async () => {
   report([
     ...files.filter((f) => !listed.includes(f)).map((f) => `modes/${f}.ts is not in modes/list.ts. Add this line at the end of the list:  import ${f} from "./${f}"; MODES.push(${f});`),
     ...listed.flatMap((f, i) => (MODES[i]?.id === f ? [] : [`modes/${f}.ts says  id: "${MODES[i]?.id}"  but the file is called ${f}. They have to be the same.`])),
-    ...MODES.flatMap((m) => (["name", "text"] as const).filter((n) => !m[n]).map((n) => `modes/${m.id}.ts has no ${n}`)),
+    ...MODES.flatMap((m) => (["name", "text", "tip"] as const).filter((n) => !m[n]).map((n) => `modes/${m.id}.ts has no ${n}`)),
     ...MODES.filter((m) => Array.from({ length: MAX_PLAYERS }, (_, i) => [m.zombies(i + 1, false), m.zombies(i + 1, true)]).flat().some((n) => !(n > 0))).map((m) => `modes/${m.id}.ts: zombies has to give a number above 0 for 1 to ${MAX_PLAYERS} players`),
   ]);
   if (MODES[0].id !== "normal") report(["modes/list.ts: Normal has to be the first mode, because a new room starts with it"]);

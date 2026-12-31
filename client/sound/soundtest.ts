@@ -18,7 +18,7 @@ interface Scene { name: string; hint: string; seconds: number; step: (t: number,
 const once = (t: number, dt: number, when: number) => t > when - 1e-6 && t - dt <= when - 1e-6;
 /** The own car, seen from behind. v: m/s. */
 const own = (ears: Ears, type: string, v: number, pedal: number, push = 0) => { ears.me = 1; ears.pedal = pedal; ears.car({ id: 1, type, p: PLACE, q: fromYaw(0), v: [0, 0, v], slide: 0, push, down: true }); };
-const zombie = (id: number, kind: ZombieInfo, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: 1, spot: id % 4, speed: 2 });
+const zombie = (id: number, kind: ZombieInfo, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: 1, spot: id % 4, speed: 2, health: 1, limp: false });
 const ring = (n: number, near: number, far: number, st: number) => Array.from({ length: n }, (_, i) => { const a = i * 2.4, d = near + ((far - near) * ((i * 7) % n)) / n; return zombie(10 + i, i % 5 === 4 ? RUNNER : WALKER, st, Math.sin(a) * d, Math.cos(a) * d); });
 const trip = (c: CarInfo): Scene => {
   const speed = path([0, 0], [0.12, 0], [0.25, 13], [0.4, 22], [0.62, 32], [0.75, 24], [0.86, 8], [0.95, 0], [1, 0]), pedal = path([0, 0], [0.119, 0], [0.12, 1], [0.62, 1], [0.621, 0], [1, 0]);

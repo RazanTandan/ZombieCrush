@@ -53,7 +53,7 @@ function listen() {
   return { ears, calls, go, names: () => calls.map((c) => c.name) };
 }
 const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
-const zombie = (id: number, kind: ZombieInfo, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: 1, spot: 0, speed: 0 });
+const zombie = (id: number, kind: ZombieInfo, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: 1, spot: 0, speed: 0, health: 1, limp: false });
 const count = (names: string[], n: string) => names.filter((x) => x === n).length;
 
 test("growls only from known zombies, never from the exact place, and listening longer does not help", () => {

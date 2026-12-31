@@ -71,6 +71,7 @@ layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol; layout(locatio
 layout(location=3) in vec4 iPos; // x, y, z, yaw
 layout(location=4) in vec4 iPose; // step phase, step size, fallen (1 = on its back), arms raised (radians)
 layout(location=5) in vec4 iLook; // clothes colour, size
+layout(location=6) in float iHurt; // how much of its health is gone, in modes with health
 uniform mat4 uVP; out vec3 vW; flat out vec3 vC;
 vec3 tilt(vec3 p, float y, float a){ float c = cos(a), s = sin(a); p.y -= y; return vec3(p.x, p.y*c - p.z*s + y, p.y*s + p.z*c); }
 void main(){
@@ -81,6 +82,7 @@ void main(){
   p = tilt(p, 0., -iPose.z * 1.5); p.y += min(iPose.z, 1.) * .2;
   p *= iLook.w; float c = cos(iPos.w), s = sin(iPos.w);
   vW = vec3(p.x*c + p.z*s, p.y, p.z*c - p.x*s) + iPos.xyz; vC = mix(aCol.rgb, aCol.rgb*iLook.rgb, aCol.a); gl_Position = uVP * vec4(vW, 1.);
+  if (fract(sin(dot(floor(aPos * 23.), vec3(12.99, 78.23, 37.72)) + iLook.w * 91.) * 437.58) < iHurt * .5) vC = mix(vC, vec3(.17,.08,.07), aCol.a > .5 ? .5 : .75); // dark stains, lighter on the shirt: red means runner
 }`;
 const FS = COMMON + `
 in vec3 vW; flat in vec3 vC; out vec4 o;
@@ -230,7 +232,7 @@ export class Renderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.limb), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuf);
-    for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(3 + i); gl.vertexAttribPointer(3 + i, 4, gl.FLOAT, false, 48, i * 16); gl.vertexAttribDivisor(3 + i, 1); }
+    for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(3 + i); gl.vertexAttribPointer(3 + i, i < 3 ? 4 : 1, gl.FLOAT, false, 52, i * 16); gl.vertexAttribDivisor(3 + i, 1); }
     gl.bindVertexArray(null);
   }
   private drawCrowd(n: number) { this.gl.bindVertexArray(this.crowdGeo!.vao); this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, this.crowdGeo!.count, n); }
@@ -251,7 +253,7 @@ export class Renderer {
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const V = view(eye, look), asp = w / h, t = Math.tan(fov / 2);
     this.vp = multiply(persp(fov, asp, 0.3, 1400), V); this.eye = eye;
-    if (crowdCount && !this.level.light) { gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuf); gl.bufferData(gl.ARRAY_BUFFER, crowd.subarray(0, crowdCount * 12), gl.DYNAMIC_DRAW); }
+    if (crowdCount && !this.level.light) { gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuf); gl.bufferData(gl.ARRAY_BUFFER, crowd.subarray(0, crowdCount * 13), gl.DYNAMIC_DRAW); }
     if (dustCount) { gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf); gl.bufferData(gl.ARRAY_BUFFER, dust.subarray(0, dustCount * SPECK), gl.DYNAMIC_DRAW); }
     if (this.level.light) {
       this.now = { casters, ground };

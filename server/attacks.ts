@@ -1,6 +1,6 @@
 // Quiet moments and big attacks: when the horde comes, for whom, and from where. Only in modes that have attacks: their numbers are in modes/.
 // What a zombie does on its way is in horde.ts.
-import { lerp, type Vec3 } from "../shared/math";
+import type { Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import type { AttackRules } from "../modes/list";
 import type { CarView, Zombie } from "./horde";
@@ -59,13 +59,7 @@ export class Attacks {
   /** One of these places, if possible behind a hill for everyone. */
   private pick(from: [number, number][], cars: CarView[]) {
     let at: [number, number] | undefined;
-    for (let t = 0; t < 5 && from.length; t++) { at = from[Math.floor(this.rand() * from.length)]; if (cars.every((c) => this.hill(c.p, at!))) break; }
+    for (let t = 0; t < 5 && from.length; t++) { at = from[Math.floor(this.rand() * from.length)]; const [x, z] = at, head: Vec3 = [x, this.world.ground(x, z).h + 1.7, z]; if (cars.every(({ p }) => !this.world.open([p[0], p[1] + 1.8, p[2]], head))) break; }
     return at;
-  }
-  /** Is there ground between a driver and somebody who stands there? */
-  private hill(p: Vec3, [x, z]: [number, number]) {
-    const top = this.world.ground(x, z).h + 1.7, n = Math.ceil(away(p, x, z) / 4);
-    for (let i = 1; i < n; i++) if (this.world.ground(lerp(p[0], x, i / n), lerp(p[2], z, i / n)).h > lerp(p[1] + 1.8, top, i / n)) return true;
-    return false;
   }
 }

@@ -29,7 +29,7 @@ export function advance(room: Room, now: number) {
   if (r.phase === "countdown" && now >= r.until) {
     const length = TEST_SECONDS ? TEST_SECONDS * 1000 : r.mins * 60000;
     room.round = { ...r, phase: "play", until: now + length, frenzy: Math.min(60000, length / 3) };
-    room.horde = new Horde(world, spots, now, Math.random, modeInfo(r.mode).attacks);
+    room.horde = new Horde(world, spots, now, Math.random, modeInfo(r.mode));
     for (const c of room.conns.values()) c.safeUntil = now + 3000;
     tellRound(room);
   } else if (r.phase === "play" && now >= r.until) {

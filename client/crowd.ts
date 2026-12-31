@@ -1,23 +1,27 @@
 // The zombies this player can see: smooth playback, animation and the bodies left after a hit.
 import { add, clamp, cross, dot, fromYaw, lerp, mul, norm, rotate, spin, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
-import { CHASE, DOWN, HOLD, SPOTS } from "../shared/zombies";
+import { CHASE, DOWN, HOLD, mood, SPOTS } from "../shared/zombies";
 import { ZOMBIES, type ZombieInfo } from "../zombies/list";
 import { ZOMBIE_MODELS } from "./graphics/models";
 import type { Actor, Stain } from "./graphics/undead";
 
-export interface Seen { id: number; kind: ZombieInfo; st: number; x: number; z: number; yaw: number; car: number; spot: number; speed: number }
+/** health: what is left of it, from 0 to 1. limp: it was hit in the leg a moment ago. In modes without health always 1 and false. */
+export interface Seen { id: number; kind: ZombieInfo; st: number; x: number; z: number; yaw: number; car: number; spot: number; speed: number; health: number; limp: boolean }
 interface Body { p: Vec3; v: Vec3; yaw: number; roll: number; spin: number; age: number; kind: ZombieInfo; id: number }
 /** The same body for Medium and High: a heavy doll that tumbles. p is its middle, w how fast it turns. */
 interface Doll { p: Vec3; v: Vec3; q: Quat; w: Vec3; age: number; rest: number; kind: ZombieInfo; id: number; fell: boolean }
-interface Look { phase: number; fall: number; held: number; bumped: number; down: boolean }
-export const STRIDE = 12, MAX_CROWD = 400; // numbers per drawn zombie, see the shader in gl.ts
+/** hit: when it last lost health on this screen, health: how much it had left then. */
+interface Look { phase: number; fall: number; held: number; bumped: number; down: boolean; hit: number; health: number }
+export const STRIDE = 13, MAX_CROWD = 400, FLINCH = 380; // numbers per drawn zombie, see the shader in gl.ts; how many; how long a hit shows, in ms
 const near = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 
 export class Crowd {
   data = new Float32Array(MAX_CROWD * STRIDE); count = 0;
   /** The same zombies for Medium and High, with more to go on for their movements. */
   actors: Actor[] = []; stains: Stain[] = []; /** Places where a body just hit the ground: loop.ts makes dust there. */ puffs: { p: Vec3; v: Vec3; size: number }[] = []; private dolls: Doll[] = [];
+  /** This mode has health: bodies get dark stains. net.ts sets it. */
+  wounds = false;
   private snaps: { at: number; z: Map<number, Seen> }[] = [];
   private looks = new Map<number, Look>();
   private gone = new Map<number, number>(); // crushed on this screen: hidden until this time
@@ -29,12 +33,14 @@ export class Crowd {
     if (last && at <= last.at) return;
     const z = new Map<number, Seen>();
     for (let i = 0; i + 6 < w.length; i += 7)
-      z.set(w[i], { id: w[i], kind: ZOMBIES[w[i + 1] >> 3] ?? ZOMBIES[0], st: w[i + 1] & 7, x: w[i + 2] / 10, z: w[i + 3] / 10, yaw: (w[i + 4] / 64) * Math.PI * 2, car: w[i + 5], spot: w[i + 6], speed: 0 });
+      z.set(w[i], { id: w[i], kind: ZOMBIES[w[i + 1] >> 3] ?? ZOMBIES[0], st: w[i + 1] & 7, x: w[i + 2] / 10, z: w[i + 3] / 10, yaw: ((w[i + 4] & 63) / 64) * Math.PI * 2, car: w[i + 5], spot: w[i + 6], speed: 0, limp: !!(w[i + 4] & 64), health: 1 - (w[i + 4] >> 7) / 255 });
     this.snaps.push({ at, z }); if (this.snaps.length > 12) this.snaps.shift();
   }
   /** Weight of the zombies hanging on a car, from the newest message. */
   load(car: number) { let w = 0; for (const z of this.snaps.at(-1)?.z.values() ?? []) if (z.st === HOLD && z.car === car) w += z.kind.weight; return w; }
-  look(id: number) { let l = this.looks.get(id); if (!l) this.looks.set(id, l = { phase: id * 1.7, fall: 0, held: -1e9, bumped: -1e9, down: true }); return l; }
+  /** How much health it has left, from the newest message. */
+  health(id: number) { return this.snaps.at(-1)?.z.get(id)?.health ?? 1; }
+  look(id: number) { let l = this.looks.get(id); if (!l) this.looks.set(id, l = { phase: id * 1.7, fall: 0, held: -1e9, bumped: -1e9, down: true, hit: -1e9, health: -1 }); return l; }
   hidden(id: number, now: number) { return (this.gone.get(id) ?? 0) > now; }
 
   /** Where every zombie was at server time t. */
@@ -89,32 +95,34 @@ export class Crowd {
     b.rest = clamp(b.rest + (touching && Math.hypot(...b.v) < 2.2 ? 2.5 : -1) * dt, 0, 1);
   }
 
-  private put(p: Vec3, yaw: number, phase: number, stride: number, fall: number, arms: number, id: number, kind: ZombieInfo, shrink = 1) {
+  private put(p: Vec3, yaw: number, phase: number, stride: number, fall: number, arms: number, id: number, kind: ZombieInfo, hurt: number, shrink = 1) {
     if (this.count >= MAX_CROWD) return;
     const shirts = ZOMBIE_MODELS[kind.id].plainShirts, cloth = shirts[id % shirts.length];
     const size = kind.scale * (kind.big ? 1 : 0.94 + (id % 7) * 0.02) * shrink;
-    this.data.set([p[0], p[1], p[2], yaw, phase, stride, fall, arms, ...cloth, size], this.count++ * STRIDE);
+    this.data.set([p[0], p[1], p[2], yaw, phase, stride, fall, arms, ...cloth, size, hurt], this.count++ * STRIDE);
   }
 
   /** Fills the draw list. pose: where a car is on this screen, for the zombies hanging on it. */
   animate(seen: Seen[], now: number, dt: number, world: World, pose: (car: number) => { p: Vec3; q: Quat } | null) {
     this.count = 0; this.actors = []; this.puffs = [];
+    const dead = this.wounds ? 1 : 0;
     for (const s of seen) {
       if (this.hidden(s.id, now)) continue;
-      const l = this.look(s.id), k = s.kind, car = s.st === HOLD ? pose(s.car) : null;
+      const l = this.look(s.id), k = s.kind, hurt = 1 - s.health, angry = mood(k, s.health) === "angry", car = s.st === HOLD ? pose(s.car) : null;
       l.fall = clamp(l.fall + (s.st === DOWN ? 7 : -2.5) * dt, 0, 1);
       if (s.st === HOLD) l.held = now;
+      if (s.health < l.health - 0.002 && now - l.hit > FLINCH) l.hit = now; l.health = s.health; const flinch = Math.max(0, 1 - (now - l.hit) / FLINCH);
       if (s.st === DOWN && !l.down) this.puffs.push({ p: [s.x, world.ground(s.x, s.z).h, s.z], v: [0, 0, 0], size: k.scale }); l.down = s.st === DOWN;
       if (car) {
         const [sx, sz] = SPOTS[s.spot], o = rotate(car.q, [sx, -0.55 - (k.big ? 0.3 : 0), sz]);
         l.phase += dt * 14;
-        this.put(add(car.p, o), Math.atan2(-o[0], -o[2]), l.phase, 0.45, 0, 1.35, s.id, s.kind);
-        this.actors.push({ id: s.id, kind: s.kind, st: HOLD, p: add(car.p, o), yaw: Math.atan2(-o[0], -o[2]), speed: 0, fall: 0, age: -1, rest: 0, q: null });
+        this.put(add(car.p, o), Math.atan2(-o[0], -o[2]), l.phase, 0.45, 0, 1.35, s.id, s.kind, hurt);
+        this.actors.push({ id: s.id, kind: s.kind, st: HOLD, p: add(car.p, o), yaw: Math.atan2(-o[0], -o[2]), speed: 0, fall: 0, age: -1, rest: 0, q: null, hurt, flinch, limp: s.limp, angry });
         continue;
       }
       l.phase += (s.speed / k.scale) * dt * 2.6 + dt * 0.8;
-      this.put([s.x, world.ground(s.x, s.z).h - 0.03, s.z], s.yaw, l.phase, l.fall ? 0.25 : Math.min(0.95, 0.12 + s.speed * 0.13), l.fall, s.st === CHASE ? 1.45 : 0.35, s.id, s.kind);
-      this.actors.push({ id: s.id, kind: s.kind, st: s.st, p: [s.x, world.ground(s.x, s.z).h - 0.02, s.z], yaw: s.yaw, speed: s.speed, fall: l.fall, age: -1, rest: 0, q: null, slope: l.fall ? this.slope(world, s, 1.7 * k.scale) : undefined });
+      this.put([s.x, world.ground(s.x, s.z).h - 0.03, s.z], s.yaw, l.phase, l.fall ? 0.25 : Math.min(0.95, 0.12 + s.speed * 0.13), Math.max(l.fall, flinch * 0.16), angry ? 2.1 : s.st === CHASE ? 1.45 : 0.35, s.id, s.kind, hurt);
+      this.actors.push({ id: s.id, kind: s.kind, st: s.st, p: [s.x, world.ground(s.x, s.z).h - 0.02, s.z], yaw: s.yaw, speed: s.speed, fall: l.fall, age: -1, rest: 0, q: null, hurt, flinch, limp: s.limp, angry, slope: l.fall ? this.slope(world, s, 1.7 * k.scale) : undefined });
     }
     this.bodies = this.bodies.filter((b) => {
       b.age += dt; b.v[1] -= 16 * dt;
@@ -125,13 +133,13 @@ export class Crowd {
         if (!b.v[1]) { b.spin = 0; b.roll = 1; }
       }
       const life = b.kind.big ? 4 : 2.2;
-      this.put(b.p, b.yaw, b.id, 0.7, b.roll, 0.9, b.id, b.kind, Math.min(1, (life - b.age) * 3));
+      this.put(b.p, b.yaw, b.id, 0.7, b.roll, 0.9, b.id, b.kind, dead, Math.min(1, (life - b.age) * 3));
       return b.age < life;
     });
     this.dolls = this.dolls.filter((b) => {
       b.age += dt; const n = Math.ceil(dt / 0.009); for (let i = 0; i < n; i++) this.tumble(b, dt / n, world);
       const life = b.kind.big ? 6 : 3.6, sink = Math.max(0, b.age - life + 0.9); // then it sinks into the dust
-      this.actors.push({ id: b.id, kind: b.kind, st: DOWN, p: add(b.p, [0, -sink * 0.55 * b.kind.scale, 0]), yaw: 0, speed: 0, fall: 0, age: b.age, rest: b.rest, q: b.q }); return b.age < life;
+      this.actors.push({ id: b.id, kind: b.kind, st: DOWN, p: add(b.p, [0, -sink * 0.55 * b.kind.scale, 0]), yaw: 0, speed: 0, fall: 0, age: b.age, rest: b.rest, q: b.q, hurt: dead, flinch: 0, limp: false, angry: false }); return b.age < life;
     });
     this.stains = this.stains.filter((s) => (s.age += dt) < 30);
     if (this.gone.size > 60) for (const [id, t] of this.gone) if (t < now - 5000) this.gone.delete(id);

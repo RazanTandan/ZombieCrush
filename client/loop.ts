@@ -3,6 +3,7 @@ import { forwardSpeed, WHEEL_R, type Other } from "../shared/car";
 import type { Vec3 } from "../shared/math";
 import { COLORS } from "../shared/protocol";
 import type { World } from "../shared/world";
+import { modeInfo } from "../modes/list";
 import { ZOMBIE_DELAY } from "../shared/zombies";
 import type { Camera } from "./camera";
 import type { Controls } from "./controls";
@@ -10,6 +11,7 @@ import type { CarDrawer } from "./drawcar";
 import type { Dust } from "./graphics/dust";
 import type { Draw, Renderer } from "./graphics/gl";
 import { hex } from "./graphics/mesh";
+import type { HealthBars } from "./healthbars";
 import type { Quality } from "./graphics/tune";
 import type { Menu } from "./menu";
 import type { Minimap } from "./minimap";
@@ -22,13 +24,13 @@ import type { Ears } from "./sound/ears";
 
 /** All parts of the game. main.ts makes them. ground and props: the island and everything that stands on it. */
 export interface Game {
-  world: World; net: Net; menu: Menu; ui: RoundUi; controls: Controls; my: MyCar; camera: Camera; map: Minimap; tags: NameTags;
+  world: World; net: Net; menu: Menu; ui: RoundUi; controls: Controls; my: MyCar; camera: Camera; map: Minimap; tags: NameTags; bars: HealthBars;
   R: Renderer; quality: Quality; ground: Draw; props: Draw; cars: CarDrawer; dust: Dust; ears: Ears;
 }
 
 const PAINTS = COLORS.map(hex);
 
-export function run({ world, net, menu, ui, controls, my, camera, map, tags, R, quality, ground, props, cars, dust, ears }: Game) {
+export function run({ world, net, menu, ui, controls, my, camera, map, tags, bars, R, quality, ground, props, cars, dust, ears }: Game) {
   const { crowd } = net; let last = performance.now(), hud = 0; // hud: when the numbers on the screen are due again
 
   function frame(now: number) {
@@ -71,6 +73,7 @@ export function run({ world, net, menu, ui, controls, my, camera, map, tags, R, 
     // What is written on the screen. Names move with every picture, the rest changes 15 times a second.
     if (!playing) return;
     for (const o of friends) { const pl = net.players.find((x) => x.id === o.id); if (pl) tags.draw(pl, o.p); }
+    bars.draw(modeInfo(net.round.mode).health ? zombies.filter((z) => z.kind.tough && !crowd.hidden(z.id, now)) : [], eye);
     if (now <= hud) return; hud = now + 66;
     tags.leaders = ui.leaders(); ui.tick(net.now());
     $("grab").hidden = !load;

@@ -25,14 +25,14 @@ export function move(room: Room, c: Conn, s: unknown, reset: boolean, now: numbe
   const u = unpack(c.state), was = c.v;
   c.p = u.p; c.q = u.q; c.v = u.v;
   if (jumped) {
-    c.steps = []; c.speed = c.swerve = 0; c.safeUntil = Math.max(c.safeUntil, now + 2500);
+    c.steps = []; c.speed = c.before = c.swerve = 0; c.safeUntil = Math.max(c.safeUntil, now + 2500);
     room.horde?.release(c.id, now);
     return;
   }
   // The speed must match the distance really driven, so a fake speed can't crush anything.
   c.steps.push(d); if (c.steps.length > 4) c.steps.shift();
   const driven = c.steps.reduce((a, b) => a + b, 0) / c.steps.length * SEND_HZ, v = Math.hypot(...c.v);
-  c.speed = Math.min(v, driven * 1.3 + 3);
+  c.before = c.speed; c.speed = Math.min(v, driven * 1.3 + 3);
   const old = Math.hypot(was[0], was[2]), turn = old > 4 && v > 4 ? Math.abs(Math.atan2(was[0] * c.v[2] - was[2] * c.v[0], was[0] * c.v[0] + was[2] * c.v[2])) : 0;
   c.swerve += (turn * SEND_HZ * c.speed - c.swerve) * 0.35; // sideways pull, in m/s²
   return from;

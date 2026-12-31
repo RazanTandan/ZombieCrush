@@ -10,10 +10,14 @@ export interface ModeInfo {
   name: string;
   /** What you do in it, in one short sentence. */
   text: string;
+  /** How to play it, in one line below the keys. */
+  tip: string;
   /** How many zombies there are at most. frenzy: it is the wild last part of a round. */
   zombies(players: number, frenzy: boolean): number;
   /** Quiet moments and big attacks. Without this line zombies stay near their hiding places until a car comes close. */
   attacks?: AttackRules;
+  /** Zombies have health and die when it is gone. Without this line one fast hit with a car is enough. How much each type has is in its info.ts. */
+  health?: HealthRules;
   /** For hundreds of zombies: the server moves them 10 times a second instead of 20, as often as players hear about them, and sends them as a few bytes instead of text. That takes half the work and a third of the data. */
   huge?: boolean;
 }
@@ -27,6 +31,18 @@ export interface AttackRules {
   group: [number, number];
   /** A new group appears at least near away from every car. In an attack it is at most far away from the one it goes for, and everyone who is closer than that joins in. */
   near: number; far: number;
+}
+
+/** Speeds are in m/s, times in seconds. */
+export interface HealthRules {
+  /** Everyone has this many times the health in their info.ts. */
+  times: number;
+  /** A hit in the head does this many times the damage. */
+  head: number;
+  /** A hit in the leg: how fast it still is (0.45 is less than half as fast), and for how long. */
+  leg: { pace: number; time: number };
+  /** The damage of a car: [speed, damage], from slow to fast, and in between for speeds in between. Slower than the first one does nothing. */
+  ram: [number, number][];
 }
 
 /** One line for every mode. */

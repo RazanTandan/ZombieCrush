@@ -2,7 +2,7 @@
 // Usage, after "npm run build":  npx tsx test/timings.ts <label> [low,medium,high] [fast|slow] [picture folder]
 // Everyone follows the same track every time, and all times are averages over a whole lap, so two runs can be compared.
 // ONLY_PARTS=1 stops after the times per part, for trying things out quickly.
-// HORDE=316 takes as many zombies as the final minute of Battlefield has.
+// HORDE=316 takes as many zombies as the final minute of Battlefield has, in its mode and half of them hurt.
 // PROFILE=1 shows only where our own code on the processor spends its time: milliseconds for each picture, by function.
 // SLIDE=1 lets all 6 cars slide sideways in a ring the whole time: the most smoke there can be.
 // The graphics chip's own clock is read for every part of the picture. "slow" uses the laptop's built-in graphics chip.
@@ -34,14 +34,14 @@ const SLIDE = !!process.env.SLIDE, RING = 11, SPEED = 13;
 const slid = (t: number, i: number) => { const a = (t * SPEED) / RING + i * 1.047, x = mid.x + Math.sin(a) * RING, z = mid.z + Math.cos(a) * RING; return pack([x, world.ground(x, z).h + 0.85, z], fromYaw(a + 2.4), [Math.cos(a) * SPEED, 0, -Math.sin(a) * SPEED], 0.3, 1) as number[]; };
 const t0 = Date.now(), at = (t: number) => ride[Math.min(ride.length - 1, Math.floor(t * 20) + 80)], players = Array.from({ length: 6 }, (_, i) => ({ name: i ? "Friend " + i : "You", color: i, car: CARS[i % CARS.length].id, kills: i }));
 const server = await stage({
-  players, left: 75,
+  players, left: 75, mode: MANY > 106 ? "battlefield" : "normal",
   scene: () => {
     const t = (Date.now() - t0) / 1000;
     return {
       cars: players.slice(1).map((_, i): [number, number[]] => [i + 2, SLIDE ? slid(t, i + 1) : at(t + [0.75, 1.3, 1.9, -0.9, 3][i])]),
       z: horde.flatMap(({ a, r, kind }, i) => { // they walk in circles around the cars
         const speed = i < NEAR ? 4 : 1.2, b = a + (((i & 1) * 2 - 1) * t * speed) / r, x = mid.x + Math.sin(b) * r, z = mid.z + Math.cos(b) * r;
-        return [i + 1, ZOMBIES.indexOf(kind) * 8 + (i < NEAR ? CHASE : WANDER), Math.round(x * 10), Math.round(z * 10), Math.round(((b + ((i & 1) * 2 - 1) * 1.57) / 6.2832) * 64) & 63, 0, 0];
+        return [i + 1, ZOMBIES.indexOf(kind) * 8 + (i < NEAR ? CHASE : WANDER), Math.round(x * 10), Math.round(z * 10), (Math.round(((b + ((i & 1) * 2 - 1) * 1.57) / 6.2832) * 64) & 63) + (MANY > 106 && i & 1 ? 128 * (30 + (i * 37) % 200) : 0), 0, 0];
       }),
     };
   },

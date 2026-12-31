@@ -117,6 +117,13 @@ export class World {
   }
   roadDist(x: number, z: number) { const p = this.nearestRoad(x, z); return Math.hypot(p.x - x, p.z - z); }
 
+  /** Can you look from one point to the other over the hills? Trees and houses don't count. */
+  open(a: Vec3, b: Vec3) {
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 4);
+    for (let i = 1; i < n; i++) if (this.ground(lerp(a[0], b[0], i / n), lerp(a[2], b[2], i / n)).h > lerp(a[1], b[1], i / n)) return false;
+    return true;
+  }
+
   /** Start line for player slot 0..5: staggered on the main road. */
   spawn(slot: number): { p: Vec3; yaw: number } {
     const r = this.roads[6 + Math.floor(slot / 2) * 5], side = slot % 2 ? 1.9 : -1.9;

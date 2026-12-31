@@ -37,11 +37,12 @@ export type ToClient =
   | { t: "pong"; at: number }
   | { t: "error"; msg: string };
 
-/** Nearby zombies as bytes: 8 for each one, and 3 more if it hangs on a car. at: the server's time. list: see Horde.wire. */
+/** Nearby zombies as bytes: 8 for each one, 1 more if it has lost health, and 3 more if it hangs on a car. at: the server's time. list: see Horde.wire. */
 export function packCrowd(at: number, list: number[]): Uint8Array {
-  const d = new DataView(new ArrayBuffer(8 + (list.length / 7) * 11)); let o = 8; d.setFloat64(0, at);
+  const d = new DataView(new ArrayBuffer(8 + (list.length / 7) * 12)); let o = 8; d.setFloat64(0, at);
   for (let i = 0; i < list.length; i += 7) {
-    d.setUint16(o, list[i]); d.setUint8(o + 2, list[i + 1]); d.setUint8(o + 3, list[i + 4]); d.setInt16(o + 4, list[i + 2]); d.setInt16(o + 6, list[i + 3]); o += 8;
+    d.setUint16(o, list[i]); d.setUint8(o + 2, list[i + 1]); d.setUint8(o + 3, Math.min(list[i + 4], 128 + (list[i + 4] & 127))); d.setInt16(o + 4, list[i + 2]); d.setInt16(o + 6, list[i + 3]); o += 8;
+    if (list[i + 4] > 127) d.setUint8(o++, list[i + 4] >> 7);
     if (list[i + 5]) { d.setUint16(o, list[i + 5]); d.setUint8(o + 2, list[i + 6]); o += 3; }
   }
   return new Uint8Array(d.buffer, 0, o);
@@ -49,8 +50,8 @@ export function packCrowd(at: number, list: number[]): Uint8Array {
 export function unpackCrowd(b: ArrayBuffer): { at: number; list: number[] } {
   const d = new DataView(b), list: number[] = []; let o = 8;
   while (o < b.byteLength) {
-    const what = d.getUint8(o + 2), held = (what & 7) === 3; // 3: HOLD in zombies.ts
-    list.push(d.getUint16(o), what, d.getInt16(o + 4), d.getInt16(o + 6), d.getUint8(o + 3), held ? d.getUint16(o + 8) : 0, held ? d.getUint8(o + 10) : 0); o += held ? 11 : 8;
+    const what = d.getUint8(o + 2), look = d.getUint8(o + 3), hurt = look > 127 ? 1 : 0, more = o + 8 + hurt, held = (what & 7) === 3; // 3: HOLD in zombies.ts
+    list.push(d.getUint16(o), what, d.getInt16(o + 4), d.getInt16(o + 6), hurt ? (look & 127) + 128 * d.getUint8(o + 8) : look, held ? d.getUint16(more) : 0, held ? d.getUint8(more + 2) : 0); o = more + (held ? 3 : 0);
   }
   return { at: d.getFloat64(0), list };
 }

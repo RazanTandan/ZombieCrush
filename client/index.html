@@ -44,6 +44,7 @@
   #players { list-style:none; padding:0; margin-top:14px; display:grid; gap:5px; }
   #players li { display:flex; align-items:center; } #players b { margin-left:10px; font:400 20px/1 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
   .crown { margin-left:6px; color:#ffd23e; font-size:19px; line-height:1; }
+  .bar { position:absolute; left:0; top:0; height:7px; padding:1px; background:rgba(28,21,17,.72); border-radius:2px; will-change:transform; } .bar i { display:block; height:100%; background:#e9dcc3; border-radius:1px; } .bar.angry i { background:#ff5a2e; }
   .tag.lead::before { content:"♛ "; color:#ffd23e; }
   #clock { top:12px; left:50%; transform:translateX(-50%); font:400 54px/1 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
   #clock.hot { color:#ff7a4d; }
@@ -106,7 +107,7 @@
     <p id="wait"></p></div>
   <div id="speed"><span id="kmh">0</span> km/h</div>
   <div id="ping"></div>
-  <div id="help" hidden>W A S D or arrow keys to drive. Space: handbrake. C: look back. R: back to the road. M: sound on or off.<br>Drift: steer, tap Space, then keep W pressed. Let go of W to end it.<br>Hit zombies at 36 km/h or more to crush them. Slow down and they grab you.</div>
+  <div id="help" hidden>W A S D or arrow keys to drive. Space: handbrake. C: look back. R: back to the road. M: sound on or off.<br>Drift: steer, tap Space, then keep W pressed. Let go of W to end it.<br><span id="tip"></span></div>
   <div id="lost" hidden>Connection lost. Reconnecting…</div>
 </div>
 <script src="/game.js"></script>

@@ -30,6 +30,10 @@ export interface ZombieInfo {
   crush: number; knock: number;
   /** The speed that crushes it while it lies on the ground. Without this line it is the same as crush. */
   crushDown?: number;
+  /** How much damage it takes, in modes in which zombies have health. The mode multiplies it. In the other modes one fast hit is enough. */
+  health: number;
+  /** In modes with health: a tough one feels only a part of a car's damage (ram: 0.25 is a quarter), falls over only at its crush speed, and a hit in the head or leg is like any other. Below half of its health it gets slower, below a quarter angry and fast: slow and angry say how fast compared with speed. */
+  tough?: { ram: number; slow: number; angry: number };
   /** How many kills it counts as. */
   worth: number;
   /** How much it drags on a car. All zombies on one car together can weigh 4. */

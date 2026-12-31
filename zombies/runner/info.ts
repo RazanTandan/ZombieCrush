@@ -5,6 +5,6 @@ export default {
   name: "Runner",
   share: 0.22,
   r: 0.42, scale: 0.96, speed: 8, dodges: true,
-  crush: 10, knock: 3, worth: 1, weight: 1, grip: 0.8,
+  crush: 10, knock: 3, health: 70, worth: 1, weight: 1, grip: 0.8,
   voice: { call: ["screech", -3], death: ["runner", -3] },
 } satisfies ZombieInfo;

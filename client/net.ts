@@ -1,6 +1,6 @@
 // Connection to the server, plus smooth playback of the other players' cars.
 import { add, lerp, mul, nlerp, type Quat, type Vec3 } from "../shared/math";
-import { MODES } from "../modes/list";
+import { modeInfo, MODES } from "../modes/list";
 import { fastest } from "../shared/car";
 import { unpack, unpackCrowd, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
 import { Crowd } from "./crowd";
@@ -105,7 +105,7 @@ export class Net {
         this.remotes.get(id)!.push(m.at, s);
       }
     } else if (m.t === "round") {
-      this.sync(m.at); const was = this.round.phase; this.round = m.round; this.onRound(was);
+      this.sync(m.at); const was = this.round.phase; this.round = m.round; this.crowd.wounds = !!modeInfo(m.round.mode).health; this.onRound(was);
     } else if (m.t === "hit") {
       const p = this.players.find((x) => x.id === m.by); if (p) p.kills = m.kills;
       this.onHit(m);

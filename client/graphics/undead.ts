@@ -24,8 +24,8 @@ export interface ZombieModel {
   runs?: boolean;
 }
 
-/** One zombie on this screen. fall: 1 = lying down. age: seconds since it was crushed, or -1. q: how a crushed body lies in the air, p is then its middle. slope: which way is up from the ground, for those who lie on it. */
-export interface Actor { id: number; kind: ZombieInfo; st: number; p: Vec3; yaw: number; speed: number; fall: number; age: number; rest: number; q: Quat | null; slope?: Vec3 }
+/** One zombie on this screen. fall: 1 = lying down. age: seconds since it was crushed, or -1. q: how a crushed body lies in the air, p is then its middle. slope: which way is up from the ground, for those who lie on it. In modes with health: hurt is how much of its health is gone (0 to 1), flinch goes from 1 to 0 after a hit, limp means it was hit in the leg. */
+export interface Actor { id: number; kind: ZombieInfo; st: number; p: Vec3; yaw: number; speed: number; fall: number; age: number; rest: number; q: Quat | null; slope?: Vec3; hurt: number; flinch: number; limp: boolean; angry: boolean }
 /** A dark patch on the ground where a zombie was crushed. */
 export interface Stain { x: number; z: number; size: number; age: number }
 export interface Horde { actors: Actor[]; stains: Stain[] }
@@ -126,8 +126,9 @@ function act(a: Actor, s: Memory, time: number) {
     for (const k of [0, 1]) { const o = k ? -1 : 1, hit = Math.pow(Math.max(0, sin(q + k * Math.PI)), 3), kick = sin(q * 1.2 + k * Math.PI); set(ARM[k], -1.75 - 0.75 * hit, -o * 0.12, o * 0.12); set(FORE[k], -0.35 - 0.8 * hit); set(THIGH[k], -0.25 + along + 0.35 * kick, 0, -aside + o * 0.06); set(SHIN[k], 0.55 + 0.4 * kick + Math.abs(along) * 0.3); set(FOOT[k], 0.45); }
     return A;
   }
-  const v = a.speed / a.kind.scale, go = clamp(a.speed / 0.7, 0, 1), run = ZOMBIE_MODELS[a.kind.id].runs ? clamp((a.speed - 2.6) / 2.4, 0, 1) : 0, hunt = a.st === CHASE ? 1 : 0;
-  const swing = Math.asin(Math.min(0.78, (0.42 + 0.17 * v) / 1.72)) * go, ph = s.phase, lame = r0 < 0.5 ? 0 : 1, limp = (1 - run) * (big ? 0.1 : 0.2 + 0.6 * r1), beat = Math.cos(ph);
+  const weak = a.angry ? 0 : Math.max(a.limp ? 1 : 0, clamp((a.hurt - 0.35) * 2.2, 0, 1)); // hurt badly: drags one leg and bends over
+  const v = a.speed / a.kind.scale, go = clamp(a.speed / 0.7, 0, 1), run = ZOMBIE_MODELS[a.kind.id].runs || a.angry ? clamp((a.speed - 2.6) / 2.4, 0, 1) * (1 - 0.6 * weak) : 0, hunt = a.st === CHASE ? 1 : 0;
+  const swing = Math.asin(Math.min(0.78, (0.42 + 0.17 * v) / 1.72)) * go, ph = s.phase, lame = r0 < 0.5 ? 0 : 1, limp = Math.max((1 - run) * (big ? 0.1 : 0.2 + 0.6 * r1), 1.1 * weak), beat = Math.cos(ph);
   set(HIPS, 0.05 + 0.12 * run, -0.12 * beat * go, 0.07 * sin(ph) * go + 0.05 * limp * go * sin(ph)); // hips and shoulders turn against each other
   set(BELLY, 0.06 + 0.16 * r2 + 0.2 * run, 0.1 * beat * go, -0.05 * sin(ph) * go + (r4 - 0.5) * 0.18); set(CHEST, 0.10 + 0.24 * r3 + 0.14 * run + 0.03 * sin(T * 1.7), 0.18 * beat * go, (r4 - 0.5) * 0.14 - 0.05 * sin(ph) * go);
   set(HEAD, -0.12 - 0.5 * (0.16 * r2 + 0.24 * r3 + 0.34 * run) - 0.1 * hunt + 0.09 * sin(T * 0.9), 0.22 * sin(T * 0.55) * (1 - hunt) + 0.08 * sin(T * 2.3), (r5 - 0.5) * 0.75 * (1 - 0.6 * run) + 0.1 * sin(T * 1.25 + ph * 0.5));
@@ -136,6 +137,11 @@ function act(a: Actor, s: Memory, time: number) {
     set(THIGH[k], th, 0, o * (0.03 + 0.05 * r3 + 0.16 * bad * lift * go)); set(SHIN[k], kn); set(FOOT[k], -(th + kn) * 0.8 + 0.4 * bad * lift + 0.45 * run * lift);
     const u = k ? r1 : r4, w = k ? r5 : r2, hang = [0.14 * Math.cos(f + Math.PI) * go - 0.08 + 0.1 * sin(T + k), o * (0.08 + 0.12 * u), -0.15 - 0.6 * w * w], reach = [-1.05 - 0.45 * u + 0.16 * sin(T * 2.4 + k * 2.1), o * 0.05, -0.12 - 0.5 * w + 0.2 * sin(T * 3.1 + k * 1.3)], pump = [-0.35 + 1.0 * Math.cos(f + Math.PI), o * 0.14, -1.25 - 0.3 * Math.cos(f)];
     const far = hunt * (1 - 0.72 * run), arm = [0, 1, 2].map((i) => (hang[i] * (1 - run) + pump[i] * run) * (1 - far) + reach[i] * far); set(ARM[k], arm[0], -o * 0.14 * far, arm[1] + (big ? o * 0.22 * (1 - far) : 0)); set(FORE[k], arm[2]);
+  }
+  if (weak) { A[BELLY * 3] += 0.32 * weak; A[BELLY * 3 + 2] += (lame ? -0.2 : 0.2) * weak; A[HEAD * 3 + 2] += (lame ? 0.35 : -0.35) * weak; }
+  if (a.flinch > 0) { // hit: the upper body is thrown back and to one side, the arms fly out, the knees give way
+    const f = a.flinch, o = r3 < 0.5 ? -1 : 1; A[BELLY * 3] -= 0.35 * f; A[CHEST * 3] -= 0.55 * f; A[CHEST * 3 + 1] += 0.7 * o * f; A[CHEST * 3 + 2] += 0.3 * o * f; A[HEAD * 3] -= 0.7 * f; A[HEAD * 3 + 1] -= 0.5 * o * f;
+    for (const k of [0, 1]) { A[ARM[k] * 3] += 0.5 * f; A[ARM[k] * 3 + 2] += (k ? -1 : 1) * 0.8 * f; A[THIGH[k] * 3] -= 0.3 * f; A[SHIN[k] * 3] += 0.6 * f; }
   }
   if (a.fall > 0) { // on the ground: limbs spread and twitching. On the way: arms thrown up, knees bent
     const f = a.fall, w = Math.sin(Math.PI * clamp(f, 0, 1)), g = f * f * (3 - 2 * f), t = T * 5, mixIn = (b: number, x: number, y: number, z: number) => { const at = b * 3; A[at] += (x - A[at]) * g; A[at + 1] += (y - A[at + 1]) * g; A[at + 2] += (z - A[at + 2]) * g; };
@@ -148,7 +154,7 @@ function act(a: Actor, s: Memory, time: number) {
 }
 
 // ---------- drawing ----------
-const WIDTH = BONES * 3 + 2, MAX = 400, NEAR = 18; // texture pixels per zombie; how many; how far the fine model is used, in metres
+const WIDTH = BONES * 3 + 3, MAX = 400, NEAR = 18; // texture pixels per zombie; how many; how far the fine model is used, in metres
 const POSE = `
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol; layout(location=2) in vec4 aNor; layout(location=3) in vec2 aBind;
 uniform mat4 uVP; uniform highp sampler2D uBones; uniform int uFrom;
@@ -164,10 +170,10 @@ const DEPTH_FS = `#version 300 es
 precision mediump float; void main(){}`;
 const VS = `#version 300 es
 precision highp float; precision highp int;` + POSE + `
-out vec3 vW, vN, vO; out float vRag; flat out vec4 vC, vCloth, vLook;
-void main(){ place(vW, vN); vO = aPos; vRag = aNor.w; vC = vec4(aCol.rgb, floor(aCol.a * 255. + .5)); vCloth = cell(${BONES * 3}); vLook = cell(${BONES * 3 + 1}); gl_Position = uVP * vec4(vW, 1.); }`;
+out vec3 vW, vN, vO; out float vRag; flat out vec4 vC, vCloth, vLook, vHurt;
+void main(){ place(vW, vN); vO = aPos; vRag = aNor.w; vC = vec4(aCol.rgb, floor(aCol.a * 255. + .5)); vCloth = cell(${BONES * 3}); vLook = cell(${BONES * 3 + 1}); vHurt = cell(${BONES * 3 + 2}); gl_Position = uVP * vec4(vW, 1.); }`;
 const FS = SHADE + SURF_GLSL + `
-in vec3 vW, vN, vO; in float vRag; flat in vec4 vC, vCloth, vLook; out vec4 o; // vCloth: shirt colour, seed. vLook: trousers colour, skin tone
+in vec3 vW, vN, vO; in float vRag; flat in vec4 vC, vCloth, vLook, vHurt; out vec4 o; // vCloth: shirt colour, seed. vLook: trousers colour, skin tone. vHurt: health that is gone, angry
 vec3 tint(vec3 c){ return pow(c, vec3(2.2)); }
 void main(){
   int m = int(vC.a); vec2 p = vec2(vO.x + vO.z * .8, vO.y) + vCloth.a * vec2(3.7, 1.3); vec4 k = texture(uSurf, vec3(p / .9, float(CLOUDS))), f = texture(uSurf, vec3(p.yx / .21, float(CLOUDS)));
@@ -194,8 +200,9 @@ void main(){
   }
   else if (m == ${SHOE}) { base = tint(vec3(.17,.13,.10)) * mix(.7, 1.5, k.r); base = mix(base, tint(vec3(.46,.37,.28)), smoothstep(.4, .65, f.g + .1)); }
   else if (m == ${HAIR}) { base = tint(mix(vec3(.13,.11,.10), vec3(.42,.40,.36), step(.72, fract(vCloth.a * 3.7)))) * mix(.5, 1.6, f.r); }
-  else if (m == ${EYE}) { base = tint(vec3(.80,.80,.62)); rough = .25; base *= .5; glow = vec3(.95,.80,.42) * (.16 + 1.1 * (1. - near)); }
+  else if (m == ${EYE}) { base = tint(vec3(.80,.80,.62)); rough = .25; base *= .5; glow = mix(vec3(.95,.80,.42), vec3(2.2,.20,.05), vHurt.y) * (.16 + vHurt.y * .5 + 1.1 * (1. - near)); }
   else { base = tint(vec3(.50,.43,.29)) * mix(.5, 1.1, f.r); rough = .5; }
+  if (vHurt.x > 0. && m <= ${PANTS}) { float from = mix(.72, .50, sqrt(vHurt.x)), wet = smoothstep(from, from + .05, k.b * .55 + f.r * .45); base = mix(base, tint(vec3(.17,.07,.06)), wet * .92); rough = mix(rough, .35, wet * near); } // dark wet stains, more of them the less health is left
   vec3 A = cross(dFdy(vW), n), B = cross(n, dFdx(vW)); float det = dot(dFdx(vW), A); if (det != 0.) n = normalize(n - ((A * px.x + B * py.x) * bump.x + (A * px.y + B * py.y) * bump.y) / det * near);
   float sun = max(dot(n, SUN), 0.) * sunlight(vW, flatN, n, dist), ao = occlusion();
   vec3 col = lit(base, n, -d, rough, vec3(.03), sun, ao * hollow, uBoost) + base * lamps(vW, n) + glow;
@@ -254,7 +261,7 @@ export class Undead {
         const g = look.grow, grow = b === CHEST ? g?.chest : b === HEAD ? g?.head : ARM.includes(b) ? g?.arms : THIGH.includes(b) ? g?.thighs : undefined;
         multiply(b ? W[PARENT[b]] : root, turn(JOINT[b], A[b * 3], A[b * 3 + 1], A[b * 3 + 2], L, grow), W[b]); D.set(W[b], (row * WIDTH + b * 3) * 4);
       }
-      const shirt = look.shirts[Math.floor(s.t[3] * (look.shirts.length - 0.01))], legs = TROUSERS[Math.floor(s.t[4] * 4.99)]; D.set([...shirt, s.t[1] * 0.9 + (a.id % 10) * 0.01, ...legs, s.t[2]], (row * WIDTH + BONES * 3) * 4);
+      const shirt = look.shirts[Math.floor(s.t[3] * (look.shirts.length - 0.01))], legs = TROUSERS[Math.floor(s.t[4] * 4.99)]; D.set([...shirt, s.t[1] * 0.9 + (a.id % 10) * 0.01, ...legs, s.t[2], a.hurt, a.angry ? 1 : 0, 0, 0], (row * WIDTH + BONES * 3) * 4);
     });
     if (this.known.size > 240) for (const [id, s] of this.known) if (s.seen < time - 3) this.known.delete(id);
     const gl = this.gl; if (this.count) { gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WIDTH, this.count, gl.RGBA, gl.FLOAT, D); }

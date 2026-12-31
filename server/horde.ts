@@ -3,12 +3,13 @@ import { clamp, lerp, rotate, unrotate, type Quat, type Vec3 } from "../shared/m
 import { HX, HZ } from "../shared/car";
 import { objectInfo } from "../objects/list";
 import type { World } from "../shared/world";
-import { CHASE, DOWN, GRAB_SPEED, HOLD, impact, MAX_HOLD, SEE, SPOTS, touches, WANDER } from "../shared/zombies";
-import type { AttackRules } from "../modes/list";
+import { CHASE, DOWN, GRAB_SPEED, HOLD, impact, MAX_HOLD, mood, ram, RAM_AGAIN, SEE, SPOTS, touches, WANDER } from "../shared/zombies";
+import type { ModeInfo } from "../modes/list";
 import { ZOMBIES, type ZombieInfo } from "../zombies/list";
 import { Attacks } from "./attacks";
 
-export interface CarView { id: number; p: Vec3; q: Quat; v: Vec3; speed: number; swerve: number; safeUntil: number }
+/** before: its speed one message ago. Every hit slows the car down at once in the player's browser, so the newest speed is already a bit too low. */
+export interface CarView { id: number; p: Vec3; q: Quat; v: Vec3; speed: number; before?: number; swerve: number; safeUntil: number }
 export interface Zombie {
   id: number; kind: ZombieInfo; st: number; x: number; z: number; yaw: number; vx: number; vz: number;
   home: [number, number]; goal: [number, number]; until: number; // until: end of the current state or walk
@@ -16,6 +17,8 @@ export interface Zombie {
   dodgeUntil: number; dodgeNext: number; dodge: [number, number];
   prey: number; // the car it goes for in an attack, however far away, or 0
   jam: number; // how far others pushed it in the last step, in metres
+  by: number; // the only car that can't hurt it until immune is over, or 0 for all cars
+  health: number; lame: number; stun: number; // only in modes with health: what is left, and until when a hit in the leg, or any hit, slows it down
   trail: [number, number, number][]; // recent [time, x, z], to check hits as the player saw them
 }
 export interface Hit { z: number; kind: ZombieInfo; worth: number }
@@ -38,24 +41,27 @@ export function hidingSpots(world: World): [number, number][] {
 }
 
 const MANY = 5000, first = new Int32Array(200 * 200), next = new Int32Array(MANY), cell = new Int32Array(MANY), near: number[] = []; // for separate()
+const STUN = 300; // ms: how long a hit makes a zombie stagger, in modes with health
 const ROOMY = 0.4, SLOW = 5; // in modes with attacks: how far two zombies move apart in one go, in metres, and how much slower one gets that was pushed
 
 export class Horde {
   list: Zombie[] = [];
   arrived: ZombieInfo[] = []; // rare ones that appeared in this tick, so the server can announce them
   private nextId = 1; private spawnAt = 0; private rare: { kind: ZombieInfo; at: number }[]; // at: when the next one comes
-  private attacks?: Attacks;
+  private attacks?: Attacks; private time = 0;
 
-  constructor(private world: World, private spots: [number, number][], now: number, private rand: () => number = Math.random, attacks?: AttackRules) {
+  constructor(private world: World, private spots: [number, number][], now: number, private rand: () => number = Math.random, private rules: Pick<ModeInfo, "attacks" | "health"> = {}) {
     this.rare = ZOMBIES.flatMap((kind) => (kind.rare ? [{ kind, at: now + kind.rare.first[0] * 1000 + rand() * ((kind.rare.first[1] - kind.rare.first[0]) * 1000) }] : []));
-    if (attacks) this.attacks = new Attacks(attacks, world, spots, now, rand);
+    if (rules.attacks) this.attacks = new Attacks(rules.attacks, world, spots, now, rand);
   }
 
   /** The type of a new zombie: by the share of each, and the first type for all the rest. */
   private pick() { let x = this.rand(); for (const k of ZOMBIES) if ((x -= k.share ?? 0) < 0) return k; return ZOMBIES[0]; }
+  /** The health of a new one. */
+  full(kind: ZombieInfo) { return kind.health * (this.rules.health?.times ?? 1); }
   add(kind: ZombieInfo, x: number, z: number): Zombie {
     const n: Zombie = { id: this.nextId++, kind, st: WANDER, x, z, yaw: this.rand() * 6.28, vx: 0, vz: 0, home: [x, z], goal: [x, z], until: 0, car: 0, spot: 0,
-      grip: 0, noGrab: 0, immune: 0, dodgeUntil: 0, dodgeNext: 0, dodge: [0, 0], prey: 0, jam: 0, trail: [] };
+      grip: 0, noGrab: 0, immune: 0, dodgeUntil: 0, dodgeNext: 0, dodge: [0, 0], prey: 0, jam: 0, by: 0, health: this.full(kind), lame: 0, stun: 0, trail: [] };
     this.list.push(n);
     return n;
   }
@@ -89,7 +95,7 @@ export class Horde {
   }
 
   tick(now: number, dt: number, cars: CarView[], target: number, frenzy: boolean) {
-    this.arrived = [];
+    this.arrived = []; this.time = now;
     if (this.attacks) this.reinforce(this.attacks, now, cars, target, frenzy);
     else if (now >= this.spawnAt || this.list.length < target * 0.6) {
       this.spawnAt = now + (frenzy ? 350 : 900);
@@ -98,7 +104,7 @@ export class Horde {
     for (const r of this.rare) {
       const next = now + r.kind.rare!.again * 1000;
       if (this.list.some((z) => z.kind === r.kind)) r.at = Math.max(r.at, next);
-      else if (now >= r.at) { this.group(cars, 1); this.list.at(-1)!.kind = r.kind; r.at = next; this.arrived.push(r.kind); }
+      else if (now >= r.at) { this.group(cars, 1); const z = this.list.at(-1)!; z.kind = r.kind; z.health = this.full(r.kind); r.at = next; this.arrived.push(r.kind); }
     }
     for (const z of this.list) {
       if (z.st === HOLD) this.hang(z, now, dt, cars); else this.walk(z, now, dt, cars, frenzy);
@@ -114,7 +120,7 @@ export class Horde {
 
   private fall(z: Zombie, now: number, vx: number, vz: number) {
     z.st = DOWN; z.car = 0; z.vx = vx; z.vz = vz; z.trail = [];
-    z.until = now + 2200; z.immune = now + 900; z.noGrab = now + 3500;
+    z.until = now + 2200; z.immune = now + 900; z.by = 0; z.noGrab = now + 3500;
   }
 
   private hang(z: Zombie, now: number, dt: number, cars: CarView[]) {
@@ -129,7 +135,7 @@ export class Horde {
   }
 
   private walk(z: Zombie, now: number, dt: number, cars: CarView[], frenzy: boolean) {
-    const k = z.kind, speed = k.speed * (frenzy ? 1.3 : 1);
+    const k = z.kind, speed = k.speed * (frenzy ? 1.3 : 1) * this.pace(z, now);
     if (z.st === DOWN) {
       z.vx *= 1 - 3 * dt; z.vz *= 1 - 3 * dt;
       if (now >= z.until) { z.st = WANDER; z.until = 0; }
@@ -146,8 +152,8 @@ export class Horde {
       const level = Math.abs(c.p[1] - this.world.ground(z.x, z.z).h) < 2.5;
       if (gap < 0.6 && level && c.speed < GRAB_SPEED && now > z.noGrab && now > c.safeUntil && this.grab(z, c)) return;
       tx = c.p[0] - z.x; tz = c.p[2] - z.z; want = gap < 0.3 ? 0 : speed;
-      if (this.attacks) { want *= Math.max(0.05, 1 - z.jam * SLOW); z.jam = 0; } // somebody is in the way: a big crowd doesn't walk into itself
-      if (k.dodges) this.dodge(z, c, now, -tx, -tz);
+      if (this.attacks && !k.big) { want *= Math.max(0.05, 1 - z.jam * SLOW); z.jam = 0; } // somebody is in the way: a big crowd doesn't walk into itself
+      if (k.dodges && now >= z.lame) this.dodge(z, c, now, -tx, -tz);
       if (now < z.dodgeUntil) { [tx, tz] = z.dodge; want = 9.5; }
     } else {
       if (z.st === CHASE || now >= z.until) {
@@ -170,6 +176,20 @@ export class Horde {
         z.x += o[0]; z.z += o[2];
       }
     }
+  }
+
+  /** How fast it is compared with a healthy one. Always 1 in modes without health. */
+  private pace(z: Zombie, now: number) {
+    const { health } = this.rules, { tough } = z.kind; if (!health) return 1;
+    const m = mood(z.kind, z.health / this.full(z.kind)); return (now < z.stun ? 0.25 : 1) * (now < z.lame ? health.leg.pace : 1) * (m ? tough![m] : 1);
+  }
+  /** Only in modes with health: a zombie is hit. Returns true if that kills it. Whoever calls this then takes it off the list. */
+  wound(z: Zombie, damage: number, part: "body" | "head" | "leg", now: number) {
+    const { head, leg } = this.rules.health!, { tough } = z.kind;
+    z.health -= damage * (part === "head" && !tough ? head : 1);
+    if (part === "leg" && !tough) z.lame = now + leg.time * 1000;
+    if (!tough || part === "body") z.stun = now + STUN;
+    return z.health <= 0;
   }
 
   private grab(z: Zombie, c: CarView) {
@@ -232,19 +252,25 @@ export class Horde {
   /** A car moved from `from` to where it is now. seenAt: the moment the driver's screen was showing. */
   strike(c: CarView, from: Vec3, seenAt: number, now: number): Hit[] {
     const hits: Hit[] = [], dist = Math.hypot(c.p[0] - from[0], c.p[2] - from[2]), steps = clamp(Math.ceil(dist), 1, 8), reach = 40 + dist; // much further than a zombie gets in the moment between now and seenAt
+    const { health } = this.rules, fast = Math.max(c.speed, c.before ?? 0), blow = (z: Zombie) => { // what the hit does: nothing, knock it over, or kill it
+      if (!health) { const what = impact(z.kind, z.st === DOWN, c.speed); return what === "knock" && z.st === DOWN ? null : what; }
+      const hit = ram(z.kind, health, fast); return hit && (z.health <= hit.damage ? "crush" : hit.falls ? "knock" : "stagger");
+    };
     const alive = (z: Zombie) => {
-      if (z.st === HOLD || now < z.immune || !z.trail.length) return true;
+      if (z.st === HOLD || (now < z.immune && (!z.by || z.by === c.id)) || !z.trail.length) return true;
       const [x, y] = this.rewind(z, seenAt);
       if (Math.hypot(x - c.p[0], y - c.p[2]) > 6 + dist) return true;
-      const what = impact(z.kind, z.st === DOWN, c.speed), h = this.world.ground(x, y).h;
-      if (!what || (what === "knock" && z.st === DOWN)) return true;
+      const what = blow(z), h = this.world.ground(x, y).h;
+      if (!what) return true;
       let hit = false;
       for (let i = 1; i <= steps && !hit; i++) hit = touches(c.p.map((v, j) => lerp(from[j], v, i / steps)) as Vec3, c.q, x, y, h, z.kind, 0.2);
       if (!hit) return true;
+      if (health) this.wound(z, ram(z.kind, health, fast)!.damage, "body", now);
+      if (what === "stagger") { z.immune = now + RAM_AGAIN; z.by = c.id; return true; }
       if (what === "crush") { hits.push({ z: z.id, kind: z.kind, worth: z.kind.worth }); return false; }
       const dx = z.x - c.p[0], dz = z.z - c.p[2], l = Math.hypot(dx, dz) || 1;
-      // Not immune: speeding up while still driving over it is a real crush.
-      const trail = z.trail; this.fall(z, now, c.v[0] * 0.9 + (dx / l) * 3, c.v[2] * 0.9 + (dz / l) * 3); z.trail = trail; z.immune = 0;
+      // Not immune without health: speeding up while still driving over it is a real crush.
+      const trail = z.trail; this.fall(z, now, c.v[0] * 0.9 + (dx / l) * 3, c.v[2] * 0.9 + (dz / l) * 3); z.trail = trail; z.immune = health ? now + RAM_AGAIN : 0; z.by = c.id;
       return true;
     };
     let dead = false; for (const z of this.list) if (Math.abs(z.x - c.p[0]) < reach && Math.abs(z.z - c.p[2]) < reach && !alive(z)) { dead = true; z.trail = []; }
@@ -258,11 +284,11 @@ export class Horde {
     return [lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
   }
 
-  /** The zombies near a point, as a compact list of numbers (7 per zombie). The type is its place in ZOMBIES here, because this is sent 10 times a second. */
+  /** The zombies near a point, as a compact list of numbers (7 per zombie). The type is its place in ZOMBIES here, because this is sent 10 times a second. The fifth number is where it looks (0 to 63), 64 more if it limps, and 128 more for every 255th of its health that is gone. */
   wire(p: Vec3): number[] {
     const out: number[] = [];
     for (const z of this.list) if (Math.hypot(z.x - p[0], z.z - p[2]) < SEE)
-      out.push(z.id, ZOMBIES.indexOf(z.kind) * 8 + z.st, Math.round(z.x * 10), Math.round(z.z * 10), Math.round((z.yaw / 6.2832) * 64) & 63, z.car, z.spot);
+      out.push(z.id, ZOMBIES.indexOf(z.kind) * 8 + z.st, Math.round(z.x * 10), Math.round(z.z * 10), (Math.round((z.yaw / 6.2832) * 64) & 63) + (this.time < z.lame ? 64 : 0) + 128 * Math.min(254, Math.ceil((1 - z.health / this.full(z.kind)) * 255)), z.car, z.spot);
     return out;
   }
 }

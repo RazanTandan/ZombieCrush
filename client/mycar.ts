@@ -4,7 +4,8 @@ import { newCar, STEP, stepCar, type Car, type Input, type Other } from "../shar
 import { lerp, nlerp, rotate, type Quat, type Vec3 } from "../shared/math";
 import { pack, SEND_HZ, unpack, type Wire } from "../shared/protocol";
 import type { World } from "../shared/world";
-import { DOWN, HOLD, impact, touches, ZOMBIE_DELAY } from "../shared/zombies";
+import { modeInfo } from "../modes/list";
+import { DOWN, HOLD, impact, ram, RAM_AGAIN, touches, ZOMBIE_DELAY } from "../shared/zombies";
 import type { Camera } from "./camera";
 import type { Seen } from "./crowd";
 import type { Dust } from "./graphics/dust";
@@ -80,16 +81,18 @@ export class MyCar {
 
   /** Shows a hit the moment it happens on this screen. The server confirms the kill a little later. */
   private hitZombies(seen: Seen[], now: number) {
-    const { car, world, dust, ears, net: { crowd } } = this, speed = Math.hypot(...car.v);
+    const { car, world, dust, ears, net: { crowd, round } } = this, speed = Math.hypot(...car.v), { health } = modeInfo(round.mode);
     for (const s of seen) {
       const l = crowd.look(s.id);
       if (s.st === HOLD || now - l.held < 1100 || crowd.hidden(s.id, now) || !touches(car.p, car.q, s.x, s.z, world.ground(s.x, s.z).h, s.kind)) continue;
-      const what = impact(s.kind, s.st === DOWN, speed);
+      const blow = health && ram(s.kind, health, speed); if (health && (!blow || now - l.bumped < RAM_AGAIN)) continue;
+      const what = !blow ? impact(s.kind, s.st === DOWN, speed) : blow.damage >= crowd.health(s.id) * s.kind.health * health!.times ? "crush" : "knock";
       if (what === "crush") {
         const p = crowd.crush(s.id, now, car.v, world, s);
         if (p) { dust.splat(p, car.v, s.kind); ears.crushed(p, s.kind, true); this.camera.jolt(s.kind.big ? 0.8 : 0.32); const k = s.kind.big ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
-      } else if (what === "knock" && s.st !== DOWN && now - l.bumped > 1500) {
-        l.bumped = now; const k = s.kind.big ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
+      } else if (what === "knock" && (blow || (s.st !== DOWN && now - l.bumped > 1500))) {
+        l.bumped = now; if (blow) { l.hit = now; this.camera.jolt(s.kind.big ? 0.5 : 0.14); }
+        const k = s.st === DOWN ? 0.96 : s.kind.big ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
       }
     }
   }

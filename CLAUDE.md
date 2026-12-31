@@ -27,7 +27,7 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 **How we work on it:** one part at a time. After each part run `npm test` and `npm run check`, show the owner, and wait for the OK. Commit only what the owner has approved. Don't push without asking.
 1. **Built and approved:** modes folder and mode choice
 2. **Built and approved:** three times the zombies, plain, with measurements
-3. Health, ramming damage and headshots
+3. **Built and approved:** health, ramming damage and headshots
 4. Gun: aiming, firing, magazine, reload and ammo crates
 5. Friends' guns, kills, assists and winner screen
 6. Realistic look and zombie reactions
@@ -45,7 +45,7 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 - **Sound:** a fourth one, GUN, with its own slider: only firing, reloading and an empty click. Free recordings, first on the `?sounds` page, in the game only after the owner's OK.
 - **Fair:** the server decides fire rate, ammo, reload, hits, damage and kills, and judges shots as the player saw them. Most damage gets the kill, other helpers an assist. Shots travel with the position messages.
 
-**Suggested by Claude, the owner has not answered yet (ask before building the gun):** your own gun can't hit zombies that hang on your car, only a friend's can.
+**Decided by the owner on 31 December 2026:** your own gun can't hit zombies that hang on your car, only a friend's can. So you still have to swerve, and friends have a reason to help.
 
 **Limits found before starting:**
 - Render's free plan gives a tenth of a processor: about 5 ms for each of the 20 ticks a second, for everything. So aim for under 2 ms on the owner's PC. Today's code needs 0.5 ms for 315 zombies there.
@@ -57,7 +57,16 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 - `huge` in the mode: the server moves the zombies 10 times a second instead of 20, and sends them as bytes (`packCrowd` in `shared/protocol.ts`, 8 for each zombie, 22 as text). Normal still gets text, 20 steps a second and its old way of adding zombies.
 - `separate()` in `server/horde.ts` uses a grid, in every mode, with exactly the same result as before. With attacks, zombies also slow down when somebody is in the way: without that they melted into each other around a car that stands still.
 
-**Measured on 31 December 2026.** Server: 6 simulated players standing next to each other, so the whole horde comes to all of them (the worst case), in Linux on the owner's PC with a tenth of a processor, wild part of the round:
+**How health works (part 3).** All numbers for everyone are in `health` in `modes/battlefield.ts`, those of one type in its `info.ts` (`health`, and `tough` for the giant). A mode without `health` has none: one fast hit kills, as in Normal.
+- `ram()` in `shared/zombies.ts`: the damage of a car. The browser uses the same one to show a kill at once, and only when it is sure. `wound()` in `server/horde.ts` takes health away: the gun of part 4 has to call it with "head", "leg" or "body".
+- One pass of a car is one hit: the same car can hurt the same zombie again after 0.9 seconds (`RAM_AGAIN`), another car at once.
+- The server uses the speed just before the hit (`before`), because the browser slows the car down at once. Without that, a kill shown on the screen could come back to life.
+- The giant feels a quarter of a car's damage, falls over only at 61 km/h, walks at 60% below half of its health, and charges at 30 km/h below a quarter.
+- Players get the health with the zombie's position: one more byte, only for hurt ones. `crowd.ts` turns it into `hurt`, `flinch`, `limp` and `angry` for all levels. The bars are in `client/healthbars.ts`: so far only above giants, up to 100 metres and not through hills. The one for the zombie you aim at comes with the gun.
+- Until part 5 the last hit gets the kill, not the most damage.
+- Health costs nothing you can measure: the server 1.65 ms per tick with everyone standing still (owner's PC, without a limit), at most 28 KB a second, High 225 pictures a second and Low 931 with 316 zombies, half of them hurt.
+
+**Measured on 31 December 2026 (part 2).** Server: 6 simulated players standing next to each other, so the whole horde comes to all of them (the worst case), in Linux on the owner's PC with a tenth of a processor, wild part of the round:
 
 | | Normal | Battlefield |
 |---|---|---|
@@ -115,7 +124,7 @@ The menu has Low, Medium and High (`LEVELS` in `client/graphics/gl.ts`, saved pe
 On a computer that can't draw HDR, the game stays on Low.
 **Automatic choice** (`client/graphics/tune.ts`, tested in `test/tune.test.ts`): the menu starts on Low, reads how long the graphics chip needs, and climbs to Medium and High while a crowded final minute would still fit in 12 ms. It never climbs during a round, and goes one level down after about 10 slow seconds. The label then says "Graphics (auto)". A choice by the player always wins. The owner's graphics card gets High, the built-in chip Medium. The shaders of Medium and High are prepared in the background (`prepare()` in `client/graphics/gl.ts`): the page stands still for 0.5 instead of 3.7 seconds.
 `npx tsx test/shots.ts <folder> <label> low,medium,high fast|slow` takes the pictures and times, after `npm run build`. "slow" is the laptop's built-in graphics chip. Measure there only while nobody plays on this PC: a game in another window uses the same chip and makes the times 4 times too high. It needs about 40 seconds per level there: a time limit that stops it early looks like a Chrome crash ("PAGE ERROR {}").
-`npx tsx test/timings.ts <label> low,medium,high fast|slow` measures every part of the picture in the crowded final minute (6 cars, 105 zombies and a giant, 1920x1080). `HORDE=316` takes as many zombies as Battlefield has, `PROFILE=1` shows which functions of our own code need the time, `ONLY_PARTS=1` makes it shorter, `SLIDE=1` lets all cars slide in a ring (the most smoke). Never run two measurements at once.
+`npx tsx test/timings.ts <label> low,medium,high fast|slow` measures every part of the picture in the crowded final minute (6 cars, 105 zombies and a giant, 1920x1080). `HORDE=316` takes as many zombies as Battlefield has and half of them hurt, `PROFILE=1` shows which functions of our own code need the time, `ONLY_PARTS=1` makes it shorter, `SLIDE=1` lets all cars slide in a ring (the most smoke). Never run two measurements at once.
 **Which chip the browser uses matters most.** On the owner's PC, Chrome used the built-in Radeon 760M and not the RTX 4050. To change it: Windows Settings > System > Display > Graphics > Chrome > High performance, then restart Chrome.
 
 The steps, in the owner's words, each committed separately. The first eight were built on 30 December 2026, steps 9 and 10 on 31 December. The owner approved step 1, asked for 6 to 8 after seeing the game live, and has not said anything else about the others:
@@ -227,7 +236,7 @@ Split into small parts on 31 December 2026, because the owner wants friends to a
 
 **`server/`**: `index.ts` only connects the parts: what a message does, and what happens 20 times a second (all cars 20 times, nearby zombies 10 times). `web.ts`: the page and the port. `rooms.ts`: joining, dropping out, coming back, the host. `rounds.ts`: the host's choice, countdown, timer, kills, winner. `checks.ts`: is this position possible? `horde.ts`: what zombies do: hiding places, chasing, grabbing, dodging, hits. `attacks.ts`: when they attack together, whom, and from where.
 
-**`client/`**: `main.ts` only makes the parts and connects them. `loop.ts`: what happens for every picture. `menu.ts`, `controls.ts`, `camera.ts`, `minimap.ts`, `nametags.ts` and `round.ts` (start panel, timer, scores, winner screen) are what their names say. `mycar.ts`: the player's own car. `drawcar.ts`: puts any car into the picture, with its dirt, brake lights, smoke and sound. `net.ts`: connection and smoothing. `crowd.ts`: zombies on screen: smooth playback, and crushed bodies (`bodies` for Low, `dolls` with a real tumble for Medium and High). `page.ts`: two small helpers.
+**`client/`**: `main.ts` only makes the parts and connects them. `loop.ts`: what happens for every picture. `menu.ts`, `controls.ts`, `camera.ts`, `minimap.ts`, `nametags.ts`, `healthbars.ts` and `round.ts` (start panel, timer, scores, winner screen) are what their names say. `mycar.ts`: the player's own car. `drawcar.ts`: puts any car into the picture, with its dirt, brake lights, smoke and sound. `net.ts`: connection and smoothing. `crowd.ts`: zombies on screen: smooth playback, and crushed bodies (`bodies` for Low, `dolls` with a real tumble for Medium and High). `page.ts`: two small helpers.
 
 **`client/graphics/`**: `gl.ts` is the WebGL2 renderer, with the whole Low level.
 - Medium and High: `light.ts` draws the picture (shadows, ambient occlusion, HDR, bloom, tone mapping), `shade.ts` is the shader code they all share, `air.ts` is the haze, sky, clouds and sun rays, `sea.ts` the sea, `trail.ts` draws dust, flying dirt and tyre marks, `ground.ts` is the ground and roads, `nature.ts` puts all objects together and has the grass and bushes, `paint.ts` draws the cars (paint, metal, rust, glass, lamps, dirt), `undead.ts` the zombies (body with 14 joints, movements, cloth and skin, dark patches on the ground).
