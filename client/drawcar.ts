@@ -1,7 +1,7 @@
 // Puts one car into the picture: its body and wheels, dirt and brake lights, tyre marks, dust, smoke and sound.
 // My car, friends' cars and the one behind the menu all go this way. Every browser works all of this out for itself from what it knows anyway: nothing is sent for it.
 import { carInfo, CARS } from "../cars/list";
-import { castWheel, forwardSpeed, WHEELS } from "../shared/car";
+import { castWheel, forwardSpeed, G, WHEELS } from "../shared/car";
 import { add, lerp, mul, rotate, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import type { Camera } from "./camera";
@@ -28,9 +28,9 @@ export class CarDrawer {
   /** Dirt and brake lights. pedal: the player's own brake; for other cars it is guessed from how fast they slow down. */
   private wearOf(c: Shown, dt: number, pedal?: boolean): Wear {
     let w = this.wear.get(c.id); if (!w) this.wear.set(c.id, w = { dirt: 0.12, brake: 0, hurt: 0 });
-    const v = forwardSpeed(c), slowing = -this.dust.push(c.id) * Math.sign(v);
+    const v = forwardSpeed(c), slowing = -(this.dust.push(c.id) + G * rotate(c.q, [0, 0, 1])[1]) * Math.sign(v); // hills slow a car down too, that is no braking
     w.dirt = Math.min(1, w.dirt + (Math.hypot(...c.v) * dt) / 4200); // fully dirty after about 4 km
-    w.brake = lerp(w.brake, (pedal ?? (slowing > 3.5 && Math.abs(v) > 1)) ? 1 : 0, 1 - Math.exp(-14 * dt)); return w;
+    w.brake = lerp(w.brake, (pedal ?? (slowing > 2.5 && Math.abs(v) > 1)) ? 1 : 0, 1 - Math.exp(-14 * dt)); return w;
   }
 
   /** Adds a car and its wheels to the list of things to draw. */

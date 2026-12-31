@@ -10,7 +10,7 @@ const world = new World(), spots = hidingSpots(world);
 
 export class Bot {
   ws!: WebSocket; id = 0; code = ""; players: any[] = []; round: any; hits: any[] = []; fixes = 0; held = 0; bytes = 0; parked = false; bait = false; zombies: number[] = [];
-  car = newCar(world.spawn(0).p, 0); private offset = 0; private timer: any; private reset = true; private goal: [number, number] = [0, 0]; private stuck = 0; private closed = false;
+  car = newCar(world.spawn(0).p, 0); private offset = 0; private timer: any; private reset = true; private goal: [number, number] = [0, 0]; private stuck = 0; private space = 0; private closed = false;
   constructor(private url: string, public name: string, public key = Math.random().toString(36).slice(2).padEnd(12, "x")) {}
 
   async join(code?: string) {
@@ -51,7 +51,10 @@ export class Bot {
     const go = this.round?.phase === "play" && !this.parked;
     this.stuck = go && Math.abs(v) < 2 ? this.stuck + 0.05 : Math.max(0, this.stuck - 0.02);
     const back = this.stuck > 1 && this.stuck < 2.2;
-    for (let i = 0; i < 0.05 / STEP; i++) stepCar(c, go ? { throttle: back ? -1 : 1, steer: Math.max(-1, Math.min(1, err * 2.5)) * (back ? -1 : 1), handbrake: false, load } : { throttle: 0, steer: 0, handbrake: true, load }, world);
+    // Sharp turns are driven as a drift: a tap on Space, then gas until the car almost points at the target, then off the gas to straighten.
+    this.space = go && !back && Math.abs(err) > 1 && v > 10 && c.drift === 0 && c.grounded === 4 && this.space < -0.5 ? 0.2 : this.space - 0.05;
+    const gas = c.drift > 0 && Math.abs(err) < 0.35 ? 0 : 1;
+    for (let i = 0; i < 0.05 / STEP; i++) stepCar(c, go ? { throttle: back ? -1 : gas, steer: Math.max(-1, Math.min(1, err * 2.5)) * (back ? -1 : 1), handbrake: this.space > 0, load } : { throttle: 0, steer: 0, handbrake: true, load }, world);
     if (c.flipped > 1.6 || c.p[1] < -1.6 || this.stuck > 5) { const r = world.nearestRoad(c.p[0], c.p[2]); this.place([r.x, world.ground(r.x, r.z).h + 1.2, r.z], Math.atan2(r.dx, r.dz)); }
     this.send({ t: "s", s: pack(c.p, c.q, c.v, c.steer, c.slide), seen: performance.now() + this.offset, ...(this.reset ? { reset: true } : {}) }); this.reset = false;
   }

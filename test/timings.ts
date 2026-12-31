@@ -6,7 +6,7 @@
 // The graphics chip's own clock is read for every part of the picture. "slow" uses the laptop's built-in graphics chip.
 import { mkdirSync } from "node:fs";
 import { CARS } from "../cars/list";
-import { newCar, STEP, stepCar } from "../shared/car";
+import { forwardSpeed, newCar, STEP, stepCar } from "../shared/car";
 import { fromYaw } from "../shared/math";
 import { pack } from "../shared/protocol";
 import { World } from "../shared/world";
@@ -16,9 +16,9 @@ import { browser, stage, wait } from "./stage";
 
 const [label = "now", levels = "low,medium,high", gpu = "fast", dir] = process.argv.slice(2), world = new World(), W = 1920, H = 1080;
 
-// ---------- the cars: full throttle and full steering, in an open place between 76 trees ----------
+// ---------- the cars: full steering and about 35 km/h, in an open place between 76 trees ----------
 const start = { x: 6, z: -66, yaw: 0 }, mid = { x: 14, z: -78 }, ride: number[][] = [], car = newCar([start.x, world.ground(start.x, start.z).h + 0.9, start.z], start.yaw);
-for (let i = 0; i < 80 / STEP; i++) { if (i % 6 === 0) ride.push(pack(car.p, car.q, car.v, car.steer, car.slide) as number[]); stepCar(car, { throttle: 1, steer: 1, handbrake: false }, world); }
+for (let i = 0; i < 80 / STEP; i++) { if (i % 6 === 0) ride.push(pack(car.p, car.q, car.v, car.steer, car.slide) as number[]); stepCar(car, { throttle: forwardSpeed(car) < 10 ? 1 : 0, steer: 1, handbrake: false }, world); }
 
 // ---------- the zombies: the most the server ever makes for 6 players. The same every time. ----------
 const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);

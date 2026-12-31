@@ -14,6 +14,7 @@ Keep both windows visible: browsers pause a game that is hidden.
 
 ## Controls
 W A S D or arrows: drive. Space: handbrake. C: look back. R: back to the road. M: sound on or off.
+To drift: go faster than about 35 km/h, steer and tap Space, then keep W pressed. Steer the other way to swing into the opposite drift. Let go of W and the steering to end it.
 
 ## Sound
 It starts when you create or join a room. Three sliders set how loud the cars, the zombies and the island are: in the menu, and during the game behind the "Sound" button at the top left. Headphones are best: you hear which side a zombie is on. When the birds are quiet, one may be near. The recordings are free to use; `CREDITS.md` says who made them.

@@ -56,3 +56,15 @@ test("never too much smoke, even with 6 broken cars that slide, and less on Low"
   assert.ok(high.most <= 300 && high.most > 150, `${high.most}`); assert.ok(low.most <= 110, `${low.most}`);
 });
 test("fire only on a badly damaged car", () => { const way = drive(2, () => still); for (const type of ["buggy", "dusti"]) { assert.equal(show(way, { type, hurt: 2 }).fire, 0); assert.ok(show(way, { type, hurt: 3 }).fire > 0); } });
+test("a drift smokes on a friend's screen too, and doesn't look like braking, but Space and S do", () => {
+  const flat = { ground: () => ({ h: 5, n: [0, 1, 0] }), collidersNear: () => [], roadness: world.roadness } as unknown as World;
+  /** What a friend's screen makes of it: how fast the car seems to gain speed, on average from second 1 to 2.5, and the smoke. */
+  const seen = (input: (t: number) => Input) => {
+    const car = newCar([road.x, 5.9, road.z], 0), way: Pose[] = [], dust = new Dust(); dust.rich = true; car.v = [0, 0, 20]; let sum = 0, n = 0, smoke = 0;
+    for (let i = 0; i < 3 / STEP; i++) { stepCar(car, input(i * STEP), flat); way.push({ p: [...car.p], q: car.q, v: [...car.v], slide: Math.round(car.slide * 10) / 10 }); }
+    for (let t = 0; t < 2.5; t += 1 / 60) { const s = friend(way, t); dust.car(flat, { id: 1, type: "sanku", ...s, feet: [s.p, s.p], down: true, hurt: 0 }, 1 / 60); dust.step(1 / 60, [s.p[0], s.p[1] + 6, s.p[2] - 12], [], 0); smoke = Math.max(smoke, dust.count); if (t > 1) { sum += dust.push(1); n++; } }
+    return { push: sum / n, smoke };
+  };
+  const drift = seen((t) => ({ throttle: 1, steer: 1, handbrake: t < 0.2 })), space = seen(() => ({ throttle: 0, steer: 0, handbrake: true })), roll = seen(() => ({ throttle: 0, steer: 0, handbrake: false }));
+  assert.ok(drift.push > 0, `seems to brake: ${drift.push}`); assert.ok(drift.smoke > 20, `${drift.smoke} puffs`); assert.ok(space.push < -2.5 && space.smoke === 0, `Space: ${space.push}`); assert.ok(roll.push > -2.5, `rolling: ${roll.push}`);
+});

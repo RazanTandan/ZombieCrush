@@ -30,6 +30,16 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 - To add one: a folder in `cars/` with `info.ts` (name, colour, how it sounds, where its exhaust and engine smoke come out) and `model.ts` (a plain model for Low and far shadows, a detailed one for Medium and High), and one line in `cars/list.ts`. Every step is in `CONTRIBUTING.md`.
 - Dirt and other players' brake lights are only part of the picture: each browser works them out itself, nothing is sent.
 
+## Driving and drifting (asked for by the owner, built on 31 December 2026 on the branch `drift`)
+- W drives the rear wheels only. S brakes all four, a bit more in front. Space brakes only the rear wheels: about 11 km/h each second, and a parked car stands still, on hills too.
+- **Only Space while steering starts a drift** (above about 31 km/h). W keeps it going at 31 to 36 degrees, steering the other way swings into the opposite drift, and letting go of everything straightens the car in about half a second. W alone never starts one.
+- All numbers are in `FEEL` at the top of `shared/car.ts`, each with a comment. The turning weight (`INERTIA`, the middle number) went from 2200 to 1450, so that slides start faster.
+- **Never fake it** by turning the car or setting its speed: only the grip of the tyres and the front wheels change. The steering help aims for an angle and gives way when the driver steers against the slide.
+- Test changes on the bumpy real roads, not only on flat ground: overswinging and drifts that collapsed showed up only there. `test/drift.test.ts` does both, and prints speed and angle for one full drift.
+- Known limits: slopes over about 14 degrees often end a drift, and below about 45 km/h it doesn't swing into the opposite one.
+- 0 to 100 km/h still takes 3.4 seconds. The owner had accepted a slower start, and chose to keep the camera as it is.
+- `slide` in the messages now comes from the rear wheels only. Friends' brake lights are guessed from the push along the nose of the car, without hills and turning (`push()` in `client/graphics/dust.ts`).
+
 ## Graphics (being made more realistic, one step at a time)
 Rules from the owner for every step:
 - Change only how the game looks. Driving, zombies, scoring, networking, controls and the camera stay the same. Don't edit `server/` or `shared/`. (The numbers of cars, zombies and objects have moved to their `info.ts` since then: leave those alone too.)
@@ -128,7 +138,7 @@ Put it on Render and test with friends after stage 2, before weapons.
 
 ## Commands
 - `npm run play` builds and starts the game. Open the link it prints (normally http://localhost:5757).
-- `npm test` first checks that every car, zombie type and object is complete (`test/parts.test.ts`). Then it builds and runs the physics, zombie, server, automatic graphics, car smoke, sound and full-round tests (about 40 seconds: simulated players play a 25-second round). `npm run check` checks types.
+- `npm test` first checks that every car, zombie type and object is complete (`test/parts.test.ts`). Then it builds and runs the physics, drift, zombie, server, automatic graphics, car smoke, sound and full-round tests (about 40 seconds: simulated players play a 25-second round). `npm run check` checks types.
 
 ## How the code works
 Split into small parts on 31 December 2026, because the owner wants friends to add things without breaking each other's work. Keep it that way: one folder for each thing, one line in one list, and no frameworks, no plugin system, no layers we don't need. The friends' guide is `CONTRIBUTING.md`, in simple English. Every step and every piece of code in it was tried word for word. Try them again after a change to the lists, to `parts.ts`, or to `Mesh` and `Shape`.
@@ -145,7 +155,7 @@ Split into small parts on 31 December 2026, because the owner wants friends to a
 
 **`shared/`**, for the browser and the server:
 - `world.ts`: the island, made from a fixed seed, so server and players all get the same map. Ground height for physics and drawing comes from the same grid. Changing it moves roads, props and spawn points for everyone.
-- `car.ts`: car physics at a fixed 120 steps a second. Tuning numbers are at the top.
+- `car.ts`: car physics at a fixed 120 steps a second. Tuning numbers are at the top (`FEEL`, see "Driving and drifting").
 - `protocol.ts`: every message between browser and server.
 - `zombies.ts`: the rules for hits and grabbing. The numbers of each type are in `zombies/`.
 

@@ -1,5 +1,5 @@
 // Car physics: a rigid body on four spring wheels. Runs at a fixed step.
-import { add, clamp, cross, dot, fromYaw, len, mul, norm, rotate, spin, sub, unrotate, type Quat, type Vec3 } from "./math";
+import { add, clamp, cross, dot, fromYaw, len, lerp, mul, norm, rotate, spin, sub, unrotate, type Quat, type Vec3 } from "./math";
 import type { Collider, World } from "./world";
 
 export const STEP = 1 / 120;
@@ -8,8 +8,57 @@ export const WHEEL_R = 0.45, SUSP = 0.5;
 export const TOP_SPEED = 33; // m/s, about 120 km/h
 export const WHEELS: Vec3[] = [[0.92, -0.1, 1.32], [-0.92, -0.1, 1.32], [0.92, -0.1, -1.28], [-0.92, -0.1, -1.28]];
 
-const MASS = 1200, G = 14, K = 30000, C = 3300;
-const INERTIA: Vec3 = [1900, 2200, 800];
+export const G = 14; // gravity
+const MASS = 1200, K = 30000, C = 3300;
+const INERTIA: Vec3 = [1900, 1450, 800]; // how hard it is to tip the nose, to turn, and to roll over. The middle one was 2200 before drifting: lower starts a slide faster
+const DEG = Math.PI / 180;
+
+/** Everything that decides how the car drives and drifts. All cars use the same numbers. Angles in degrees, speeds in m/s (10 m/s = 36 km/h), times in seconds, forces in newtons. */
+export const FEEL = {
+  // Pedals
+  engine: 14000,        // push of the engine, all of it on the rear wheels
+  brakeFront: 6200,     // S: brake force of each front wheel
+  brakeRear: 4400,      // S: brake force of each rear wheel. Less than in front, so the car stays straight
+  handbrake: 2.9,       // Space: speed lost each second (2.9 m/s = 10.5 km/h, and the air adds a little), also downhill
+  gasUp: 0.12,          // how long W takes to reach full gas in a slide. Longer: tapping W gives a more even "half gas"
+  gasDown: 0.22,        // how long the gas takes to fade after letting go of W in a slide
+  gasOff: 0.07,         // the same without a steering key: that means the drift is over
+  // Tyres
+  gripFront: 1.3,       // sideways grip of the front tyres
+  gripRear: 1.38,       // sideways grip of the rear tyres in normal driving. Must be more than in front, or the car spins by itself
+  traction: 1.4,        // how well the rear tyres push forward. Higher: quicker start and better climbing
+  slipPeak: 6,          // a tyre grips best when it slips this many degrees
+  slipFade: 0.86,       // grip that is left when a tyre slides fully sideways, as a share of the best grip
+  // Starting a drift: Space while steering
+  startSpeed: 8.5,      // slower than this, Space and steering start no drift (8.5 = 31 km/h)
+  gripSpace: 0.15,      // sideways grip of the rear tyres while Space is held. Lower: the back swings out faster
+  looseIn: 0.04,        // how fast the rear lets go
+  looseOut: 0.4,        // how long the rear takes to grip again after Space is released
+  // Holding it: W
+  gripDrift: 1.15,      // grip of the rear tyres in a drift. Lower: longer, wider slides that are harder to end
+  gasShare: 0.86,       // how much of that grip full gas may use up. Higher: more gas pushes the back out further
+  ease: 12,             // this many degrees past the wanted angle, the wheels stop spinning. Lower: safer, higher: wilder
+  spin: 0.76,           // full gas keeps the rear wheels spinning: they lose at least this share. Higher: fast drifts last longer
+  fadeOut: 0.12,        // how long a drift takes to end after letting go of W
+  endSpeed: 5.5,        // slower than this, a drift ends by itself
+  // Steering in a drift
+  lock: 35,             // how far the front wheels can turn in a slide, at any speed
+  turnRate: 260,        // how fast the front wheels turn in a slide, degrees a second (183 in normal driving)
+  angleGas: 34,         // the angle the steering help aims for with full gas and no steering key
+  angleLift: 26,        // the same with no gas: less gas gives a tighter slide
+  angleKey: 5,          // steering into the turn asks for this much more
+  help: 1.7,            // strength of the steering help
+  lean: 4,              // degrees the front wheels point into the turn on top of that, to pull the car around it
+  bite: 9,              // the help never turns the front wheels further than this past the way they roll: more would only make them slide
+  ahead: 0.15,          // the rear tyres react to the angle the car will have this much later. Higher: swings less far
+  widen: 0.25,          // how much more the rear wheels spin while the angle is still too small. Higher: drifts widen faster
+  calm: 0.32,           // how much it slows down the swing from one angle to another. Higher: fewer wobbles, but lazier
+  // Jumps
+  airCalm: 3,           // how quickly a car stops turning in the air. Lower: jumping out of a bend can end in a spin
+  // Too much angle
+  spinFrom: 40,         // from this angle on, the rear tyres grip more and more
+  spinGrip: 2.5,        // how much more grip they have when the car is fully sideways
+};
 
 /** throttle -1..1, steer + is left, load: weight of the zombies hanging on (0..4) */
 export interface Input { throttle: number; steer: number; handbrake: boolean; load?: number }
@@ -17,7 +66,19 @@ export interface Car {
   p: Vec3; q: Quat; v: Vec3; w: Vec3;
   steer: number; roll: number; // roll: how far the wheels have turned
   grounded: number; slide: number; flipped: number;
+  drift: number; // 0 = normal driving, 1 = in a drift
+  loose: number; // how much Space has loosened the rear tyres, 0 to 1
+  gas: number; // the gas pedal, smoothed
+  was: number; // the drift angle one step ago
+  still?: Vec3; // where the car stands while it is held
 }
+const ramp = (a: number, b: number, x: number) => clamp((x - a) / (b - a), 0, 1);
+/** How far the car points away from where it goes, in radians. + when it slides through a left turn. */
+export const driftAngle = (c: { q: Quat; v: Vec3 }) => {
+  const s = unrotate(c.q, c.v); return Math.hypot(s[0], s[2]) < 1 ? 0 : Math.atan2(-s[0], s[2]);
+};
+/** Share of its grip a tyre has at this slip: up to 1 at the best slip, then slowly less. x: slip as a multiple of the best slip. */
+const tyre = (x: number) => (x < 1 ? x * (2 - x) : FEEL.slipFade + (1 - FEEL.slipFade) / (1 + ((x - 1) / 3) ** 2));
 /** Another player's car, seen as a moving obstacle. */
 export interface Other { p: Vec3; q: Quat; v: Vec3; hitV?: Vec3 }
 /**
@@ -27,7 +88,7 @@ export interface Other { p: Vec3; q: Quat; v: Vec3; hitV?: Vec3 }
 export const fastest = (recent: Vec3[]): Vec3 => recent.reduce((a, b) => (len(b) > len(a) ? b : a));
 
 export const newCar = (p: Vec3, yaw: number): Car => ({
-  p: [...p], q: fromYaw(yaw), v: [0, 0, 0], w: [0, 0, 0], steer: 0, roll: 0, grounded: 0, slide: 0, flipped: 0,
+  p: [...p], q: fromYaw(yaw), v: [0, 0, 0], w: [0, 0, 0], steer: 0, roll: 0, grounded: 0, slide: 0, flipped: 0, drift: 0, loose: 0, gas: 0, was: 0,
 });
 
 export const forwardSpeed = (c: { q: Quat; v: Vec3 }) => dot(c.v, rotate(c.q, [0, 0, 1]));
@@ -55,12 +116,42 @@ export function stepCar(car: Car, inp: Input, world: World, others: Other[] = []
   const velAt = (at: Vec3) => add(car.v, cross(car.w, sub(at, p)));
 
   const fwd = rotate(q, [0, 0, 1]), vf = dot(car.v, fwd), sp = len(car.v);
-  const maxSteer = 0.58 / (1 + (sp / 15) ** 1.5);
-  const target = clamp(inp.steer, -1, 1) * maxSteer;
-  car.steer += clamp(target - car.steer, -3.2 * dt, 3.2 * dt);
+  const steer = clamp(inp.steer, -1, 1), load = inp.load ?? 0, wantGas = inp.handbrake ? 0 : Math.max(0, inp.throttle);
+  car.gas += clamp(wantGas - car.gas, -dt / (steer ? FEEL.gasDown : FEEL.gasOff), dt / FEEL.gasUp);
+
+  // Drifting. Only Space while steering starts it, W keeps it alive. All of it changes only the grip and the front wheels: the tyres do the rest.
+  const angle = driftAngle(car), out = Math.abs(angle) / DEG, way = Math.sign(angle), sliding = vf > 0 && out > 8, swing = clamp((angle - car.was) / dt, -4, 4); // swing: how fast that changes
+  car.was = angle;
+  const pull = inp.handbrake && vf > 3 && (steer !== 0 || sliding);
+  car.loose = clamp(car.loose + (pull ? dt / FEEL.looseIn : -dt / FEEL.looseOut), 0, 1);
+  if (pull && sp > FEEL.startSpeed) car.drift = Math.min(1, car.drift + dt / FEEL.looseIn);
+  else if (!(car.gas > 0.1 && vf > FEEL.endSpeed && (sliding || steer))) car.drift = Math.max(0, car.drift - dt / FEEL.fadeOut);
+
+  // Steering. In a drift the front wheels look where the car is going, plus what is needed for the angle the driver asks for.
+  const normal = steer * 0.58 / (1 + (sp / 15) ** 1.5), lock = FEEL.lock * DEG;
+  let target = normal, rate = 3.2, spinning = 1; // spinning: how much the gas may loosen the rear wheels
+  const help = Math.max(car.drift, vf > 6 && !inp.handbrake ? ramp(8, 16, out) : 0); // also after a drift, or when a crash or a bump has turned the car
+  if (help > 0 && vf > 1) {
+    const local = unrotate(q, car.v), turning = dot(car.w, rotate(q, [0, 1, 0])), rolls = Math.atan2(local[0] + turning * WHEELS[0][2], vf); // where the front wheels are really going
+    const hold = (lerp(FEEL.angleLift, FEEL.angleGas, car.gas) + FEEL.angleKey * Math.abs(steer)) * car.drift;
+    const to = steer ? Math.sign(steer) : sliding ? way : 0, want = to * hold * DEG;
+    const aim = rolls + clamp((want - angle) * FEEL.help + to * FEEL.lean * DEG * car.drift - swing * FEEL.calm, -FEEL.bite * DEG, FEEL.bite * DEG);
+    // Like a good driver: less wheelspin once the angle is wider than asked for, or when steering against the slide
+    const soon = Math.max(0, out + (way * swing * FEEL.ahead) / DEG); // the angle a moment from now
+    spinning = to === way ? 1 - ramp(0, FEEL.ease, soon - hold) + FEEL.widen * ramp(hold * 0.9, hold * 0.4, soon) : 1 - ramp(0, FEEL.ease / 2, out);
+    target = clamp(lerp(normal, aim, help), -lock, lock); rate = lerp(rate, FEEL.turnRate * DEG, help);
+  }
+  car.steer += clamp(target - car.steer, -rate * dt, rate * dt);
   car.roll += (vf / WHEEL_R) * dt;
   car.grounded = 0; car.slide = 0;
-  const load = inp.load ?? 0, engine = 3500 * (1 - 0.15 * load);
+
+  // Standing still: below walking speed and without gas, all four wheels hold the car where it is, on slopes too.
+  const holding = Math.abs(vf) < 1.2 && (inp.handbrake || inp.throttle === 0);
+  if (!holding || sp > 1.5) car.still = undefined; else if (!car.still || len(sub(p, car.still)) > 0.3) car.still = [...p];
+  const off: Vec3 = car.still ? sub(p, car.still) : [0, 0, 0];
+
+  const downhill = Math.max(0, -Math.sign(vf) * fwd[1]) * G;
+  const power = (FEEL.engine / 2) * (1 - 0.15 * load), rearGrip = lerp(lerp(FEEL.gripRear, FEEL.gripDrift, car.drift), FEEL.gripSpace, car.loose) * (1 + FEEL.spinGrip * ramp(FEEL.spinFrom, 90, out) * car.drift);
 
   for (let i = 0; i < 4; i++) {
     const c = castWheel(world, p, q, i);
@@ -77,26 +168,31 @@ export function stepCar(car: Car, inp: Input, world: World, others: Other[] = []
     f = norm(sub(f, mul(c.n, dot(f, c.n))));
     const side = cross(c.n, f), vel = velAt(contact), vs = dot(vel, side), vl = dot(vel, f);
 
-    const lock = inp.handbrake && !front;
-    const mu = lock ? 0.62 : front ? 1.35 : 1.28;
+    // Along the wheel: engine, brakes, or simply rolling
     let fl = 0;
-    if (lock) fl = clamp(-vl * 6000, -press * mu, press * mu);
-    else if (inp.throttle !== 0) {
-      if (vf * inp.throttle < -0.8) fl = Math.sign(inp.throttle) * 5200; // braking
-      else {
-        const top = inp.throttle > 0 ? TOP_SPEED : 11;
-        fl = inp.throttle * engine * clamp(1.15 - (Math.abs(vf) / top) ** 2 * 1.15, 0, 1);
-      }
-    } else { // rolling resistance; when almost stopped, the parking brake holds the car on slopes
-      const hold = Math.abs(vf) < 1.2 ? 4000 : 420;
-      fl = clamp(-vl * 6000, -hold, hold);
+    if (holding) { const most = inp.handbrake ? 1e9 : 4000; fl = clamp(-vl * 6000 - dot(off, f) * 40000, -most, most); }
+    else if (inp.handbrake && !front) fl = clamp(-vl * 6000, -1, 1) * Math.max(0, (MASS * (FEEL.handbrake + downhill)) / 2 - 420);
+    else if (!inp.handbrake && inp.throttle * vf < -0.8 && inp.throttle) fl = Math.sign(inp.throttle) * (front ? FEEL.brakeFront : FEEL.brakeRear);
+    else if (!inp.handbrake && inp.throttle) {
+      if (!front) fl = (inp.throttle > 0 ? lerp(inp.throttle, car.gas, car.drift) : inp.throttle) * power * clamp(1.15 - (Math.abs(vf) / (inp.throttle > 0 ? TOP_SPEED : 11)) ** 2 * 1.15, 0, 1);
+    } else fl = clamp(-vl * 6000, -420, 420);
+
+    // Across the wheel: the grip grows with the slip, and slowly gets less when the tyre slides
+    const grip = press * (front ? FEEL.gripFront : rearGrip), slip = Math.atan2(Math.abs(vs), Math.abs(vl)) / (FEEL.slipPeak * DEG);
+    let fs = -Math.sign(vs) * Math.min(Math.abs(vs) * 9000, grip * (sp < 3 ? 1 : tyre(slip)));
+    if (car.still) fs = clamp(-vs * 9000 - dot(off, side) * 40000, -grip, grip);
+
+    // Both share one grip. Normally sideways comes first, so the engine and the brakes never make the car slide. In a drift the engine takes its part first, and the back moves out.
+    const all = press * (front ? FEEL.gripFront : Math.max(FEEL.traction, rearGrip)), rest = Math.sqrt(Math.max(0, all ** 2 - fs ** 2));
+    if (front || !car.drift || inp.throttle <= 0 || inp.handbrake) fl = clamp(fl, -rest, rest);
+    else {
+      fl = Math.min(fl, lerp(rest, grip * FEEL.gasShare * Math.min(1, spinning), car.drift));
+      const used = Math.max(fl / Math.max(grip, 1), FEEL.spin * car.gas * spinning), left = Math.sqrt(Math.max(0, 1 - used ** 2)); // spinning wheels hold less sideways, even at a speed where the engine has little push left
+      fs *= lerp(1, left, car.drift);
     }
-    let fs = -vs * 9000;
-    const total = Math.hypot(fl, fs), limit = press * mu;
-    if (total > limit) { fl *= limit / total; fs *= limit / total; }
-    if (Math.abs(vs) > 2.5) car.slide = Math.max(car.slide, Math.min(1, Math.abs(vs) / 9));
-    // Push from above the contact point: keeps the car from tipping over in fast turns.
-    push(add(mul(f, fl), mul(side, fs)), add(contact, mul(c.up, 0.55)));
+    if (!front && Math.abs(vs) > (car.loose || car.drift ? 1 : 2.4)) car.slide = Math.max(car.slide, Math.min(1, Math.abs(vs) / 9));
+    // Push from above the contact point: keeps the car from tipping over in fast turns. Engine and brakes push from lower down, so the weight moves back and forward.
+    push(mul(f, fl), add(contact, mul(c.up, 0.4))); push(mul(side, fs), add(contact, mul(c.up, 0.55)));
   }
 
   // The body itself touching the ground (landings, flips).
@@ -116,6 +212,8 @@ export function stepCar(car: Car, inp: Input, world: World, others: Other[] = []
     const level = cross(up, [0, 1, 0]);
     for (let i = 0; i < 3; i++) torque[i] += level[i] * 2600 - car.w[i] * 900;
   }
+  // The fewer wheels touch the ground, the more the turning calms down: jumping out of a bend must not end in a spin.
+  const free = (1 - car.grounded / 4) * dot(car.w, up) * INERTIA[1] * FEEL.airCalm; for (let i = 0; i < 3; i++) torque[i] -= up[i] * free;
   car.flipped = up[1] < 0.35 && sp < 3 ? car.flipped + dt : 0;
   const drag = (p[1] < 0.2 ? 1.6 : 0.012) + load * 0.06; // sea water slows you down hard
   for (let i = 0; i < 3; i++) {

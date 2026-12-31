@@ -1,7 +1,7 @@
 // Dust from the wheels, flying dirt, car smoke, and what splashes off a crushed zombie: where every particle is. Each screen works it out for itself.
 import { carInfo } from "../../cars/list";
 import { forwardSpeed, HX, HZ } from "../../shared/car";
-import { add, clamp, dot, lerp, rotate, type Quat, type Vec3 } from "../../shared/math";
+import { add, clamp, dot, lerp, rotate, sub, type Quat, type Vec3 } from "../../shared/math";
 import { HALF, N, type World } from "../../shared/world";
 import type { ZombieInfo } from "../../zombies/list";
 import { CLOD, CLOUD, FIRE, SMOKE, SPECK } from "./trail";
@@ -18,7 +18,7 @@ const THICK = 0.4, AHEAD = 0.9; // the most that dust and smoke may add up to in
 /** A car as dust.ts needs it. type: the id of the car. feet: where its rear wheels touch dry ground. down: a wheel touches something. hurt: engine smoke, 0 = none, 1 = light grey, 2 = heavy black, 3 = black with a small fire. */
 export interface Smoker { id: number; type: string; p: Vec3; q: Quat; v: Vec3; slide: number; feet: Vec3[]; down: boolean; hurt: number }
 /** How a car has been moving. push: how fast it gains speed (m/s², below 0 = brakes). gas: the same a moment ago. bump: speed lost in a crash that is going on. */
-interface Motion { p: Vec3; v: Vec3; ahead: number; push: number; gas: number; bump: [number, number]; falling: number }
+interface Motion { p: Vec3; v: Vec3; push: number; gas: number; bump: [number, number]; falling: number }
 const mix = (a: Vec3, b: Vec3, k: number): Vec3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], ramp = (a: number, b: number, x: number) => clamp((x - a) / (b - a), 0, 1);
 /** How many come out in this picture, for so many a second. The same on fast and slow screens. */
 const some = (perSecond: number, dt: number) => { const n = perSecond * dt; return Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); };
@@ -53,9 +53,10 @@ export class Dust {
   /** All smoke of one car, worked out from how it moves. So it is the same for the player's own car and for a friend's, and nothing has to be sent. */
   car(world: World, c: Smoker, dt: number) {
     const { p, q, v } = c, ahead = forwardSpeed(c), old = this.cars.get(c.id); if (dt <= 0) return;
-    if (!old || Math.hypot(p[0] - old.p[0], p[1] - old.p[1], p[2] - old.p[2]) > 60 * dt + 0.02) return void this.cars.set(c.id, { p: [...p], v: [...v], ahead, push: 0, gas: 0, bump: [0, 0], falling: 0 }); // new, or put somewhere else
+    if (!old || Math.hypot(p[0] - old.p[0], p[1] - old.p[1], p[2] - old.p[2]) > 60 * dt + 0.02) return void this.cars.set(c.id, { p: [...p], v: [...v], push: 0, gas: 0, bump: [0, 0], falling: 0 }); // new, or put somewhere else
     const m = old, far = Math.hypot(p[0] - this.eye[0], p[2] - this.eye[2]), less = (this.rich ? 1 : 0.32) * (far > 70 ? 0.5 : 1) * Math.min(1, this.room * 2), wide = far > 70 ? 1.4 : 1;
-    m.push = lerp(m.push, clamp((ahead - m.ahead) / dt, -20, 20), 1 - Math.exp(-10 * dt));
+    // Along the nose of the car, and only what really pushes it: a car that swings around in a drift doesn't brake.
+    m.push = lerp(m.push, clamp(dot(sub(v, m.v), rotate(q, [0, 0, 1])) / dt, -20, 20), 1 - Math.exp(-10 * dt));
 
     // Crashes: the speed changes faster than tyres ever could. Over a few pictures, because friends' cars come in steps.
     const dx = v[0] - m.v[0], dz = v[2] - m.v[2], d = Math.hypot(dx, dz), hit = Math.hypot(...m.bump);
@@ -63,7 +64,7 @@ export class Dust {
     else if (hit) { if (hit > 4.5 && far < 150) this.crash(world, p, q, v, [-m.bump[0] / hit, 0, -m.bump[1] / hit], hit); m.bump = [0, 0]; }
     // Landings
     if (!c.down) m.falling = Math.min(m.falling, v[1]); else if (m.falling) { const y = world.ground(p[0], p[2]).h; if (m.falling < -4.5 && y > 0.3 && far < 150) this.land(world, [p[0], y, p[2]], v, -m.falling); m.falling = 0; }
-    m.p = [...p]; m.v = [...v]; m.ahead = ahead;
+    m.p = [...p]; m.v = [...v];
     if (far > 150) return;
     const { engine } = carInfo(c.type);
 
