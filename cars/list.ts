@@ -17,8 +17,8 @@ export interface CarInfo {
 }
 /** An engine that burns fuel. It only decides how the car sounds and smokes. */
 export interface Engine {
-  /** Which engine it sounds like. "buggy": a small, rough petrol engine. "truck": a heavy diesel. "hilux": a pickup diesel. The recordings are in sounds/. */
-  sound: "hilux" | "buggy" | "truck";
+  /** Which engine it sounds like. "buggy": a small, rough petrol engine. "truck": a heavy diesel. "hilux": a pickup diesel. "v8": a big, uneven petrol engine. The recordings are in sounds/. */
+  sound: "hilux" | "buggy" | "truck" | "v8";
   /** A diesel smokes a little more. */
   diesel?: boolean;
   /** The speed in m/s where each gear is at its highest. */
@@ -41,6 +41,7 @@ import buggy from "./buggy/info"; CARS.push(buggy);
 import sanku from "./sanku/info"; CARS.push(sanku);
 import dusti from "./dusti/info"; CARS.push(dusti);
 import hilux from "./hilux/info"; CARS.push(hilux);
+import ghost from "./ghost/info"; CARS.push(ghost);
 
 /** The facts about one car. An id that doesn't exist (a browser with an older or newer game) becomes the first car. */
 export const carInfo = (id: string) => CARS.find((c) => c.id === id) ?? CARS[0];

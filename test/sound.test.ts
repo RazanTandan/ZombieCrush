@@ -100,5 +100,5 @@ test("a zombie that nobody is near is not heard, and the electric car is silent 
   const t = listen(); t.go(60, [zombie(1, WALKER, WANDER, 130, 0), zombie(2, RUNNER, WANDER, 0, 120)]); assert.ok(!t.names().some((n) => (VOICES as readonly string[]).includes(n)));
   const used: string[] = [], ears = new Ears({ play: () => true, hold: () => {}, engine: (_: string, g: string) => used.push(g), frame: () => {} } as any, { ground: () => ({ h: 0 }), height: new Float32Array(257 * 257).fill(5), props: [] } as any); ears.me = 1;
   const drive = (type: string, v: number) => { used.length = 0; for (let i = 0; i < 60; i++) { ears.car({ id: 1, type, p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, v], slide: 0, push: 0, down: true }); ears.frame([0, 2, -6], [0, 2, 10], 1 / 60); } return [...new Set(used)]; };
-  assert.deepEqual(drive("sanku", 0), []); assert.deepEqual(drive("sanku", 15), ["electric"]); assert.deepEqual(drive("buggy", 0), ["buggy"]); assert.deepEqual(drive("dusti", 15), ["truck"]); assert.deepEqual(drive("hilux", 15), ["hilux"]);
+  assert.deepEqual(drive("sanku", 0), []); assert.deepEqual(drive("sanku", 15), ["electric"]); assert.deepEqual(drive("buggy", 0), ["buggy"]); assert.deepEqual(drive("dusti", 15), ["truck"]); assert.deepEqual(drive("hilux", 15), ["hilux"]); assert.deepEqual(drive("ghost", 0), ["v8"]);
 });

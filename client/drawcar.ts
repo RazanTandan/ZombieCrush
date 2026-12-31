@@ -19,7 +19,7 @@ export class CarDrawer {
   private models; private wear = new Map<number, Wear>();
 
   constructor(private world: World, private R: Renderer, private dust: Dust, private ears: Ears, private camera: Camera) {
-    this.models = Object.fromEntries(CARS.map(({ id }) => { const c = CAR_MODELS[id]; return [id, { body: R.fromMesh(c.plainBody()), wheel: R.fromMesh(c.plainWheel()), r: c.wheelRadius }]; }));
+    this.models = Object.fromEntries(CARS.map(({ id }) => { const c = CAR_MODELS[id]; const front = { geo: R.fromMesh(c.plainWheel()), r: c.wheelRadius }; return [id, { body: R.fromMesh(c.plainBody()), front, rear: c.rear ? { geo: R.fromMesh(c.rear.plainWheel()), r: c.rear.wheelRadius } : front }]; }));
   }
 
   /** Everyone starts with a clean car on clean ground. */
@@ -36,15 +36,15 @@ export class CarDrawer {
   /** Adds a car and its wheels to the list of things to draw. */
   draw(list: Draw[], c: Shown, now: number, dt: number, pedal?: boolean) {
     const { world, dust, ears, R } = this, { id, type, p, q, v, steer, roll, slide, paint } = c, look = id < 0 ? { dirt: 0.2, brake: 0, hurt: 0 } : this.wearOf(c, dt, pedal);
-    const { body, wheel, r } = this.models[carInfo(type).id], part = { type, dirt: look.dirt, brake: look.brake }, cam = this.camera.pos;
+    const { body, front, rear } = this.models[carInfo(type).id], part = { type, dirt: look.dirt, brake: look.brake }, cam = this.camera.pos;
     list.push({ geo: body, m: model(p, q), paint, car: { ...part, wheel: false, flip: false } });
     const feet: Vec3[] = []; let down = false;
     WHEELS.forEach((_, i) => {
-      const w = castWheel(world, p, q, i), at = add(w.mount, mul(w.up, -(w.t - r)));
+      const { geo, r } = i > 1 ? rear : front, w = castWheel(world, p, q, i), at = add(w.mount, mul(w.up, -(w.t - r)));
       let wq = q;
       if (i < 2 && steer) wq = turn(wq, w.up, steer);
       wq = turn(wq, rotate(wq, [1, 0, 0]), roll % (Math.PI * 2));
-      list.push({ geo: wheel, m: model(at, wq), car: { ...part, wheel: true, flip: i % 2 === 1 } });
+      list.push({ geo, m: model(at, wq), car: { ...part, wheel: true, rear: i > 1, flip: i % 2 === 1 } });
       down ||= w.hit; if (id < 0) return;
       const foot = add(at, mul(w.up, -r)), dry = w.hit && at[1] > 0.3; if (dry && i > 1) feet.push(foot);
       if (dry) dust.wheel(world, foot, v, slide, i > 1, dt, cam ? Math.hypot(foot[0] - cam[0], foot[2] - cam[2]) : 0);

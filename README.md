@@ -20,7 +20,7 @@ To drift: go faster than about 35 km/h, steer and tap Space, then keep W pressed
 It starts when you create or join a room. Three sliders set how loud the cars, the zombies and the island are: in the menu behind the gear at the top right, and during the game behind the "Sound" button at the top left. Headphones are best: you hear which side a zombie is on. When the birds are quiet, one may be near. The recordings are free to use; `CREDITS.md` says who made them.
 
 ## Cars
-Pick Old Buggy, Sanku ko Gadi, Dusti or Toyota Hilux in the menu. They look different but drive the same. Everyone in a room gets their own colour.
+Pick Old Buggy, Sanku ko Gadi, Dusti, Toyota Hilux or Ghost in the menu. They look different but drive the same. Everyone in a room gets their own colour.
 
 The Toyota Hilux is based on the 3D model ["TOYOTA HILUX 2026"](https://sketchfab.com/3d-models/toyota-hilux-2026-61916ef235504a2c8945ed1c2bf8c12b) by GARAGISTA on Sketchfab, licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: rebuilt by hand in code, much simpler, and shorter.
 

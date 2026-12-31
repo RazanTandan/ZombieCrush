@@ -153,6 +153,16 @@ const RECIPES = {
     for (const { hz, gas, x } of alike(loops)) add(gas ? "on" : "off", hz, gas ? pull(x, 2.6) : roll(x));
     return out;
   },
+  v8() {
+    // Not a recording: Ghost's own engine out of Engine Sound Synth. scripts/v8.ts plays it into sounds-raw/v8/, one second before the loop and half a second after it.
+    const out = [], add = adder(out, true), loops = []; // asIs: every loop already begins with the first cylinder, so the uneven beat of all of them fits together
+    for (const [name, hz, seconds] of [["idle", 48, 6], ...[78, 128, 210, 340].flatMap((h) => [["on", h, 4.5], ["off", h, 3.5]])]) {
+      const x = floats(readFileSync(`${RAW}v8/${name}-${hz}.f32`)), cycle = (8 / hz) * RATE, from = Math.round(Math.ceil(RATE / cycle) * cycle), L = Math.round(Math.round((seconds * RATE) / cycle) * cycle), soft = 0.15 * RATE;
+      loops.push({ name, hz, x: x.slice(from, from + L).map((v, i) => { if (i >= soft) return v; const k = (i / soft) * 1.5708; return v * Math.sin(k) + x[from + L + i] * Math.cos(k); }) });
+    }
+    for (const { name, hz, x } of loops) add(name, hz, name === "on" ? pull(x, 3) : name === "off" ? roll(x) : pull(x, 1.8)); // idling too: more of what small laptop speakers can play
+    return out;
+  },
   electric() {
     // A Tesla at full power for five seconds: the whine of the motor climbs from 400 to 2,700 Hz above a low hum.
     const out = [], add = adder(out, true), low = [[0.1, 402], [0.4, 617], [0.7, 844], [1, 1080], [1.3, 1260]], high = [[2, 1560], [2.5, 1840], [3.1, 2185], [3.4, 2316], [4, 2520], [4.6, 2700]];

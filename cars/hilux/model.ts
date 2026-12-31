@@ -5,9 +5,7 @@
 import { hex, Mesh } from "../../client/graphics/mesh";
 import type { Shape } from "../../client/graphics/shape";
 import { add, mul, norm, type Vec3 } from "../../shared/math";
-import { arches, around, AXLES, BLACK, CHROME, exhaust, FLAT, GLASS, LAMP, lerpAt, PAINT, PLASTIC, seam, shell, SIDES, sideX, STEEL, TAIL, tube, tyre, use, V, wells, type Body, type CarModel } from "../parts";
-
-type P = [number, number];
+import { arches, around, AXLES, BLACK, both, CHROME, exhaust, FLAT, flip, GLASS, LAMP, lay, lerpAt, PAINT, PLASTIC, seam, shell, SIDES, sideX, STEEL, TAIL, tube, tyre, use, V, wells, type Body, type CarModel, type Face, type P } from "../parts";
 
 // ---------- for both models ----------
 /** The whole body sits this much lower on its wheels than it is written here. */
@@ -83,22 +81,6 @@ function plainWheel() {
 }
 
 // ---------- the detailed model: Medium and High ----------
-/** A point on a curved surface: two measures along it, and d metres above it. */
-type Face = (u: number, v: number, d: number) => Vec3;
-/**
- * A panel that follows a curved surface, such as a window or a lamp. low and high: its two long edges, with the same number of points.
- * lift: how thick it is. across: pieces between the two edges. deep: how far its sides go into the surface.
- */
-function lay(m: Shape, at: Face, low: P[], high: P[], lift: number | ((u: number, v: number) => number), across = 1, deep = 0.012) {
-  const on = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], far = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]), pairs: [P, P][] = [[low[0], high[0]]];
-  for (let i = 1; i < low.length; i++) { const n = Math.ceil(Math.max(far(low[i - 1], low[i]), far(high[i - 1], high[i])) / 0.1); for (let k = 1; k <= n; k++) pairs.push([on(low[i - 1], low[i], k / n), on(high[i - 1], high[i], k / n)]); }
-  const N = pairs.length, keep = (i: number, n: number) => Math.max(0, Math.min(n, i - 1)); // the first and the last row are the sides of the panel
-  m.skin(Array.from({ length: across + 3 }, (_, r) => Array.from({ length: N + 2 }, (_, c) => {
-    const [a, b] = pairs[keep(c, N - 1)], [u, v] = on(a, b, keep(r, across) / across), side = !r || !c || r > across + 1 || c > N; return at(u, v, side ? -deep : typeof lift === "number" ? lift : lift(u, v));
-  })), at(...on(...pairs[N >> 1], 0.5), -0.4), 0.8);
-}
-/** The same points on the other side of the car, and on both sides. */
-const flip = (p: P[]): P[] => p.map(([u, v]) => [-u, v]), both = (p: P[]): P[] => [...flip(p).reverse(), ...p];
 /** A thin gap between two panels, and the lower and upper edge of a round lamp. */
 const gap = (m: Shape, pts: Vec3[]) => seam(m, pts, 0.0035), round = (x: number, y: number, r: number): [P[], P[]] => [-1, 1].map((o) => [-1, -0.7, 0, 0.7, 1].map((k): P => [x + k * r, y + o * r * Math.sqrt(1 - k * k)])) as [P[], P[]];
 const GLOSS = V(0.1, 0.1, 0.11), DARK = V(0, 0, 0); // PAINT in GLOSS is black for every player, GLASS in DARK is a window without wipers

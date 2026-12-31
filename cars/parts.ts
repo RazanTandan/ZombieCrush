@@ -12,6 +12,8 @@ export interface CarModel {
   plainBody(): Mesh; plainWheel(): Mesh;
   /** Detailed: parts made of the materials below. PAINT takes the player's colour. The outside of a wheel looks to +x. */
   body(m: Shape): void; wheel(m: Shape): void;
+  /** Only for a car whose rear wheels look different. It changes nothing but the picture: every car stands and drives on the same four points. */
+  rear?: { wheelRadius: number; plainWheel(): Mesh; wheel(m: Shape): void };
 }
 
 // ---------- for the simple models ----------
@@ -123,6 +125,25 @@ export const bolts = (m: Shape, pts: Vec3[], r = 0.012) => { for (const p of pts
 export function plate(m: Shape, at: Vec3, o: number, text: string) { // number plate
   use(m, FLAT, V(0.82, 0.78, 0.66)); m.box(at[0], at[1], at[2], 0.17, 0.055, 0.006, 0.004); use(m, BLACK); letters(text, 0.0125, (u, v) => m.box(at[0] + o * u, at[1] + v, at[2] + o * 0.008, 0.006, 0.006, 0.002, 0.001));
 }
+
+// ---------- panels on curved surfaces ----------
+export type P = [number, number];
+/** A point on a curved surface: two measures along it, and d metres above it. */
+export type Face = (u: number, v: number, d: number) => Vec3;
+/**
+ * A panel that follows a curved surface, such as a window or a lamp. low and high: its two long edges, with the same number of points.
+ * lift: how thick it is. across: pieces between the two edges. deep: how far its sides go into the surface.
+ */
+export function lay(m: Shape, at: Face, low: P[], high: P[], lift: number | ((u: number, v: number) => number), across = 1, deep = 0.012) {
+  const on = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], far = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]), pairs: [P, P][] = [[low[0], high[0]]];
+  for (let i = 1; i < low.length; i++) { const n = Math.ceil(Math.max(far(low[i - 1], low[i]), far(high[i - 1], high[i])) / 0.1); for (let k = 1; k <= n; k++) pairs.push([on(low[i - 1], low[i], k / n), on(high[i - 1], high[i], k / n)]); }
+  const N = pairs.length, keep = (i: number, n: number) => Math.max(0, Math.min(n, i - 1)); // the first and the last row are the sides of the panel
+  m.skin(Array.from({ length: across + 3 }, (_, r) => Array.from({ length: N + 2 }, (_, c) => {
+    const [a, b] = pairs[keep(c, N - 1)], [u, v] = on(a, b, keep(r, across) / across), side = !r || !c || r > across + 1 || c > N; return at(u, v, side ? -deep : typeof lift === "number" ? lift : lift(u, v));
+  })), at(...on(...pairs[N >> 1], 0.5), -0.4), 0.8);
+}
+/** The same points on the other side of the car, and on both sides. */
+export const flip = (p: P[]): P[] => p.map(([u, v]) => [-u, v]), both = (p: P[]): P[] => [...flip(p).reverse(), ...p];
 
 // ---------- wheels ----------
 /** Tyre with a rounded shoulder and a tread of blocks. Its outside looks to +x. */

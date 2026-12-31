@@ -54,6 +54,10 @@ test("every car is complete, and no two share an id", async () => {
     for (const [n, s] of [["plainBody", state(plain)], ["plainWheel", state(round)], ["body", body.state], ["wheel", wheel.state]]) if (s) wrong.push(`${at}/model.ts: ${n} ${s}`);
     if (!body.used.has(PAINT) || !plain.col.some((v, i) => i % 4 === 3 && v > 0)) wrong.push(`${at}/model.ts: nobody can see the player's colour. Use PAINT in body, and paint 1 in plainBody.`);
     for (const [n, r] of [["plainWheel", Math.max(...round.pos.map((y, i) => (i % 3 === 1 ? Math.hypot(y, round.pos[i + 1]) : 0)))], ["wheel", wheel.r]] as const) if (Math.abs(r - wheelRadius) > 0.03) wrong.push(`${at}/model.ts: the radius of ${n} is ${r.toFixed(2)}, but wheelRadius is ${wheelRadius}. The car would float or sink into the ground.`);
+    const { rear } = model as CarModel; if (rear) {
+      const fine = new Probe(), low = rear.plainWheel(); rear.wheel(fine);
+      for (const [n, r] of [["plainWheel", Math.max(...low.pos.map((y, i) => (i % 3 === 1 ? Math.hypot(y, low.pos[i + 1]) : 0)))], ["wheel", fine.r]] as const) if (!(Math.abs(r - rear.wheelRadius) <= 0.03)) wrong.push(`${at}/model.ts: the radius of ${n} in rear is ${r.toFixed(2)}, but its wheelRadius is ${rear.wheelRadius}. The rear wheels would float or sink into the ground.`);
+    }
     return wrong;
   }));
 });

@@ -10,8 +10,8 @@ import { SHADE } from "./shade";
 import { Shape, type Fine } from "./shape";
 import { SURF_GLSL } from "./surfaces";
 
-/** One car body or wheel to draw. type: the id of the car. dirt and brake: 0 to 1. flip: a wheel on the car's right side, seen in a mirror. */
-export interface CarPart { type: string; wheel: boolean; flip: boolean; m: Mat4; paint: Vec3; dirt: number; brake: number }
+/** One car body or wheel to draw. type: the id of the car. rear: a wheel at the back. dirt and brake: 0 to 1. flip: a wheel on the car's right side, seen in a mirror. */
+export interface CarPart { type: string; wheel: boolean; rear?: boolean; flip: boolean; m: Mat4; paint: Vec3; dirt: number; brake: number }
 
 const CAR_VS = `#version 300 es
 precision highp float;
@@ -88,11 +88,11 @@ void main(){
 
 export const CAR_PROGRAMS = [[CAR_VS, CAR_FS]];
 export class Garage {
-  private paint: Prog; private parts: Record<string, { body: Fine; wheel: Fine }>;
+  private paint: Prog; private parts: Record<string, { body: Fine; wheel: Fine; rear: Fine }>;
   constructor(private gl: WebGL2RenderingContext, program: (vs: string, fs: string) => Prog) {
     this.paint = program(CAR_VS, CAR_FS);
     const build = (make: (m: Shape) => void) => { const m = new Shape(); make(m); return m.upload(gl); };
-    this.parts = Object.fromEntries(CARS.map(({ id }) => [id, { body: build(CAR_MODELS[id].body), wheel: build(CAR_MODELS[id].wheel) }]));
+    this.parts = Object.fromEntries(CARS.map(({ id }) => { const c = CAR_MODELS[id], wheel = build(c.wheel); return [id, { body: build(c.body), wheel, rear: c.rear ? build(c.rear.wheel) : wheel }]; }));
   }
   private each(u: Prog["u"], list: CarPart[], vp: Mat4, set?: (c: CarPart) => void) {
     const gl = this.gl;
@@ -100,7 +100,7 @@ export class Garage {
       if (!inView(vp, c.m[12], c.m[13], c.m[14], c.wheel ? 0.8 : 3.2)) continue;
       const m = new Float32Array(c.m); if (c.flip) for (let i = 0; i < 3; i++) m[i] *= -1;
       gl.uniformMatrix4fv(u.uModel, false, m); set?.(c);
-      const p = this.parts[carInfo(c.type).id], g = c.wheel ? p.wheel : p.body; gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0);
+      const p = this.parts[carInfo(c.type).id], g = !c.wheel ? p.body : c.rear ? p.rear : p.wheel; gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0);
     }
   }
   /** Depth only. u belongs to a program that is already in use. */

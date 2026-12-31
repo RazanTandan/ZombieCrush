@@ -72,7 +72,7 @@ export default {
 - `id` is the name of the folder. Never change it later, because browsers remember it.
 - `name` is what players see in the menu.
 - `color` is Red, Blue, Yellow, Green, Purple, White or Black, until the player picks another one.
-- `engine` only decides how the car sounds and smokes. `sound` is one of our three engines: `"buggy"` (an old petrol engine), `"hilux"` (a pickup diesel) or `"truck"` (a heavy diesel). Copy the whole line from the car that has it, because the other numbers belong to it. For an electric car write `engine: null`: it whines, and it never smokes.
+- `engine` only decides how the car sounds and smokes. `sound` is one of our four engines: `"buggy"` (an old petrol engine), `"hilux"` (a pickup diesel), `"truck"` (a heavy diesel) or `"v8"` (a big, uneven petrol engine). Copy the whole line from the car that has it, because the other numbers belong to it. For an electric car write `engine: null`: it whines, and it never smokes.
 
 There is no speed in this file. All cars drive and hit exactly the same, so nobody has an advantage.
 
@@ -138,6 +138,7 @@ import van from "./van/info"; CARS.push(van);
 - `[0.85, 0.5, -0.05]` at the end makes the top smaller than the bottom: half its width, half its length, and how far it moves forward.
 - Materials: `PAINT` (the player's colour), `STEEL`, `RUSTY`, `CHROME`, `PLASTIC`, `RUBBER`, `GLASS`, `FLAT` (cloth and dull paint), `BLACK`, `LAMP` (headlight) and `TAIL` (brake light).
 - `cars/parts.ts` has more tools: tubes, round lamps, mudguards, letters, and a smooth body with wheel openings. The other cars show how to use them.
+- Do you want different wheels at the back? Add `rear` with its own `wheelRadius`, `plainWheel` and `wheel`, as in `cars/ghost/model.ts`. It only changes the picture, not how the car drives.
 
 Before you send it:
 
