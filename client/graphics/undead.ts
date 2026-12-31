@@ -148,7 +148,7 @@ function act(a: Actor, s: Memory, time: number) {
 }
 
 // ---------- drawing ----------
-const WIDTH = BONES * 3 + 2, MAX = 170, NEAR = 18; // texture pixels per zombie; how many; how far the fine model is used, in metres
+const WIDTH = BONES * 3 + 2, MAX = 400, NEAR = 18; // texture pixels per zombie; how many; how far the fine model is used, in metres
 const POSE = `
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol; layout(location=2) in vec4 aNor; layout(location=3) in vec2 aBind;
 uniform mat4 uVP; uniform highp sampler2D uBones; uniform int uFrom;

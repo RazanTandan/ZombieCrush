@@ -50,7 +50,7 @@ export async function browser(width: number, height: number, slow: boolean) {
     };
     const cmd = (method: string, params = {}) => new Promise<any>((ok) => { pending.set(++id, ok); ws.send(JSON.stringify({ id, method, params })); });
     const run = async (expression: string) => {
-      const r = await cmd("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      const r = await cmd("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }); // like a real click: otherwise Chrome allows no sound, and waiting sounds make the page slow
       if (r?.exceptionDetails) console.log("PAGE ERROR", r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
       return r?.result?.value;
     };

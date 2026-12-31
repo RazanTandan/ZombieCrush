@@ -11,7 +11,7 @@ interface Body { p: Vec3; v: Vec3; yaw: number; roll: number; spin: number; age:
 /** The same body for Medium and High: a heavy doll that tumbles. p is its middle, w how fast it turns. */
 interface Doll { p: Vec3; v: Vec3; q: Quat; w: Vec3; age: number; rest: number; kind: ZombieInfo; id: number; fell: boolean }
 interface Look { phase: number; fall: number; held: number; bumped: number; down: boolean }
-export const STRIDE = 12, MAX_CROWD = 160; // numbers per drawn zombie, see the shader in gl.ts
+export const STRIDE = 12, MAX_CROWD = 400; // numbers per drawn zombie, see the shader in gl.ts
 const near = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 
 export class Crowd {
@@ -62,7 +62,7 @@ export class Crowd {
     this.bodies.push({ p: [...p], v: [carV[0] * 0.75 * k + j() * 5, (3 + Math.random() * 4) * k + Math.hypot(...carV) * 0.1, carV[2] * 0.75 * k + j() * 5], yaw: s.yaw, roll: 0.3, spin: (3 + Math.random() * 7) * k, age: 0, kind: s.kind, id });
     if (this.bodies.length > 30) this.bodies.shift();
     const size = s.kind.scale, fast = Math.hypot(carV[0], carV[2]), dx = fast ? carV[0] / fast : 0, dz = fast ? carV[2] / fast : 1, turn = Math.min(13, 3 + fast * 0.45) * (s.kind.big ? 0.4 : 1); // the car takes the legs away, so the head swings back over it
-    this.dolls.push({ p: add(p, [0, 0.98 * size, 0]), v: [carV[0] * 0.8 * k + j() * 2.5, (2.2 + Math.random() * 2.2) * k + fast * 0.13, carV[2] * 0.8 * k + j() * 2.5], q: fromYaw(s.yaw), w: [-dz * turn + j() * 5, j() * 6, dx * turn + j() * 5], age: 0, rest: 0, kind: s.kind, id, fell: false });
+    this.dolls.push({ p: add(p, [0, 0.98 * size, 0]), v: [carV[0] * 0.8 * k + j() * 2.5, (2.2 + Math.random() * 2.2) * k + fast * 0.13, carV[2] * 0.8 * k + j() * 2.5], q: fromYaw(s.yaw), w: [-dz * turn + j() * 5, j() * 6, dx * turn + j() * 5], age: 0, rest: 0, kind: s.kind, id, fell: false }); if (this.dolls.length > 30) this.dolls.shift();
     this.stain(p, 1.25 * size);
     return p;
   }
@@ -135,6 +135,6 @@ export class Crowd {
     });
     this.stains = this.stains.filter((s) => (s.age += dt) < 30);
     if (this.gone.size > 60) for (const [id, t] of this.gone) if (t < now - 5000) this.gone.delete(id);
-    if (this.looks.size > 300) this.looks.clear();
+    if (this.looks.size > 600) { const here = new Set(seen.map((s) => s.id)); for (const id of this.looks.keys()) if (!here.has(id)) this.looks.delete(id); }
   }
 }

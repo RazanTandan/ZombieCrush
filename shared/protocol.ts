@@ -31,11 +31,29 @@ export type ToClient =
   | { t: "hit"; z: number; kind: string; by: number; kills: number }
   /** a rare one has appeared */
   | { t: "rare"; kind: string }
-  /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message. */
+  /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message, and not in modes with a huge horde: there packCrowd sends them on their own. */
   | { t: "snap"; at: number; cars: [number, Wire][]; z?: number[] }
   | { t: "fix"; s: Wire }
   | { t: "pong"; at: number }
   | { t: "error"; msg: string };
+
+/** Nearby zombies as bytes: 8 for each one, and 3 more if it hangs on a car. at: the server's time. list: see Horde.wire. */
+export function packCrowd(at: number, list: number[]): Uint8Array {
+  const d = new DataView(new ArrayBuffer(8 + (list.length / 7) * 11)); let o = 8; d.setFloat64(0, at);
+  for (let i = 0; i < list.length; i += 7) {
+    d.setUint16(o, list[i]); d.setUint8(o + 2, list[i + 1]); d.setUint8(o + 3, list[i + 4]); d.setInt16(o + 4, list[i + 2]); d.setInt16(o + 6, list[i + 3]); o += 8;
+    if (list[i + 5]) { d.setUint16(o, list[i + 5]); d.setUint8(o + 2, list[i + 6]); o += 3; }
+  }
+  return new Uint8Array(d.buffer, 0, o);
+}
+export function unpackCrowd(b: ArrayBuffer): { at: number; list: number[] } {
+  const d = new DataView(b), list: number[] = []; let o = 8;
+  while (o < b.byteLength) {
+    const what = d.getUint8(o + 2), held = (what & 7) === 3; // 3: HOLD in zombies.ts
+    list.push(d.getUint16(o), what, d.getInt16(o + 4), d.getInt16(o + 6), d.getUint8(o + 3), held ? d.getUint16(o + 8) : 0, held ? d.getUint8(o + 10) : 0); o += held ? 11 : 8;
+  }
+  return { at: d.getFloat64(0), list };
+}
 
 const r = (v: number, k: number) => Math.round(v * k) / k;
 export const pack = (p: Vec3, q: Quat, v: Vec3, steer: number, slide: number): Wire =>

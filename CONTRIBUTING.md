@@ -42,7 +42,7 @@ Two commands check your work:
 | `client/` | What runs in the browser: menu, controls, camera, minimap, name tags, your own car. `main.ts` only connects them. |
 | `client/graphics/` | Everything that draws: ground, sky, sea, light, cars, zombies, dust. |
 | `client/sound/` | Everything you hear. |
-| `server/` | What runs on the server: the web page, rooms, rounds, what zombies do (`horde.ts`), and checks that nobody cheats. |
+| `server/` | What runs on the server: the web page, rooms, rounds, what zombies do (`horde.ts`) and when they attack together (`attacks.ts`), and checks that nobody cheats. |
 | `shared/` | What the browser and the server both need: the island, how cars drive, and the messages between them. |
 | `test/`, `scripts/` | The tests, and the program that builds the game. |
 

@@ -12,8 +12,8 @@ const MOST = 50; // rooms at the same time
 
 /** One player with their connection. state: the newest position. budget, lastReset, freeReset, steps: only for checks.ts. */
 export interface Conn extends Player, CarView { ws: WebSocket; key: string; state?: Wire; seen: number; budget: number; lastReset: number; freeReset: boolean; steps: number[] }
-/** kept: the kills of players who dropped out, by the key of their browser tab. */
-export interface Room { code: string; conns: Map<number, Conn>; emptySince: number; round: Round; horde?: Horde; kept: Map<string, number>; tick: number; last: number }
+/** kept: the kills of players who dropped out, by the key of their browser tab. last, hunted: when the room and its zombies last moved on. */
+export interface Room { code: string; conns: Map<number, Conn>; emptySince: number; round: Round; horde?: Horde; kept: Map<string, number>; tick: number; last: number; hunted: number }
 export const rooms = new Map<string, Room>();
 let nextId = 1;
 
@@ -31,7 +31,7 @@ function newCode() {
   return c;
 }
 function newRoom(code: string) {
-  const room: Room = { code, conns: new Map(), emptySince: 0, round: { phase: "lobby", until: 0, mode: MODES[0].id, mins: LENGTHS[0], frenzy: 0, host: 0 }, kept: new Map(), tick: 0, last: Date.now() };
+  const room: Room = { code, conns: new Map(), emptySince: 0, round: { phase: "lobby", until: 0, mode: MODES[0].id, mins: LENGTHS[0], frenzy: 0, host: 0 }, kept: new Map(), tick: 0, last: Date.now(), hunted: 0 };
   rooms.set(code, room); return room;
 }
 /** Closes a room when nobody has been in it for two minutes. */

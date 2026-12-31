@@ -29,7 +29,7 @@ export function advance(room: Room, now: number) {
   if (r.phase === "countdown" && now >= r.until) {
     const length = TEST_SECONDS ? TEST_SECONDS * 1000 : r.mins * 60000;
     room.round = { ...r, phase: "play", until: now + length, frenzy: Math.min(60000, length / 3) };
-    room.horde = new Horde(world, spots, now);
+    room.horde = new Horde(world, spots, now, Math.random, modeInfo(r.mode).attacks);
     for (const c of room.conns.values()) c.safeUntil = now + 3000;
     tellRound(room);
   } else if (r.phase === "play" && now >= r.until) {
@@ -40,8 +40,9 @@ export function advance(room: Room, now: number) {
 }
 /** Moves the zombies on by dt seconds. How many there are is up to the mode. */
 export function hunt(room: Room, drivers: Conn[], now: number, dt: number) {
-  const { horde, round } = room; if (!horde || !drivers.length) return;
-  const frenzy = round.until - now < round.frenzy, target = modeInfo(round.mode).zombies(drivers.length, frenzy) * TEST_ZOMBIES;
+  const { horde, round } = room, mode = modeInfo(round.mode); if (!horde || !drivers.length) return;
+  if (mode.huge) { if (room.tick % 2) return; dt = Math.min(0.2, (now - room.hunted) / 1000); room.hunted = now; } // in the same ticks in which players hear about them
+  const frenzy = round.until - now < round.frenzy, target = mode.zombies(drivers.length, frenzy) * TEST_ZOMBIES;
   horde.tick(now, dt, drivers, target, frenzy);
   for (const kind of horde.arrived) all(room, { t: "rare", kind: kind.id });
 }

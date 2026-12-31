@@ -1,7 +1,7 @@
 // A simulated player: connects like a browser, drives the real car physics and hunts zombies.
 import { newCar, stepCar, STEP, forwardSpeed } from "../shared/car";
 import { rotate, type Vec3 } from "../shared/math";
-import { pack } from "../shared/protocol";
+import { pack, unpackCrowd } from "../shared/protocol";
 import { World } from "../shared/world";
 import { HOLD } from "../shared/zombies";
 import { ZOMBIES } from "../zombies/list";
@@ -14,8 +14,11 @@ export class Bot {
   constructor(private url: string, public name: string, public key = Math.random().toString(36).slice(2).padEnd(12, "x")) {}
 
   async join(code?: string) {
-    this.closed = false; this.ws = new WebSocket(this.url);
-    this.ws.onmessage = (e) => { this.bytes += (e.data as string).length; this.receive(JSON.parse(e.data as string)); };
+    this.closed = false; this.ws = new WebSocket(this.url); this.ws.binaryType = "arraybuffer";
+    this.ws.onmessage = (e) => {
+      if (typeof e.data === "string") { this.bytes += e.data.length; return this.receive(JSON.parse(e.data)); }
+      this.bytes += e.data.byteLength; if (!this.closed) this.zombies = unpackCrowd(e.data).list;
+    };
     await new Promise((r, no) => { this.ws.onopen = r; this.ws.onerror = no; });
     this.send(code ? { t: "join", code, name: this.name, color: 0, key: this.key } : { t: "create", name: this.name, color: 0, key: this.key });
     for (let i = 0; i < 100 && !this.round; i++) await new Promise((r) => setTimeout(r, 20));

@@ -2,7 +2,7 @@
 import { add, lerp, mul, nlerp, type Quat, type Vec3 } from "../shared/math";
 import { MODES } from "../modes/list";
 import { fastest } from "../shared/car";
-import { unpack, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
+import { unpack, unpackCrowd, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
 import { Crowd } from "./crowd";
 
 const DELAY = 110; // show others this many ms in the past, so there is always data to blend between
@@ -66,9 +66,13 @@ export class Net {
     this.who = { name, color, car };
     const old = this.ws; this.ws = undefined; old?.close();
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-    this.ws = ws;
+    this.ws = ws; ws.binaryType = "arraybuffer";
     ws.onopen = () => this.send(code ? { t: "join", code, name, color, car, rejoin, key: this.key } : { t: "create", name, color, car, key: this.key });
-    ws.onmessage = (e) => { if (ws === this.ws) this.receive(JSON.parse(e.data)); };
+    ws.onmessage = (e) => {
+      if (ws !== this.ws) return;
+      if (typeof e.data === "string") return this.receive(JSON.parse(e.data));
+      const { at, list } = unpackCrowd(e.data); this.crowd.push(at, list);
+    };
     ws.onclose = () => {
       if (ws !== this.ws) return;
       this.ws = undefined;

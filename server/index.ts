@@ -1,6 +1,7 @@
 // Starts the server and connects its parts: what a message from a player does, and what happens 20 times a second.
 import { WebSocketServer, type WebSocket } from "ws";
-import { SEND_HZ, type ToClient, type Wire } from "../shared/protocol";
+import { modeInfo } from "../modes/list";
+import { packCrowd, SEND_HZ, type ToClient, type Wire } from "../shared/protocol";
 import { move } from "./checks";
 import { drop, join, rooms, send, sweep, tellRound } from "./rooms";
 import { advance, choose, hunt, score, start } from "./rounds";
@@ -40,10 +41,13 @@ setInterval(() => {
     room.last = at; room.tick++;
     hunt(room, drivers, at, dt);
     const cars = drivers.map((c): [number, Wire] => [c.id, c.state!]), plain = JSON.stringify({ t: "snap", at, cars } satisfies ToClient);
+    const { huge } = modeInfo(room.round.mode);
     // Skip anyone whose connection is backed up, instead of queueing old positions.
     for (const c of room.conns.values()) {
       if (c.ws.readyState !== c.ws.OPEN || c.ws.bufferedAmount > 20000) continue;
-      c.ws.send(room.tick % 2 || !c.state ? plain : JSON.stringify({ t: "snap", at, cars, z: room.horde?.wire(c.p) ?? [] } satisfies ToClient));
+      const z = room.tick % 2 || !c.state ? undefined : room.horde?.wire(c.p) ?? [];
+      c.ws.send(!z || huge ? plain : JSON.stringify({ t: "snap", at, cars, z } satisfies ToClient));
+      if (z && huge) c.ws.send(packCrowd(at, z));
     }
   }
 }, 1000 / SEND_HZ);

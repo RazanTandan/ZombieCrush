@@ -12,6 +12,21 @@ export interface ModeInfo {
   text: string;
   /** How many zombies there are at most. frenzy: it is the wild last part of a round. */
   zombies(players: number, frenzy: boolean): number;
+  /** Quiet moments and big attacks. Without this line zombies stay near their hiding places until a car comes close. */
+  attacks?: AttackRules;
+  /** For hundreds of zombies: the server moves them 10 times a second instead of 20, as often as players hear about them, and sends them as a few bytes instead of text. That takes half the work and a third of the data. */
+  huge?: boolean;
+}
+/** Two numbers are the least and the most. Times are in seconds, distances in metres. */
+export interface AttackRules {
+  /** When the first attack begins, how long it is quiet between two attacks, and how long an attack takes. The wild last part of a round is one long attack. */
+  first: [number, number]; quiet: [number, number]; attack: [number, number];
+  /** How many of the zombies there are in quiet moments: 0.5 is half of them. */
+  calm: number;
+  /** How many come together. */
+  group: [number, number];
+  /** A new group appears at least near away from every car. In an attack it is at most far away from the one it goes for, and everyone who is closer than that joins in. */
+  near: number; far: number;
 }
 
 /** One line for every mode. */

@@ -4,7 +4,9 @@ import { HX, HZ } from "../shared/car";
 import { objectInfo } from "../objects/list";
 import type { World } from "../shared/world";
 import { CHASE, DOWN, GRAB_SPEED, HOLD, impact, MAX_HOLD, SEE, SPOTS, touches, WANDER } from "../shared/zombies";
+import type { AttackRules } from "../modes/list";
 import { ZOMBIES, type ZombieInfo } from "../zombies/list";
+import { Attacks } from "./attacks";
 
 export interface CarView { id: number; p: Vec3; q: Quat; v: Vec3; speed: number; swerve: number; safeUntil: number }
 export interface Zombie {
@@ -12,6 +14,8 @@ export interface Zombie {
   home: [number, number]; goal: [number, number]; until: number; // until: end of the current state or walk
   car: number; spot: number; grip: number; noGrab: number; immune: number;
   dodgeUntil: number; dodgeNext: number; dodge: [number, number];
+  prey: number; // the car it goes for in an attack, however far away, or 0
+  jam: number; // how far others pushed it in the last step, in metres
   trail: [number, number, number][]; // recent [time, x, z], to check hits as the player saw them
 }
 export interface Hit { z: number; kind: ZombieInfo; worth: number }
@@ -33,20 +37,25 @@ export function hidingSpots(world: World): [number, number][] {
   return out;
 }
 
+const MANY = 5000, first = new Int32Array(200 * 200), next = new Int32Array(MANY), cell = new Int32Array(MANY), near: number[] = []; // for separate()
+const ROOMY = 0.4, SLOW = 5; // in modes with attacks: how far two zombies move apart in one go, in metres, and how much slower one gets that was pushed
+
 export class Horde {
   list: Zombie[] = [];
   arrived: ZombieInfo[] = []; // rare ones that appeared in this tick, so the server can announce them
   private nextId = 1; private spawnAt = 0; private rare: { kind: ZombieInfo; at: number }[]; // at: when the next one comes
+  private attacks?: Attacks;
 
-  constructor(private world: World, private spots: [number, number][], now: number, private rand: () => number = Math.random) {
+  constructor(private world: World, private spots: [number, number][], now: number, private rand: () => number = Math.random, attacks?: AttackRules) {
     this.rare = ZOMBIES.flatMap((kind) => (kind.rare ? [{ kind, at: now + kind.rare.first[0] * 1000 + rand() * ((kind.rare.first[1] - kind.rare.first[0]) * 1000) }] : []));
+    if (attacks) this.attacks = new Attacks(attacks, world, spots, now, rand);
   }
 
   /** The type of a new zombie: by the share of each, and the first type for all the rest. */
   private pick() { let x = this.rand(); for (const k of ZOMBIES) if ((x -= k.share ?? 0) < 0) return k; return ZOMBIES[0]; }
   add(kind: ZombieInfo, x: number, z: number): Zombie {
     const n: Zombie = { id: this.nextId++, kind, st: WANDER, x, z, yaw: this.rand() * 6.28, vx: 0, vz: 0, home: [x, z], goal: [x, z], until: 0, car: 0, spot: 0,
-      grip: 0, noGrab: 0, immune: 0, dodgeUntil: 0, dodgeNext: 0, dodge: [0, 0], trail: [] };
+      grip: 0, noGrab: 0, immune: 0, dodgeUntil: 0, dodgeNext: 0, dodge: [0, 0], prey: 0, jam: 0, trail: [] };
     this.list.push(n);
     return n;
   }
@@ -58,16 +67,31 @@ export class Horde {
       if (d > far) { far = d; best = s; }
       if (d > 65) break;
     }
-    const n = Math.min(room, 1 + Math.floor(this.rand() * 4));
+    this.settle(best, Math.min(room, 1 + Math.floor(this.rand() * 4)));
+  }
+  /** Adds n zombies around a place. */
+  private settle(at: [number, number], n: number, prey = 0) {
     for (let i = 0; i < n; i++) {
-      const x = best[0] + (this.rand() - 0.5) * 7, z = best[1] + (this.rand() - 0.5) * 7;
-      this.add(this.pick(), ...(i && this.world.roadDist(x, z) > 9 && this.world.ground(x, z).h > 1 ? [x, z] : best) as [number, number]);
+      const x = at[0] + (this.rand() - 0.5) * 7, z = at[1] + (this.rand() - 0.5) * 7;
+      this.add(this.pick(), ...(i && this.world.roadDist(x, z) > 9 && this.world.ground(x, z).h > 1 ? [x, z] : at) as [number, number]).prey = prey;
     }
+  }
+  /** The same for modes with attacks: bigger groups, and in an attack they come for somebody. */
+  private reinforce(attacks: Attacks, now: number, cars: CarView[], most: number, frenzy: boolean) {
+    const { want, due } = attacks.step(now, most, frenzy, this.list, cars), empty = !this.list.length;
+    if (!due) return;
+    // The island is full, but some are so far away that nobody knows them: they make room for a group that comes closer.
+    if (attacks.on && this.list.length >= want) { let n = attacks.size(); this.list = this.list.filter((z) => z.prey || z.kind.rare || z.st === HOLD || cars.some((c) => Math.hypot(c.p[0] - z.x, c.p[2] - z.z) < SEE + 10) || n-- <= 0); }
+    do {
+      const n = Math.min(want - this.list.length, attacks.size()), to = n > 0 && attacks.place(this.list, cars); if (!to) return;
+      this.settle(to.at, n, to.prey);
+    } while (empty); // the island fills up when the round starts
   }
 
   tick(now: number, dt: number, cars: CarView[], target: number, frenzy: boolean) {
     this.arrived = [];
-    if (now >= this.spawnAt || this.list.length < target * 0.6) {
+    if (this.attacks) this.reinforce(this.attacks, now, cars, target, frenzy);
+    else if (now >= this.spawnAt || this.list.length < target * 0.6) {
       this.spawnAt = now + (frenzy ? 350 : 900);
       do { if (this.list.length < target) this.group(cars, target - this.list.length); } while (this.list.length < target * 0.6);
     }
@@ -80,7 +104,7 @@ export class Horde {
       if (z.st === HOLD) this.hang(z, now, dt, cars); else this.walk(z, now, dt, cars, frenzy);
       z.trail.push([now, z.x, z.z]); if (z.trail.length > 18) z.trail.shift();
     }
-    this.separate();
+    this.separate(this.attacks ? ROOMY : 0.12); if (this.attacks) this.separate(ROOMY); // a dense crowd needs more of it
   }
 
   /** Total weight hanging on a car. */
@@ -113,6 +137,7 @@ export class Horde {
     }
     let c: CarView | undefined, d = (z.st === CHASE ? 55 : 34) * (frenzy ? 1.4 : 1);
     for (const o of cars) { const e = Math.hypot(o.p[0] - z.x, o.p[2] - z.z); if (e < d) { d = e; c = o; } }
+    if (!c && z.prey) c = cars.find((o) => o.id === z.prey);
     let tx: number, tz: number, want: number;
     if (c) {
       z.st = CHASE;
@@ -121,6 +146,7 @@ export class Horde {
       const level = Math.abs(c.p[1] - this.world.ground(z.x, z.z).h) < 2.5;
       if (gap < 0.6 && level && c.speed < GRAB_SPEED && now > z.noGrab && now > c.safeUntil && this.grab(z, c)) return;
       tx = c.p[0] - z.x; tz = c.p[2] - z.z; want = gap < 0.3 ? 0 : speed;
+      if (this.attacks) { want *= Math.max(0.05, 1 - z.jam * SLOW); z.jam = 0; } // somebody is in the way: a big crowd doesn't walk into itself
       if (k.dodges) this.dodge(z, c, now, -tx, -tz);
       if (now < z.dodgeUntil) { [tx, tz] = z.dodge; want = 9.5; }
     } else {
@@ -185,21 +211,28 @@ export class Horde {
     }
   }
 
-  private separate() {
-    const L = this.list;
-    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
-      const a = L[i], b = L[j]; if (a.st >= DOWN || b.st >= DOWN) continue;
-      const dx = b.x - a.x, dz = b.z - a.z, gap = a.kind.r + b.kind.r + 0.25;
-      if (Math.abs(dx) > gap || Math.abs(dz) > gap) continue;
-      const d = Math.hypot(dx, dz) || 0.01, push = clamp(gap - d, 0, 0.12) / 2;
-      a.x -= (dx / d) * push; a.z -= (dz / d) * push; b.x += (dx / d) * push; b.z += (dz / d) * push;
+  /** Nobody stands inside somebody else. Only those in the same or a neighbouring square of 3 metres are compared, always in the order of the list. */
+  private separate(most: number) {
+    const L = this.list, W = 200, at = (v: number) => clamp(Math.floor(v / 3) + 100, 1, W - 2); first.fill(-1);
+    for (let i = L.length - 1; i >= 0; i--) { const k = at(L[i].z) * W + at(L[i].x); cell[i] = k; next[i] = first[k]; first[k] = i; }
+    for (let i = 0; i < L.length; i++) {
+      const a = L[i]; if (a.st >= DOWN) continue; near.length = 0;
+      for (let v = -W; v <= W; v += W) for (let u = -1; u <= 1; u++) for (let j = first[cell[i] + v + u]; j >= 0; j = next[j]) if (j > i && L[j].st < DOWN) near.push(j);
+      if (near.length > 1) near.sort((x, y) => x - y);
+      for (const j of near) this.push(a, L[j], most);
     }
+  }
+  private push(a: Zombie, b: Zombie, most: number) {
+    const dx = b.x - a.x, dz = b.z - a.z, gap = a.kind.r + b.kind.r + 0.25;
+    if (Math.abs(dx) > gap || Math.abs(dz) > gap) return;
+    const d = Math.hypot(dx, dz) || 0.01, push = clamp(gap - d, 0, most) / 2;
+    a.x -= (dx / d) * push; a.z -= (dz / d) * push; b.x += (dx / d) * push; b.z += (dz / d) * push; a.jam += push; b.jam += push;
   }
 
   /** A car moved from `from` to where it is now. seenAt: the moment the driver's screen was showing. */
   strike(c: CarView, from: Vec3, seenAt: number, now: number): Hit[] {
-    const hits: Hit[] = [], dist = Math.hypot(c.p[0] - from[0], c.p[2] - from[2]), steps = clamp(Math.ceil(dist), 1, 8);
-    this.list = this.list.filter((z) => {
+    const hits: Hit[] = [], dist = Math.hypot(c.p[0] - from[0], c.p[2] - from[2]), steps = clamp(Math.ceil(dist), 1, 8), reach = 40 + dist; // much further than a zombie gets in the moment between now and seenAt
+    const alive = (z: Zombie) => {
       if (z.st === HOLD || now < z.immune || !z.trail.length) return true;
       const [x, y] = this.rewind(z, seenAt);
       if (Math.hypot(x - c.p[0], y - c.p[2]) > 6 + dist) return true;
@@ -213,7 +246,9 @@ export class Horde {
       // Not immune: speeding up while still driving over it is a real crush.
       const trail = z.trail; this.fall(z, now, c.v[0] * 0.9 + (dx / l) * 3, c.v[2] * 0.9 + (dz / l) * 3); z.trail = trail; z.immune = 0;
       return true;
-    });
+    };
+    let dead = false; for (const z of this.list) if (Math.abs(z.x - c.p[0]) < reach && Math.abs(z.z - c.p[2]) < reach && !alive(z)) { dead = true; z.trail = []; }
+    if (dead) this.list = this.list.filter((z) => !hits.some((h) => h.z === z.id));
     return hits;
   }
   private rewind(z: Zombie, at: number): [number, number] {

@@ -2,6 +2,8 @@
 // Usage, after "npm run build":  npx tsx test/timings.ts <label> [low,medium,high] [fast|slow] [picture folder]
 // Everyone follows the same track every time, and all times are averages over a whole lap, so two runs can be compared.
 // ONLY_PARTS=1 stops after the times per part, for trying things out quickly.
+// HORDE=316 takes as many zombies as the final minute of Battlefield has.
+// PROFILE=1 shows only where our own code on the processor spends its time: milliseconds for each picture, by function.
 // SLIDE=1 lets all 6 cars slide sideways in a ring the whole time: the most smoke there can be.
 // The graphics chip's own clock is read for every part of the picture. "slow" uses the laptop's built-in graphics chip.
 import { mkdirSync } from "node:fs";
@@ -22,9 +24,10 @@ for (let i = 0; i < 80 / STEP; i++) { if (i % 6 === 0) ride.push(pack(car.p, car
 
 // ---------- the zombies: the most the server ever makes for 6 players. The same every time. ----------
 const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
+const MANY = Number(process.env.HORDE) || 106, NEAR = Math.round(MANY * 30 / 106), MIDDLE = Math.round(MANY * 66 / 106); // how many close by, and at middle distance
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), horde: { a: number; r: number; kind: ZombieInfo }[] = [];
-while (horde.length < 106) {
-  const n = horde.length, r = n < 30 ? 14 + rnd() * 24 : n < 66 ? 38 + rnd() * 35 : 73 + rnd() * 60, a = rnd() * 6.28;
+while (horde.length < MANY) {
+  const n = horde.length, r = n < NEAR ? 14 + rnd() * 24 : n < MIDDLE ? 38 + rnd() * 35 : 73 + rnd() * 60, a = rnd() * 6.28;
   if (world.ground(mid.x + Math.sin(a) * r, mid.z + Math.cos(a) * r).h > 1) horde.push({ a, r, kind: n === 5 ? GIANT : rnd() < 0.22 ? RUNNER : WALKER });
 }
 const SLIDE = !!process.env.SLIDE, RING = 11, SPEED = 13;
@@ -37,8 +40,8 @@ const server = await stage({
     return {
       cars: players.slice(1).map((_, i): [number, number[]] => [i + 2, SLIDE ? slid(t, i + 1) : at(t + [0.75, 1.3, 1.9, -0.9, 3][i])]),
       z: horde.flatMap(({ a, r, kind }, i) => { // they walk in circles around the cars
-        const speed = i < 30 ? 4 : 1.2, b = a + (((i & 1) * 2 - 1) * t * speed) / r, x = mid.x + Math.sin(b) * r, z = mid.z + Math.cos(b) * r;
-        return [i + 1, ZOMBIES.indexOf(kind) * 8 + (i < 30 ? CHASE : WANDER), Math.round(x * 10), Math.round(z * 10), Math.round(((b + ((i & 1) * 2 - 1) * 1.57) / 6.2832) * 64) & 63, 0, 0];
+        const speed = i < NEAR ? 4 : 1.2, b = a + (((i & 1) * 2 - 1) * t * speed) / r, x = mid.x + Math.sin(b) * r, z = mid.z + Math.cos(b) * r;
+        return [i + 1, ZOMBIES.indexOf(kind) * 8 + (i < NEAR ? CHASE : WANDER), Math.round(x * 10), Math.round(z * 10), Math.round(((b + ((i & 1) * 2 - 1) * 1.57) / 6.2832) * 64) & 63, 0, 0];
       }),
     };
   },
@@ -51,6 +54,13 @@ for (const level of levels.split(",")) {
     await page.open(server.url, level); if (level === levels.split(",")[0]) console.log(await page.chip()); await page.join();
     const lead = setInterval(() => server.send({ t: "fix", s: SLIDE ? slid((Date.now() - t0) / 1000, 0) : at((Date.now() - t0) / 1000) }), 50);
     await page.run(`for (const code of ["KeyW", "KeyA"]) dispatchEvent(new KeyboardEvent("keydown", { code }))`); await wait(5000);
+    if (process.env.PROFILE) {
+      await page.cmd("Profiler.enable"); await page.cmd("Profiler.setSamplingInterval", { interval: 200 }); await page.run("window.__n = 0; (function f() { __n++; requestAnimationFrame(f); })()");
+      await page.cmd("Profiler.start"); const n0 = await page.run("__n"); await wait(5000); const n = (await page.run("__n")) - n0, { profile } = await page.cmd("Profiler.stop"); clearInterval(lead);
+      const by = new Map<number, any>(profile.nodes.map((x: any) => [x.id, x])), sum = new Map<string, number>();
+      profile.samples.forEach((id: number, i: number) => { const c = by.get(id).callFrame, k = `${c.functionName || "(no name)"} ${c.lineNumber + 1}:${c.columnNumber}`; sum.set(k, (sum.get(k) ?? 0) + profile.timeDeltas[i] / 1000 / n); });
+      console.log(`${level}, ${MANY} zombies, ${n} pictures\n` + [...sum].filter(([k]) => !/^\((idle|program)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 22).map(([k, v]) => v.toFixed(3).padStart(8) + "  " + k).join("\n")); continue;
+    }
     if (dir) { mkdirSync(dir, { recursive: true }); await page.shot(`${dir}/${label}-${level}-final-minute.png`); }
     results[level] = await page.run(`(async () => {
       const gl = __gl, R = __zc().R, X = gl.getExtension("EXT_disjoint_timer_query_webgl2"), out = {}, middle = (a) => a.sort((x, y) => x - y)[a.length >> 1], mean = (a) => a.reduce((x, y) => x + y, 0) / (a.length || 1), LAP = 6000;
