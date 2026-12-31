@@ -20,28 +20,8 @@ export function filter(kind: "low" | "band" | "high") {
     return kind === "low" ? v2 : kind === "band" ? v1 * k : x - k * v1 - v2;
   };
 }
-/** Loudness of something that is hit: quickly up, then dying away. */
-export const hit = (t: number, attack: number, decay: number) => (t < 0 ? 0 : t < attack ? t / attack : Math.exp(-(t - attack) / decay));
 /** Goes through points [time 0..1, value] in straight lines. */
 export const path = (...p: [number, number][]) => (k: number) => { for (let i = 1; i < p.length; i++) if (k <= p[i][0]) return p[i - 1][1] + ((p[i][1] - p[i - 1][1]) * (k - p[i - 1][0])) / (p[i][0] - p[i - 1][0]); return p[p.length - 1][1]; };
-
-/** Something that rings when it is hit: every part has its own pitch, loudness and time to die away. */
-export function ring(w: Float32Array, at: number, parts: [hz: number, loud: number, decay: number][]) {
-  for (const [hz, loud, decay] of parts) {
-    const from = Math.round(at * RATE), c = 2 * Math.cos((2 * Math.PI * hz) / RATE), fall = Math.exp(-1 / (decay * RATE)); let y1 = 0, y2 = -Math.sin((2 * Math.PI * hz) / RATE), e = loud;
-    for (let i = from; i < w.length && e > loud * 0.001; i++) { const y = c * y1 - y2; y2 = y1; y1 = y; w[i] += y * e; e *= fall; }
-  }
-}
-/** A dull blow: a deep tone that drops in pitch. */
-export function thud(w: Float32Array, at: number, from: number, to: number, decay: number, loud: number) {
-  let turn = 0; const start = Math.round(at * RATE);
-  for (let i = start; i < w.length; i++) { const t = (i - start) / RATE, e = hit(t, 0.002, decay); if (t > 0.01 && e < 0.001) break; turn += (to + (from - to) * Math.exp(-t / 0.028)) / RATE; w[i] += Math.sin(turn * 6.28319) * e * loud; }
-}
-/** A short burst of filtered noise. */
-export function burst(w: Float32Array, r: Rnd, at: number, hz: number, q: number, attack: number, decay: number, loud: number, kind: "low" | "band" | "high" = "band") {
-  const f = filter(kind), start = Math.round(at * RATE);
-  for (let i = Math.max(0, start); i < w.length; i++) { const t = (i - start) / RATE, e = hit(t, attack, decay); if (t > attack && e < 0.0008) break; w[i] += f(r() * 2 - 1, hz, q) * e * loud; }
-}
 
 export interface Throat {
   seconds: number;

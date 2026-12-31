@@ -33,7 +33,6 @@ export function soil(world: World, x: number, z: number, h: number): { col: Vec3
 
 export class Dust {
   /** For the sounds: a car crashed or landed. hard: the speed it lost, or how fast it fell, in m/s. */
-  onBlow = (_what: "crash" | "land", _id: number, _p: Vec3, _hard: number) => {};
   /** Medium and High: soft clouds in the sun and solid bits of dirt. Off: the plain dust of Low. */
   rich = false;
   data = new Float32Array((MAX + PUFFS) * SPECK); count = 0;
@@ -61,9 +60,9 @@ export class Dust {
     // Crashes: the speed changes faster than tyres ever could. Over a few pictures, because friends' cars come in steps.
     const dx = v[0] - m.v[0], dz = v[2] - m.v[2], d = Math.hypot(dx, dz), hit = Math.hypot(...m.bump);
     if (d > 30 * dt + 0.05) { m.bump[0] += dx; m.bump[1] += dz; }
-    else if (hit) { if (hit > 1.2) this.onBlow("crash", c.id, p, hit); if (hit > 4.5 && far < 150) this.crash(world, p, q, v, [-m.bump[0] / hit, 0, -m.bump[1] / hit], hit); m.bump = [0, 0]; }
+    else if (hit) { if (hit > 4.5 && far < 150) this.crash(world, p, q, v, [-m.bump[0] / hit, 0, -m.bump[1] / hit], hit); m.bump = [0, 0]; }
     // Landings
-    if (!c.down) m.falling = Math.min(m.falling, v[1]); else if (m.falling) { const y = world.ground(p[0], p[2]).h; if (m.falling < -1.5) this.onBlow("land", c.id, p, -m.falling); if (m.falling < -4.5 && y > 0.3 && far < 150) this.land(world, [p[0], y, p[2]], v, -m.falling); m.falling = 0; }
+    if (!c.down) m.falling = Math.min(m.falling, v[1]); else if (m.falling) { const y = world.ground(p[0], p[2]).h; if (m.falling < -4.5 && y > 0.3 && far < 150) this.land(world, [p[0], y, p[2]], v, -m.falling); m.falling = 0; }
     m.p = [...p]; m.v = [...v]; m.ahead = ahead;
     if (far > 150) return;
     const { engine } = carInfo(c.type);
@@ -77,7 +76,7 @@ export class Dust {
     if (far > 70 || !engine) return; // nothing on an electric car burns
 
     // Exhaust: thin grey puffs when the engine runs slowly, a dark burst when the driver steps on it
-    const gas = ramp(4, 9, m.push * Math.sign(ahead || 1)), burst = Math.max(0, gas - m.gas), idle = 1 - ramp(0, 4, speed), diesel = engine.sound === "diesel" ? 1.35 : 1;
+    const gas = ramp(4, 9, m.push * Math.sign(ahead || 1)), burst = Math.max(0, gas - m.gas), idle = 1 - ramp(0, 4, speed), diesel = engine.diesel ? 1.35 : 1;
     m.gas = lerp(m.gas, gas, 1 - Math.exp(-1.7 * dt));
     for (const pipe of engine.pipes) for (let i = some((4 + idle * 11 + burst * 40 + gas * 8) * less, dt); i--;) {
       const back = Math.random() * dt, at = add(p, rotate(q, pipe)), out = rotate(q, [0, 0.1, -1.3]), dark = clamp(burst * 1.5 + gas * 0.3, 0, 1), k = 1 + burst * 1.5;

@@ -70,18 +70,18 @@ export class Menu {
   }
 
   // ---------- sound: three sliders and a mute button. They move from the menu to the game and back ----------
-  // Only what the player has changed is kept, with a 2 at the end: the first version also kept its own start value, 0.70, which was much too loud, so without the 2 that number is forgotten.
+  // Only what the player has changed is kept, so a new start value reaches everybody else.
   private mixer() {
-    const { sound } = this, kept = (store.get("zc-sound") ?? "").split("|"); sound.muted = kept[3] === "off";
+    const { sound } = this, kept = (store.get("zc-volume") ?? "").split("|"); sound.muted = kept[3] === "off";
     BUSES.forEach((bus, i) => {
-      const l = document.createElement("label"), s = document.createElement("input"), v = kept[4] !== "2" && kept[i] === "0.70" ? NaN : Number(kept[i] || NaN); if (v >= 0 && v <= 1) sound.volume[bus] = v;
+      const l = document.createElement("label"), s = document.createElement("input"), v = Number(kept[i] || NaN); if (v >= 0 && v <= 1) sound.volume[bus] = v;
       s.type = "range"; s.min = "0"; s.max = "100"; s.value = String(Math.round(sound.volume[bus] * 100)); s.oninput = () => { sound.setVolume(bus, Number(s.value) / 100); this.keepSound(); }; s.onchange = () => { if (this.playing) s.blur(); };
-      l.append(["Effects", "Engine", "Island"][i], s); $("mix").append(l);
+      l.append(["Car", "Zombie", "Island"][i], s); $("mix").append(l);
     });
     $("mute").onclick = () => this.mute(); $("mixer").onclick = () => { this.showMixer(!!$("mixbox").hidden); $("mixer").blur(); }; this.showSound();
     document.addEventListener("visibilitychange", () => { if (document.hidden) sound.pause(); else if (this.playing) sound.start(); });
   }
-  private keepSound() { const { sound } = this; store.set("zc-sound", [...BUSES.map((b) => (sound.volume[b] === START[b].at ? "" : sound.volume[b].toFixed(2))), sound.muted ? "off" : "on", 2].join("|")); this.showSound(); }
+  private keepSound() { const { sound } = this; store.set("zc-volume", [...BUSES.map((b) => (sound.volume[b] === START[b].at ? "" : sound.volume[b].toFixed(2))), sound.muted ? "off" : "on"].join("|")); this.showSound(); }
   private showSound() { const { muted } = this.sound; $("mute").textContent = muted ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", String(muted)); $("mixer").textContent = muted ? "Sound: off" : "Sound"; }
   private showMixer(open: boolean) { $("mixbox").hidden = !open; $("mixer").setAttribute("aria-expanded", String(open)); }
   /** The mute button, and key M. */

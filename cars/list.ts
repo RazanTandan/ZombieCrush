@@ -14,13 +14,13 @@ export interface CarInfo {
   color: ColorName;
   /** null: an electric car. It has one gear, whines instead of roaring, and never smokes. */
   engine: Engine | null;
-  /** It has loose parts that rattle on bumps. */
-  rattles?: boolean;
 }
 /** An engine that burns fuel. It only decides how the car sounds and smokes. */
 export interface Engine {
-  /** "buggy": an old petrol engine. "diesel": deep and heavy, hisses when it changes gear and smokes a little more. */
-  sound: "buggy" | "diesel";
+  /** Which engine it sounds like. "hilux" is a recording (sounds/hilux.mp3). "buggy", an old petrol engine, and "truck", a heavy diesel, are made in code until they get theirs. */
+  sound: "hilux" | "buggy" | "truck";
+  /** A diesel smokes a little more. */
+  diesel?: boolean;
   /** The speed in m/s where each gear is at its highest. */
   gears: number[];
   /** Explosions a second, standing still and at the most. */

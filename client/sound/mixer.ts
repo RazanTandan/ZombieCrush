@@ -1,14 +1,16 @@
 // The mixer: plays the sounds, puts them left, right, near and far, and keeps everything below the point where speakers distort.
 import { clamp, type Vec3 } from "../../shared/math";
+import { EnginePlayer, type Turn } from "./engine";
+import { load, type Clip, type Group } from "./files";
 import type { SoundName } from "./recipes";
 import { LEVEL, RATE } from "./tone";
 
 declare const MAKER: string; // the program of maker.ts, filled in by the build
-export const BUSES = ["effects", "engine", "island"] as const;
+export const BUSES = ["car", "zombie", "island"] as const;
 export type Bus = (typeof BUSES)[number];
 export const MOST = 32; // sounds at once
-/** The volume sliders. at: where they stand at first, 0 to 1 (the owner chose these places by ear). gain: how much of the group gets through there. bend: how fast that changes when the slider moves. All the way up, effects and island are about as loud as the engine at its start, never much louder. */
-export const START: Record<Bus, { at: number; gain: number; bend: number }> = { effects: { at: 0.09, gain: 0.0165, bend: 0.72 }, engine: { at: 0.59, gain: 0.71, bend: 2 }, island: { at: 0.28, gain: 0.16, bend: 1.1 } };
+/** The volume sliders. at: where they stand at first, 0 to 1. gain: how much of the group gets through there. bend: how fast that changes when the slider moves. */
+export const START: Record<Bus, { at: number; gain: number; bend: number }> = { car: { at: 0.6, gain: 0.71, bend: 2 }, zombie: { at: 0.5, gain: 0.0165, bend: 2.5 }, island: { at: 0.4, gain: 0.16, bend: 1.6 } };
 /** How much of a group gets through with its slider at v. */
 export const share = (b: Bus, v: number) => START[b].gain * (v / START[b].at) ** START[b].bend;
 const FAINT = 0.0018; // quieter than this nobody hears it next to an engine
@@ -35,19 +37,20 @@ export interface Play {
 interface Voice extends Play { src: AudioBufferSourceNode; gain: GainNode; pan?: StereoPannerNode; tone?: BiquadFilterNode; heard: number; /** when it is over */ end: number; key?: string; fresh?: boolean; now: { gain: number; rate: number; side: number; cut: number } }
 
 export class Sound {
-  ctx?: BaseAudioContext; volume: Record<Bus, number> = { effects: START.effects.at, engine: START.engine.at, island: START.island.at }; muted = false; /** false: the player is in the menu, or the tab is hidden */ on = false;
-  private voices = new Set<Voice>(); private loops = new Map<string, Voice>(); private buses?: Record<Bus, GainNode>; private low?: GainNode; private shuffle = new Shuffle();
+  ctx?: BaseAudioContext; volume: Record<Bus, number> = { car: START.car.at, zombie: START.zombie.at, island: START.island.at }; muted = false; /** false: the player is in the menu, or the tab is hidden */ on = false;
+  private voices = new Set<Voice>(); private loops = new Map<string, Voice>(); private engines = new Map<string, EnginePlayer>(); private buses?: Record<Bus, GainNode>; private shuffle = new Shuffle();
   private ear: Ear = { p: [0, 0, 0], right: [1, 0], ahead: [0, 1] }; private hush = 0; /** the start and the end of the limiter, for tests */ master?: GainNode; out?: AudioNode; made = false; onMade = () => {};
-  constructor(private bank = new Map<string, AudioBuffer[]>()) {}
+  constructor(private bank = new Map<string, AudioBuffer[]>(), private files = new Map<Group, Clip[]>()) {}
   /** A second mixer with the same sounds, for tests. */
-  copy() { return new Sound(this.bank); }
-  get playing() { return this.voices.size; }
+  copy() { return new Sound(this.bank, this.files); }
+  get playing() { return this.voices.size + this.engines.size; }
 
-  /** Makes all sounds in the background. Nothing can be heard yet. */
+  /** Loads and makes all sounds in the background. Nothing can be heard yet. */
   make() {
+    const files = load((g, clips) => this.files.set(g, clips));
     try {
       const url = URL.createObjectURL(new Blob([MAKER], { type: "text/javascript" })), w = new Worker(url);
-      w.onmessage = ({ data }) => { if (data) return this.add(data.name, data.version, data.w); this.made = true; w.terminate(); URL.revokeObjectURL(url); this.onMade(); };
+      w.onmessage = ({ data }) => { if (data) return this.add(data.name, data.version, data.w); w.terminate(); URL.revokeObjectURL(url); files.then(() => { this.made = true; this.onMade(); }); };
       w.onerror = (e) => console.error("Making the sounds failed:", e.message);
     } catch (e) { console.error(e); } // the game goes on without sound
   }
@@ -65,10 +68,10 @@ export class Sound {
   private resume() { const c = this.ctx; if (c instanceof AudioContext && c.state !== "running") c.resume().catch(() => {}); }
   private wire(ctx: BaseAudioContext) {
     this.ctx = ctx; const gain = (v: number) => { const g = ctx.createGain(); g.gain.value = v; return g; };
-    this.master = gain(0); this.low = gain(1); const bus = (b: Bus) => gain(share(b, this.volume[b])); this.buses = { effects: bus("effects"), engine: bus("engine"), island: bus("island") };
-    // Effects are softened: their sharp highs are what disturbs most.
+    this.master = gain(0); const bus = (b: Bus) => gain(share(b, this.volume[b])); this.buses = { car: bus("car"), zombie: bus("zombie"), island: bus("island") };
+    // Zombies are softened: sharp highs are what disturbs most.
     const soft = ctx.createBiquadFilter(); soft.type = "highshelf"; soft.frequency.value = 2300; soft.gain.value = -6;
-    this.buses.effects.connect(soft).connect(this.master); this.buses.island.connect(this.master); this.buses.engine.connect(this.low).connect(this.master);
+    this.buses.zombie.connect(soft).connect(this.master); this.buses.island.connect(this.master); this.buses.car.connect(this.master);
     // Loud moments are pressed together, and what still gets through is rounded off, so nothing ever reaches the limit of 1.
     const press = ctx.createDynamicsCompressor(); press.threshold.value = -8; press.knee.value = 6; press.ratio.value = 12; press.attack.value = 0.002; press.release.value = 0.16; // it also makes everything 3 dB louder by itself
     const back = gain(1 / 4), round = ctx.createWaveShaper(); round.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = ((i / 2048) - 1) * 4, a = Math.abs(x); return Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.27 * Math.tanh((a - 0.7) / 0.27)); });
@@ -80,9 +83,6 @@ export class Sound {
   pause() { this.on = false; this.level(); clearTimeout(this.hush); this.hush = window.setTimeout(() => { if (this.ctx instanceof AudioContext) this.ctx.suspend().catch(() => {}); }, 700); }
   private level() { if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.on && !this.muted ? 1 : 0, this.ctx.currentTime, this.on ? 0.05 : 0.12); }
 
-  /** The engines get quieter for a moment, so a hit feels stronger. */
-  duck(db: number, seconds: number) { if (!this.low || !this.ctx) return; const g = this.low.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(10 ** (-db / 20), t, 0.008); g.setTargetAtTime(1, t + seconds * 0.4, seconds * 0.35); }
-
   /** Plays a sound once. Gives back whether it is played. */
   play(name: SoundName, o: Play): boolean { return this.on && !!this.ctx && !this.muted && !(this.ctx instanceof AudioContext && this.ctx.state !== "running") && !!this.begin(name, o); }
   /** A sound that goes on for as long as this is called for every picture. key: which one it is, such as "engine of car 3". */
@@ -90,9 +90,14 @@ export class Sound {
     if (!this.on || !this.ctx) return; let v = this.loops.get(key);
     if (!v) { v = this.begin(name, o, key); if (!v) return; } else Object.assign(v, o); v.fresh = true;
   }
+  /** An engine from the files, for as long as this is called for every picture. loud: in decibels, 0 = as in the file. at: for friends' cars. */
+  engine(key: string, group: Group, o: { fire: number; gas: number; loud: number; cut: number; at?: Vec3; near?: number; far?: number }) {
+    const clips = this.files.get(group); if (!this.on || !this.ctx || !clips) return; const w = o.at && arrive(this.ear, o.at, o.near ?? 8, o.far ?? 150), e = this.engines.get(key), t: Turn = { fire: o.fire, gas: o.gas, loud: 10 ** (o.loud / 20) * (w?.loud ?? 1), cut: Math.min(o.cut, w?.cut ?? 16000), side: w?.side ?? 0 };
+    if (e) e.set(t); else if (t.loud > 0) this.engines.set(key, new EnginePlayer(this.ctx, clips, this.buses!.car, t));
+  }
   /** Once for every picture, after everything else: where the player listens now. */
   frame(ear: Ear) {
-    this.ear = ear; if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.ear = ear; if (!this.ctx) return; const t = this.ctx.currentTime; for (const [k, e] of this.engines) { if (!e.fresh) { e.stop(); this.engines.delete(k); } e.fresh = false; }
     for (const v of this.voices) {
       if (v.key && !v.fresh) { this.stop(v, 0.06); continue; }
       v.fresh = false; if (t >= v.end) { this.voices.delete(v); continue; } if (v.key || v.at) this.set(v, 0.03);

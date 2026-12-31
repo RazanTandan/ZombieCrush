@@ -1,11 +1,14 @@
 // The sounds themselves (no broken numbers, no clicks, equally loud) and the rules for playing them. What they sound like can only be judged by ear: http://localhost:5757/?sounds
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHASE, DOWN, HOLD, WANDER } from "../shared/zombies";
+import { CHASE, DOWN, WANDER } from "../shared/zombies";
 import { zombieInfo, type ZombieInfo } from "../zombies/list";
 import { CARS } from "../cars/list";
 import type { Seen } from "../client/crowd";
+import { readFileSync, statSync } from "node:fs";
+import { layers } from "../client/sound/engine";
 import { Ears, vague } from "../client/sound/ears";
+import LIST from "../sounds/list.json";
 import { blend, Drive } from "../client/sound/gears";
 import { FIRE } from "../client/sound/rates";
 import { make, NAMES, RECIPES, type Recipe } from "../client/sound/recipes";
@@ -46,56 +49,47 @@ test("sounds come from the right side, get quieter and duller far away, and end"
 // ---------- zombies: a pretend mixer writes down what is played ----------
 type Call = { name: string; o: Play };
 function listen() {
-  const calls: Call[] = [], ducks: number[] = [], mixer = { play: (name: string, o: Play) => { calls.push({ name, o }); return true; }, hold: () => {}, frame: () => {}, duck: (db: number) => ducks.push(db) };
+  const calls: Call[] = [], mixer = { play: (name: string, o: Play) => { calls.push({ name, o }); return true; }, hold: () => {}, engine: () => {}, frame: () => {} };
   const ears = new Ears(mixer as any, { ground: () => ({ h: 0, n: [0, 1, 0] }), height: new Float32Array(257 * 257).fill(5), props: [[30, 10], [-20, 40], [50, -30]].map(([x, z]) => ({ type: "pine", x, y: 5, z })) } as any); ears.me = 1; const go = (seconds: number, zombies: Seen[] = []) => { for (let i = 0; i < seconds * 60; i++) ears.frame([0, 2, 0], [0, 2, 10], 1 / 60, zombies); };
-  return { ears, calls, ducks, go, names: () => calls.map((c) => c.name) };
+  return { ears, calls, go, names: () => calls.map((c) => c.name) };
 }
 const [WALKER, RUNNER, GIANT] = ["walker", "runner", "giant"].map(zombieInfo);
 const zombie = (id: number, kind: ZombieInfo, st: number, x: number, z: number): Seen => ({ id, kind, st, x, z, yaw: 0, car: 1, spot: 0, speed: 0 });
 const count = (names: string[], n: string) => names.filter((x) => x === n).length;
 
-test("a crush has three layers at once, louder and deeper at speed, and the engine steps back", () => {
-  const slow = listen(), fast = listen(); slow.ears.crushed([0, 0, 5], WALKER, 10, true); fast.ears.crushed([0, 0, 5], WALKER, 33, true);
-  assert.deepEqual(slow.names().sort(), ["crunch", "impact", "walker"]); for (const c of slow.calls) assert.ok((c.o.wait ?? 0) < 0.1); assert.equal(slow.ducks.length, 1);
-  const a = slow.calls.find((c) => c.name === "impact")!.o, b = fast.calls.find((c) => c.name === "impact")!.o; assert.ok(b.loud > a.loud && b.rate! < a.rate!);
-  const r = listen(); r.ears.crushed([0, 0, 5], RUNNER, 20, true); assert.ok(r.names().includes("runner")); const g = listen(); g.ears.crushed([0, 0, 5], GIANT, 20, false); assert.ok(g.calls.find((c) => c.name === "giant")!.o.far! > 200);
-});
-test("a friend's kill is quieter and leaves the player's engine alone", () => {
-  const own = listen(), friend = listen(); own.ears.crushed([0, 0, 5], WALKER, 20, true); friend.ears.crushed([0, 0, 5], WALKER, 20, false);
-  own.calls.forEach((c, i) => assert.ok(friend.calls[i].o.loud < c.o.loud)); assert.equal(friend.ducks.length, 0);
-});
-test("in a group at most 4 complete deaths, and one bigger crunch for the rest", () => {
-  const t = listen(); for (let i = 0; i < 12; i++) t.ears.crushed([0, 0, 5], WALKER, 25, true); t.go(0.1); assert.equal(count(t.names(), "walker"), 4); assert.equal(count(t.names(), "mash"), 1);
-  t.go(1); t.ears.crushed([0, 0, 5], WALKER, 25, true); assert.equal(count(t.names(), "walker"), 5);
-});
-test("the volume starts where the owner put it, and a slider all the way up is not much louder than that", () => {
-  assert.deepEqual(BUSES.map((b) => START[b].at), [0.09, 0.59, 0.28]);
-  for (const b of BUSES) { const db = (v: number) => 20 * Math.log10(share(b, v)); assert.equal(share(b, 0), 0); assert.ok(Math.abs(share(b, START[b].at) - START[b].gain) < 1e-9); for (let v = 0.01; v < 1; v += 0.01) assert.ok(share(b, v + 0.01) > share(b, v)); assert.ok(db(1) - db(START[b].at) < 16, b); }
-});
-test("effects stay few: a crowd that chases or wanders does not chatter all the time", () => {
-  const crowd = (st: number) => Array.from({ length: 60 }, (_, i) => zombie(i + 1, i % 5 ? WALKER : RUNNER, st, Math.sin(i) * (12 + i * 2), Math.cos(i) * (12 + i * 2))), t = listen(); t.go(60, crowd(CHASE)); const chase = t.calls.length; assert.ok(chase > 15 && chase < 45, `${chase} sounds a minute from a crowd that chases`);
-  t.calls.length = 0; t.go(60, crowd(WANDER)); assert.ok(t.calls.length > 5 && t.calls.length < 25, `${t.calls.length} from a crowd that wanders`);
-});
-test("knocked down: a thud and a grunt, once, and no death", () => {
-  const t = listen(); t.go(0.1, [zombie(5, WALKER, CHASE, 0, 4)]); t.calls.length = 0; t.ears.toppled(5, [0, 0, 4], WALKER, 6, true); t.go(1, [zombie(5, WALKER, DOWN, 0, 4)]);
-  assert.equal(count(t.names(), "topple"), 1); assert.equal(count(t.names(), "grunt"), 1); assert.equal(count(t.names(), "walker"), 0);
-  const f = listen(); f.go(0.1, [zombie(5, WALKER, CHASE, 0, 40)]); f.go(1, [zombie(5, WALKER, DOWN, 0, 40)]); assert.equal(count(f.names(), "topple"), 1); // by a friend
-});
 test("growls only from known zombies, never from the exact place, and listening longer does not help", () => {
   const t = listen(); t.go(30); assert.ok(!t.names().some((n) => ["growl", "hiss", "rumble"].includes(n))); t.calls.length = 0; // no zombies, no growls
   const z = [zombie(3, WALKER, WANDER, 60, 80), zombie(4, RUNNER, WANDER, -50, 20)]; t.go(240, z); const growls = (count(t.names(), "growl") + count(t.names(), "hiss")) / 4; assert.ok(growls > 6 && growls < 16, `${growls} growls a minute`); // long enough for both of them to growl
   for (const n of ["growl", "hiss"]) { const places = new Set(t.calls.filter((c) => c.name === n).map((c) => `${c.o.at![0].toFixed(3)} ${c.o.at![2].toFixed(3)}`)); assert.equal(places.size, 1); }
   for (let id = 0; id < 200; id++) for (const d of [30, 70, 140]) { const [x, y] = vague(id, d, 0, [0, 0, 0], 0.4), off = Math.hypot(x - d, y); assert.ok(off > d * 0.1 && off <= 25, `${off} metres`); }
 });
-test("round: three beeps, a start, one siren, a faster heart, and the right ending", () => {
-  const t = listen(), r = (phase: string, left: number, results?: any) => ({ phase, until: left * 1000, mins: 5, frenzy: 60000, host: 1, results }) as any, run = (phase: string, from: number, to: number) => { for (let x = from; x > to; x -= 0.05) { t.ears.clock(r(phase, x), 0, 1); t.ears.frame([0, 2, 0], [0, 2, 10], 0.05); } };
-  run("countdown", 3, 0); assert.equal(count(t.names(), "beep"), 3); run("play", 70, 50); assert.equal(count(t.names(), "go"), 1); assert.equal(count(t.names(), "siren"), 1); const slow = count(t.names(), "heart"); run("play", 50, 30); run("play", 30, 10.1); const before = count(t.names(), "heart"); run("play", 10.1, 0.05); const fast = count(t.names(), "heart") - before; assert.ok(slow >= 8 && fast > slow, `${slow} ${fast}`);
-  assert.equal(count(t.names(), "beep"), 13); t.ears.clock(r("over", 0, [{ id: 1, kills: 3 }, { id: 2, kills: 3 }]), 0, 1); assert.equal(count(t.names(), "win"), 1); // a tie counts as winning
-  const u = listen(); u.ears.clock(r("play", 100), 0, 1); u.ears.clock(r("over", 0, [{ id: 2, kills: 3 }, { id: 1, kills: 1 }]), 0, 1); assert.deepEqual(u.names(), ["over"]); // came in during the round: no start sound
-  const n = listen(); n.ears.clock(r("play", 100), 0, 1); n.ears.clock(r("over", 0, [{ id: 1, kills: 0 }]), 0, 1); assert.deepEqual(n.names(), ["over"]);
-});
 test("birds sing in the trees and are quiet with a zombie around", () => {
   const birds = (z: Seen[]) => { const t = listen(); t.go(120, z); return t.names().filter((x) => ["bird", "crow", "gull"].includes(x)).length; };
   assert.ok(birds([]) > 10); assert.equal(birds([zombie(1, WALKER, DOWN, 20, 20)]), 0); assert.ok(birds([zombie(1, WALKER, DOWN, 130, 0)]) > 10);
 });
-test("zombies on the car scratch it", () => { const t = listen(); t.go(10, [zombie(8, WALKER, HOLD, 0, 1)]); const n = count(t.names(), "scratch"); assert.ok(n >= 3 && n < 10, `${n}`); });
+test("a crush: one voice, at once, quieter for a friend's kill, and at most 4 together", () => {
+  const own = listen(), friend = listen(); own.ears.crushed([0, 0, 5], WALKER, true); friend.ears.crushed([0, 0, 5], WALKER, false); assert.deepEqual(own.names(), ["walker"]); assert.equal(own.calls[0].o.wait ?? 0, 0); assert.ok(friend.calls[0].o.loud < own.calls[0].o.loud);
+  const t = listen(); for (let i = 0; i < 12; i++) t.ears.crushed([0, 0, 5], RUNNER, true); assert.equal(t.calls.length, 4); t.ears.crushed([0, 0, 5], GIANT, false); assert.equal(count(t.names(), "giant"), 1); t.go(1); t.ears.crushed([0, 0, 5], RUNNER, true); assert.equal(count(t.names(), "runner"), 5);
+});
+test("a crowd does not chatter all the time", () => {
+  const crowd = (st: number) => Array.from({ length: 60 }, (_, i) => zombie(i + 1, i % 5 ? WALKER : RUNNER, st, Math.sin(i) * (12 + i * 2), Math.cos(i) * (12 + i * 2))), t = listen(); t.go(60, crowd(CHASE)); const chase = t.calls.length; assert.ok(chase > 15 && chase < 45, `${chase} voices a minute from a crowd that chases`);
+  t.calls.length = 0; t.go(60, crowd(WANDER)); assert.ok(t.calls.length > 5 && t.calls.length < 25, `${t.calls.length} from a crowd that wanders`);
+});
+test("the sliders: silent at 0, never quieter when pushed up, and the start is in between", () => {
+  assert.deepEqual([...BUSES], ["car", "zombie", "island"]); for (const b of BUSES) { assert.equal(share(b, 0), 0); assert.ok(Math.abs(share(b, START[b].at) - START[b].gain) < 1e-9); for (let v = 0.01; v < 1; v += 0.01) assert.ok(share(b, v + 0.01) > share(b, v)); }
+});
+
+// ---------- the sound files ----------
+test("every sound in the list lies inside its file, and all files together stay small", () => {
+  let all = 0; for (const [g, { sounds }] of Object.entries(LIST)) { const size = statSync(`sounds/${g}.mp3`).size, seconds = size / 8000; all += size; for (const s of sounds) assert.ok(s.at >= 0.1 && s.long > 0.1 && s.at + s.long < seconds, `${g}: ${s.name} ends after the file`); }
+  assert.ok(all < 4.5e6, `${(all / 1e6).toFixed(1)} MB`);
+});
+test("every sound file is named in CREDITS.md", () => { const text = readFileSync("CREDITS.md", "utf8"); for (const g of Object.keys(LIST)) assert.ok(text.includes(`sounds/${g}.mp3`), `CREDITS.md does not say where sounds/${g}.mp3 comes from`); });
+test("an engine blends its loops without gaps or jumps, from idling to full speed", () => {
+  for (const { engine: m } of CARS) if (m && m.sound in LIST) {
+    const { sounds } = LIST[m.sound as keyof typeof LIST]; let before: number[] | undefined;
+    for (const gas of [0, 0.5, 1]) { before = undefined; for (let f: number = m.idle * 0.9; f < m.max * 1.1; f *= 1.01) { const now = layers(sounds, f, gas), sum = now.reduce((s, v) => s + v * v, 0); assert.ok(sum > 0.99 && sum < 1.6, `${sum} at ${f}`); before?.forEach((v, i) => assert.ok(Math.abs(v - now[i]) < 0.08)); before = now; } }
+    const speeds = [...new Set(sounds.map((s) => s.hz))].sort((a, b) => a - b); speeds.slice(1).forEach((h, i) => assert.ok(h / speeds[i] < 1.7, "too far apart: it would sound like a tape that runs faster")); assert.ok(m.max / speeds.at(-1)! < 1.2);
+    for (const h of speeds.slice(1)) for (const n of ["on", "off"]) assert.ok(sounds.some((s) => s.hz === h && s.name === n), `${n} at ${h} is missing`);
+  }
+});

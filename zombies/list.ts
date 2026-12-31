@@ -37,8 +37,8 @@ export interface ZombieInfo {
   /** How hard it is to shake off. */
   grip: number;
 
-  /** What it sounds like: far away, close behind a car, on a car, knocked over, crushed. Keep them soft: the owner wants few and quiet effects. */
-  voice: { wander: Voice; chase: Voice; hang: Voice; fall: Voice; death: Voice };
+  /** What it sounds like: far away, close to a car, crushed. */
+  voice: { wander: Voice; chase: Voice; death: Voice };
 }
 /** A sound from client/sound/recipes.ts, how much louder it is in decibels (below 0 is quieter), and how much higher (below 1 is lower). */
 export type Voice = [sound: SoundName, louder?: number, higher?: number];

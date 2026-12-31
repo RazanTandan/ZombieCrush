@@ -56,8 +56,8 @@ export class MyCar {
     const { net, ears } = this, { phase } = net.round, inp: Input = phase === "countdown" ? { throttle: 0, steer: 0, handbrake: true } : { ...pedals, load };
     this.acc += dt;
     while (this.acc >= STEP) {
-      const { car } = this, up = car.v[1]; this.prevP = [...car.p]; this.prevQ = car.q;
-      stepCar(car, inp, this.world, others); this.acc -= STEP; ears.bump((car.v[1] - up) / STEP);
+      const { car } = this; this.prevP = [...car.p]; this.prevQ = car.q;
+      stepCar(car, inp, this.world, others); this.acc -= STEP;
       if (!car.grounded) this.falling = Math.min(this.falling, car.v[1]); else if (this.falling) this.land();
     }
     ears.me = net.id; ears.pedal = inp.throttle;
@@ -87,9 +87,9 @@ export class MyCar {
       const what = impact(s.kind, s.st === DOWN, speed);
       if (what === "crush") {
         const p = crowd.crush(s.id, now, car.v, world, s);
-        if (p) { dust.splat(p, car.v, s.kind); ears.crushed(p, s.kind, speed, true); this.camera.jolt(s.kind.big ? 0.8 : 0.32); const k = s.kind.big ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
+        if (p) { dust.splat(p, car.v, s.kind); ears.crushed(p, s.kind, true); this.camera.jolt(s.kind.big ? 0.8 : 0.32); const k = s.kind.big ? 0.62 : 0.96; car.v = [car.v[0] * k, car.v[1], car.v[2] * k]; }
       } else if (what === "knock" && s.st !== DOWN && now - l.bumped > 1500) {
-        l.bumped = now; ears.toppled(s.id, [s.x, world.ground(s.x, s.z).h, s.z], s.kind, speed, true); const k = s.kind.big ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
+        l.bumped = now; const k = s.kind.big ? 0.4 : 0.9; car.v = [car.v[0] * k, car.v[1], car.v[2] * k];
       }
     }
   }

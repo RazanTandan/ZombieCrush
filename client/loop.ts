@@ -58,7 +58,7 @@ export function run({ world, net, menu, ui, controls, my, camera, map, tags, R, 
 
     // The camera. The player hears from the same place.
     const view = playing ? camera.follow(p, q, Math.hypot(...car.v), !!controls.held("KeyC"), dt) : camera.around(parked.p, SHOW_YAW, now);
-    if (playing) { ears.clock(net.round, net.now(), net.id); ears.frame(view.eye, view.look, dt, phase === "play" ? zombies.filter((z) => !crowd.hidden(z.id, now)) : []); }
+    if (playing) { ears.frame(view.eye, view.look, dt, phase === "play" ? zombies.filter((z) => !crowd.hidden(z.id, now)) : []); }
     const { eye, look, fov } = camera.shaken(view, now, dt, menu.wants.shake);
 
     // Smoke gets thinner in front of zombies up to 90 metres away, and in front of the road ahead.

@@ -40,7 +40,6 @@ const cars = new CarDrawer(world, R, dust, ears, camera); R.setCrowd(zombieMesh(
 const ui = new RoundUi(net), quality = new Quality(R), menu = new Menu(net, sound, quality, ui);
 const my = new MyCar(world, net, camera, dust, ears), map = new Minimap(world), tags = new NameTags(R);
 const controls = new Controls({ playing: () => menu.playing, pressed: () => sound.wake(), mute: () => menu.mute(), respawn: () => my.askRespawn() });
-dust.onBlow = (what, id, p, hard) => { if (menu.playing) ears[what](id, p, hard); };
 
 // ---------- what the server says ----------
 net.onError = (message) => menu.show(message);
@@ -62,7 +61,7 @@ net.onRare = (id) => { const { name, worth, crush } = zombieInfo(id); ui.note(`A
 net.onHit = (h) => {
   const mine = h.by === net.id, kind = zombieInfo(h.kind), v = mine ? my.car.v : net.remotes.get(h.by)?.sample(net.now())?.v ?? [0, 0, 0];
   const p = crowd.crush(h.z, performance.now(), v, world); // null when my browser has already shown it
-  if (p) { dust.splat(p, v, kind); ears.crushed(p, kind, Math.hypot(...v), mine); }
+  if (p) { dust.splat(p, v, kind); ears.crushed(p, kind, mine); }
   if (mine) ui.pop(`+${kind.worth}${kind.rare ? ` ${kind.name.toUpperCase()}` : ""}`);
   ui.players();
 };

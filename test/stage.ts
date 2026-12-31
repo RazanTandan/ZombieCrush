@@ -12,7 +12,7 @@ export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function stage(o: { players: { name: string; color: number; car: string; kills: number }[]; left: number; scene: () => { cars: [number, number[]][]; z: number[] } }) {
   let socket: any;
   const http = createServer((q, res) => {
-    const js = q.url!.startsWith("/game.js");
+    const js = q.url!.startsWith("/game.js"), sound = /^\/sounds\/\w+\.mp3/.exec(q.url!); if (sound) return void res.writeHead(200, { "content-type": "audio/mpeg" }).end(readFileSync("dist/public" + sound[0]));
     res.writeHead(200, { "content-type": js ? "text/javascript" : "text/html" }).end(readFileSync(js ? "dist/public/game.js" : "dist/public/index.html"));
   });
   await new Promise<void>((ok) => http.listen(0, ok));
@@ -32,7 +32,7 @@ export async function stage(o: { players: { name: string; color: number; car: st
 
 /** A hidden Chrome with its own empty profile, without a limit on the frames per second. slow: use the laptop's built-in graphics chip. */
 export async function browser(width: number, height: number, slow: boolean) {
-  const profile = mkdtempSync(`${tmpdir()}/zc-shots-`), chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", `--window-size=${width},${height}`,
+  const profile = mkdtempSync(`${tmpdir()}/zc-shots-`), chrome = spawn(CHROME, ["--headless=new", "--mute-audio", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", `--window-size=${width},${height}`,
     "--disable-frame-rate-limit", "--disable-gpu-vsync", slow ? "--force_low_power_gpu" : "--force_high_performance_gpu", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   const close = async () => {
     chrome.kill(); await wait(500);
