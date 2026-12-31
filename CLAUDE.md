@@ -21,10 +21,10 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 - Runner zombies (red shirt) that dodge. A rare giant worth 20 kills (5 at first, the owner changed it on 31 December 2026; the number is `worth` in `zombies/giant/info.ts`) that needs 60 km/h, or 36 km/h once it is down.
 - Final minute: more zombies, and faster ones.
 
-## Battlefield mode (asked for by the owner on 31 December 2026, being built on the branch `battlefield`)
+## Battlefield mode (asked for by the owner on 31 December 2026, all 8 parts built and approved the same day, online since then)
 A second mode: a gun on every car against a huge horde. Most kills wins. The game from before is **Normal mode and must stay exactly the same**: `test/normal.test.ts` compares two minutes of it with a recording from before, and checks that the smaller messages say exactly what the text said. Never change those values unless the owner wants Normal changed.
 
-**How we work on it:** one part at a time. After each part run `npm test` and `npm run check`, show the owner, and wait for the OK. Commit only what the owner has approved. Don't push without asking.
+**How we worked on it, and do for changes:** one part at a time. After each part run `npm test` and `npm run check`, show the owner, and wait for the OK. Commit only what the owner has approved. Don't push without asking.
 1. **Built and approved:** modes folder and mode choice
 2. **Built and approved:** three times the zombies, plain, with measurements
 3. **Built and approved:** health, ramming damage and headshots
@@ -264,7 +264,7 @@ The owner listened to the Hilux ("perfect"), and approved the other cars, the zo
 ## Stages
 1. **Built:** island, one drivable car, rooms, multiplayer, minimap. It opens and runs on the owner's PC, but the owner has not said how the driving feels.
 2. **Built:** zombies, kill counting, round timer, winner screen, rematch. The owner has not played it yet.
-3. **Battlefield mode is being built first** (see above). Then, after testing with friends on Render: car combat: damage, wrecks and respawning, mounted gun, pickups. Weapons have a folder `weapons/` like `cars/` (see "How the code works").
+3. **Battlefield mode was built first** (see above). Next, after testing with friends on Render: car combat: damage, wrecks and respawning, mounted gun, pickups. Weapons have a folder `weapons/` like `cars/` (see "How the code works").
 4. Polish. (The sounds were built earlier, as step 10.)
 
 Put it on Render and test with friends after stage 2, before weapons.
