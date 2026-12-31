@@ -11,8 +11,8 @@ import { SHADE } from "./shade";
 import { Shape, type Fine } from "./shape";
 import { SURF_GLSL } from "./surfaces";
 
-/** One car body or wheel to draw. type: the id of the car. rear: a wheel at the back. dirt and brake: 0 to 1. flip: a wheel on the car's right side, seen in a mirror. piece: something else from pieces.ts instead of the car's own body or wheel. loose: it is not the body of a car. */
-export interface CarPart { type: string; wheel: boolean; rear?: boolean; flip: boolean; piece?: string; loose?: boolean; m: Mat4; paint: Vec3; dirt: number; brake: number }
+/** One car body or wheel to draw. type: the id of the car. rear: a wheel at the back. dirt and brake: 0 to 1. flip: a wheel on the car's right side, seen in a mirror. piece: something else from pieces.ts instead of the car's own body or wheel. loose: it is not the body of a car. hot: the barrel of a gun after a long burst, 0 to 1. */
+export interface CarPart { type: string; wheel: boolean; rear?: boolean; flip: boolean; piece?: string; loose?: boolean; m: Mat4; paint: Vec3; dirt: number; brake: number; hot?: number }
 
 const CAR_VS = `#version 300 es
 precision highp float;
@@ -21,7 +21,7 @@ uniform mat4 uModel, uVP; out vec3 vW, vN, vO; out vec2 vUv; out float vEdge; fl
 void main(){ vec4 w = uModel * vec4(aPos, 1.); vW = w.xyz; vN = mat3(uModel) * aNor.xyz; vO = aPos; vUv = aUv; vEdge = aNor.w; vC = vec4(aCol.rgb, floor(aCol.a * 255. + .5)); gl_Position = uVP * w; }`;
 const CAR_FS = SHADE + SURF_GLSL + `
 in vec3 vW, vN, vO; in vec2 vUv; in float vEdge; flat in vec4 vC; out vec4 o;
-uniform vec3 uPaint; uniform vec4 uCar; // dirt, brake, 1 for a wheel
+uniform vec3 uPaint; uniform vec4 uCar; // dirt, brake, 1 for a wheel, how hot a barrel is
 vec3 tint(vec3 c){ return pow(c, vec3(2.2)); }
 /** What a shiny part reflects: sky, sunlit ground, and a dark uneven line of hills and trees between them. */
 vec3 around(vec3 r, float rough){
@@ -84,6 +84,7 @@ void main(){
   vec3 col = lit(base * (1. - metal), n, -d, rough, vec3(.025) * (1. - metal) * (1. - coat), sun, ao, 1.) + base * lamps(vW, n);
   if (metal > .01) col += metal * base * (around(r, rough) * open * 1.45 + SUN_COL * sun * glint(n, -d, rough));
   if (coat > .01) { float F = .045 + .75 * edge; if (m == ${GLASS}) F = .17 + .75 * edge; col = col * (1. - F * coat) + coat * (around(r, .06) * F * open + SUN_COL * sun * glint(n, -d, .11) * .035); }
+  if (uCar.w > 0.) glow += vec3(1.,.05 + .03 * uCar.w,.004) * uCar.w * smoothstep(.5, 1.05, vO.z) * step(abs(vO.x), .06) * (.7 + .6 * k.r) * .26; // a dull red towards the end of the barrel
   o = vec4(squeeze(haze(col + glow, d, dist)), 1.);
 }`;
 
@@ -108,6 +109,6 @@ export class Garage {
   /** Depth only. u belongs to a program that is already in use. */
   depth(u: Prog["u"], list: CarPart[], vp: Mat4) { this.each(u, list, vp); }
   draw(use: (p: Prog) => Prog["u"], list: CarPart[], vp: Mat4) {
-    const gl = this.gl, u = use(this.paint); this.each(u, list, vp, (c) => { gl.uniform3fv(u.uPaint, c.paint); gl.uniform4f(u.uCar, c.dirt, c.brake, c.wheel ? 1 : 0, 0); });
+    const gl = this.gl, u = use(this.paint); this.each(u, list, vp, (c) => { gl.uniform3fv(u.uPaint, c.paint); gl.uniform4f(u.uCar, c.dirt, c.brake, c.wheel ? 1 : 0, c.hot ?? 0); });
   }
 }

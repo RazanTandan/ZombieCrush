@@ -1,19 +1,23 @@
 // Dust from the wheels, flying dirt, car smoke, and what splashes off a crushed zombie: where every particle is. Each screen works it out for itself.
 import { carInfo } from "../../cars/list";
 import { forwardSpeed, HX, HZ } from "../../shared/car";
-import { add, clamp, dot, lerp, rotate, sub, type Quat, type Vec3 } from "../../shared/math";
+import { add, clamp, cross, dot, lerp, mul, norm, rotate, sub, type Quat, type Vec3 } from "../../shared/math";
 import { HALF, N, type World } from "../../shared/world";
 import type { ZombieInfo } from "../../zombies/list";
-import { CLOD, CLOUD, FIRE, SMOKE, SPECK } from "./trail";
+import type { ObjectInfo } from "../../objects/list";
+import { CHIP, CLOD, CLOUD, FIRE, SHELL, SMOKE, SPARK, SPECK, STAR, TONGUE } from "./trail";
 
 const DUST: Vec3 = [0.66, 0.48, 0.35], GOO: Vec3 = [0.2, 0.3, 0.07], DARK: Vec3 = [0.23, 0.14, 0.1];
 const MAX = 1500, PLAIN = 420; // particles at once: Medium and High, and Low
 const PUFFS = 300, FEW = 110; // on top of that for smoke, so that smoke never pushes dust away
+const RODS = 260, SOME = 90; // and for shells, sparks, splinters and the flames of guns
 const WIND = [1.5, 1] as const; // metres a second to +x and +z, the way the grass bends
-const PALE: Vec3 = [0.85, 0.8, 0.74], GREY: Vec3 = [0.62, 0.61, 0.62], SOOT: Vec3 = [0.33, 0.31, 0.3], BLACK: Vec3 = [0.075, 0.07, 0.07], FLAME: Vec3 = [1, 0.55, 0.16];
+const PALE: Vec3 = [0.85, 0.8, 0.74], GREY: Vec3 = [0.62, 0.61, 0.62], SOOT: Vec3 = [0.33, 0.31, 0.3], BLACK: Vec3 = [0.075, 0.07, 0.07], FLAME: Vec3 = [1, 0.55, 0.16], SEA: Vec3 = [0.8, 0.86, 0.86];
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; a: number; col: Vec3; fall: number; seed: number; clear: number; want: number } // clear: thinner than normal while it is in front of a zombie, want: where that is going
 /** Smoke: like a bit of dust, but the wind takes it along, it rises (lift, metres a second) and turns. */
 interface Puff extends Bit { kind: number; lift: number }
+/** A small stiff thing from trail.ts. way: how it lies, turn: the axis it tumbles around and how fast. long, thick: half of its size in metres. floor: how high the ground is where it comes down. */
+interface Rod { kind: number; p: Vec3; v: Vec3; way: Vec3; axis: Vec3; turn: number; long: number; thick: number; age: number; life: number; floor: number; seed: number }
 const THICK = 0.4, AHEAD = 0.9; // the most that dust and smoke may add up to in front of a zombie, and in front of the road ahead
 /** A car as dust.ts needs it. type: the id of the car. feet: where its rear wheels touch dry ground. down: a wheel touches something. hurt: engine smoke, 0 = none, 1 = light grey, 2 = heavy black, 3 = black with a small fire. */
 export interface Smoker { id: number; type: string; p: Vec3; q: Quat; v: Vec3; slide: number; feet: Vec3[]; down: boolean; hurt: number }
@@ -35,10 +39,10 @@ export class Dust {
   /** For the sounds: a car crashed or landed. hard: the speed it lost, or how fast it fell, in m/s. */
   /** Medium and High: soft clouds in the sun and solid bits of dirt. Off: the plain dust of Low. */
   rich = false;
-  data = new Float32Array((MAX + PUFFS) * SPECK); count = 0;
+  data = new Float32Array((MAX + PUFFS + RODS) * SPECK); count = 0;
   private bits: Bit[] = Array.from({ length: MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1, size: 1, grow: 0, a: 0, col: DUST, fall: 0, seed: Math.random(), clear: 1, want: 1 })); private next = 0;
   private puffs: Puff[] = Array.from({ length: PUFFS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1, size: 1, grow: 0, a: 0, col: DUST, fall: 0, seed: Math.random(), kind: SMOKE, lift: 0, clear: 1, want: 1 })); private nextPuff = 0;
-  private cars = new Map<number, Motion>(); private eye: Vec3 = [0, 0, 0]; private room = 1; private turn = 0;
+  private rods: Rod[] = []; private cars = new Map<number, Motion>(); private eye: Vec3 = [0, 0, 0]; private room = 1; private turn = 0;
   private add(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, grow: number, a: number, col: Vec3, fall: number) {
     const b = this.bits[this.next++ % (this.rich ? MAX : PLAIN)]; b.x = x; b.y = y; b.z = z; b.vx = vx; b.vy = vy; b.vz = vz; b.age = 0; b.life = life; b.size = size; b.grow = grow; b.a = a; b.col = col; b.fall = fall; b.clear = 0.6; b.want = 1;
   }
@@ -47,6 +51,11 @@ export class Dust {
     const b = this.puffs[this.nextPuff++ % (this.rich ? PUFFS : FEW)]; if (b.age < b.life) return;
     b.x = p[0]; b.y = p[1]; b.z = p[2]; b.vx = v[0]; b.vy = v[1]; b.vz = v[2]; b.age = 0; b.life = life * (0.8 + Math.random() * 0.4); b.size = size * (0.8 + Math.random() * 0.4); b.grow = grow; b.a = a; b.col = this.rich ? col : [col[0], col[1] * 0.9, col[2] * 0.79]; // Low has no sunlight on smoke, so it gets the warm colour here
     b.lift = lift; b.kind = kind; b.clear = 0.6; b.want = 1;
+  }
+  /** One small stiff thing. The oldest one goes when there are too many. */
+  private rod(kind: number, p: Vec3, v: Vec3, way: Vec3, long: number, thick: number, life: number, turn = 0, floor = -1e9) {
+    const side = norm(cross(way, [jit(), jit() + 0.01, jit()])); if (this.rods.length >= (this.rich ? RODS : SOME)) this.rods.shift();
+    this.rods.push({ kind, p: [...p], v: [...v], way: [...way], axis: side, turn, long, thick, age: 0, life, floor, seed: Math.random() });
   }
   /** How fast a car gains speed, in m/s². Below 0 it brakes. */
   push(id: number) { return this.cars.get(id)?.push ?? 0; }
@@ -133,21 +142,41 @@ export class Dust {
       this.add(p[0] + jit() * 0.3, p[1] + 0.08, p[2] + jit() * 0.3, v[0] * (0.35 + Math.random() * 0.4) + jit() * 3.4, 1.8 + Math.random() * 3, v[2] * (0.35 + Math.random() * 0.4) + jit() * 3.4, 0.5 + Math.random() * 0.5, 0.06 + Math.random() * Math.random() * 0.17, 0, 0.95, [s.col[0] * c, s.col[1] * c, s.col[2] * c], 14);
     }
   }
-  splat(p: Vec3, v: Vec3, kind: ZombieInfo) {
-    const big = kind.big ? 2.2 : 1;
+  splat(p: Vec3, v: Vec3, kind: ZombieInfo, shot = false) {
+    const big = kind.big ? 2.2 : 1; if (shot) { for (let i = 0; i < 2; i++) this.bleed(add(p, [0, 1.25 * kind.scale, 0]), v, kind.scale); return; } // a bullet only makes it bleed: it falls over where it stood
     if (this.rich) this.puff(p, [v[0] * 0.35, 0, v[2] * 0.35], big * 1.1, 9);
     for (let i = 0; i < 16 * big; i++) this.add(p[0] + jit() * big, p[1] + (0.4 + Math.random()) * big, p[2] + jit() * big, v[0] * 0.6 + jit() * 9, 2 + Math.random() * 5, v[2] * 0.6 + jit() * 9,
       0.5 + Math.random() * 0.5, (0.14 + Math.random() * 0.22) * big * (this.rich ? 0.5 : 1), 0, 0.95, this.rich ? DARK : GOO, 15);
   }
-  /** A gun fires: a flame at the end of the barrel, and a little smoke. v: the speed of the car. */
+  /** A gun fires: a flame and a star of light at the end of the barrel, and a little smoke. v: the speed of the car. */
   flash(p: Vec3, way: Vec3, v: Vec3) {
-    this.smoke(add(p, [way[0] * 0.12, way[1] * 0.12, way[2] * 0.12]), v, 0.05, 0.42, 0.8, 1, FLAME, 0, FIRE);
+    const k = 0.8 + Math.random() * 0.5; this.rod(STAR, add(p, mul(way, 0.05)), v, way, 0.1, 0.3 * k, 0.055); if (this.rich) this.rod(TONGUE, add(p, mul(way, 0.3 * k)), v, way, 0.32 * k, 0.12, 0.05);
     if (this.rich || Math.random() < 0.3) this.smoke(p, [v[0] * 0.8 + way[0] * 3, v[1] * 0.5 + way[1] * 3, v[2] * 0.8 + way[2] * 3], 0.45, 0.16, 4, 0.16, GREY, 0.7);
   }
-  /** A bullet hits the ground or something solid at p. */
-  strike(world: World, p: Vec3) {
+  /** An empty shell falls out of a gun at p, to the side where `out` points. */
+  shell(world: World, p: Vec3, out: Vec3, v: Vec3) {
+    const u: Vec3 = [v[0] + out[0] * (2.2 + Math.random()) + jit() * 0.6, v[1] * 0.5 + 1.3 + Math.random() * 0.8, v[2] + out[2] * (2.2 + Math.random()) + jit() * 0.6], fly = 0.75; // about when it lands
+    this.rod(SHELL, p, u, norm(cross(out, [jit() * 0.5, 1, jit() * 0.5])), 0.045, 0.011, 2.6 + Math.random(), 14 + Math.random() * 14, world.ground(p[0] + u[0] * fly, p[2] + u[2] * fly).h + 0.015);
+  }
+  /** Thin smoke from a barrel that is hot. much: 0 to 1. */
+  wisp(p: Vec3, v: Vec3, much: number, dt: number) {
+    for (let i = some(much * (this.rich ? 16 : 7), dt); i--;) this.smoke(p, [v[0] * 0.9 + jit() * 0.2, 0.5 + v[1] * 0.5, v[2] * 0.9 + jit() * 0.2], 0.9, 0.07, 5, 0.1 + 0.1 * much, GREY, 0.9);
+  }
+  /** A bullet hits the sea. */
+  splash(p: Vec3) { for (let i = 0; i < (this.rich ? 9 : 4); i++) this.add(p[0], 0.05, p[2], jit() * 1.6, 2 + Math.random() * 3, jit() * 1.6, 0.4 + Math.random() * 0.3, 0.07 + Math.random() * 0.08, 0, 0.7, SEA, 11); }
+  /** A bullet that flew along d hits the ground or something solid at p. made: what that thing is made of. Without it, it is the ground. */
+  strike(world: World, p: Vec3, d: Vec3, made?: ObjectInfo["made"]) {
+    const few = this.rich ? 1 : 0.4, back = (k: number): Vec3 => [-d[0] * k * Math.random() + jit() * 3, 0.6 + Math.random() * 2.6 - d[1] * k * 0.5, -d[2] * k * Math.random() + jit() * 3]; // away from what was hit
+    if (made) {
+      const dust: Vec3 = made === "wood" ? [0.6, 0.47, 0.34] : made === "stone" ? [0.72, 0.68, 0.62] : GREY, at = add(p, mul(d, -0.08)), floor = world.ground(p[0] - d[0], p[2] - d[2]).h + 0.02;
+      for (let i = 0; i < (this.rich ? 2 : 1); i++) this.add(at[0], at[1], at[2], -d[0] * 0.7 + jit() * 0.6, 0.3 + Math.random() * 0.5, -d[2] * 0.7 + jit() * 0.6, 0.4 + Math.random() * 0.3, 0.16, 3, made === "metal" ? 0.16 : 0.4, dust, 0);
+      for (let i = Math.round((made === "metal" ? 9 : made === "stone" ? 3 : 0) * few); i--;) { const v = back(7); this.rod(SPARK, at, [v[0] * 1.5, v[1] * 1.3, v[2] * 1.5], norm(v), 0, 0.012, 0.14 + Math.random() * 0.22, 0, floor); }
+      if (made === "wood") for (let i = Math.round(6 * few); i--;) this.rod(CHIP, at, back(3), norm([jit(), jit(), jit() + 0.01]), 0.03 + Math.random() * 0.06, 0.006 + Math.random() * 0.008, 0.9 + Math.random() * 0.8, 9 + Math.random() * 12, floor);
+      if (made === "stone") for (let i = Math.round(5 * few); i--;) { const v = back(3), c = 0.6 + Math.random() * 0.35; this.add(at[0], at[1], at[2], v[0], v[1], v[2], 0.4 + Math.random() * 0.3, 0.04 + Math.random() * 0.05, 0, 0.95, [dust[0] * c, dust[1] * c, dust[2] * c], 14); }
+      return;
+    }
     const { col } = soil(world, p[0], p[2], p[1]), n = this.rich ? 3 : 1;
-    for (let i = 0; i < n; i++) this.add(p[0], p[1] + 0.06, p[2], jit() * 0.8, 1 + Math.random() * 1.4, jit() * 0.8, 0.45 + Math.random() * 0.35, 0.22, 3.2, 0.42, mix(col, PALE, 0.25), 0);
+    for (let i = 0; i < n; i++) this.add(p[0], p[1] + 0.06, p[2], jit() * 0.8, 1 + Math.random() * 1.4, jit() * 0.8, 0.45 + Math.random() * 0.35, 0.22, 3.2, this.rich ? 0.42 : 0.3, this.rich ? mix(col, PALE, 0.25) : mul(col, 0.8), 0); // Low has no light on its dust, so a bright one would glow
     for (let i = 0; i < n * 2; i++) this.add(p[0], p[1] + 0.05, p[2], jit() * 3, 1.6 + Math.random() * 2.4, jit() * 3, 0.35 + Math.random() * 0.3, 0.05 + Math.random() * 0.06, 0, 0.95, [col[0] * 0.65, col[1] * 0.65, col[2] * 0.65], 14);
   }
   /** A bullet hits a zombie at p: a few dark drops that fly on with it. */
@@ -194,6 +223,15 @@ export class Dust {
       const o = n++ * SPECK; D[o] = b.x; D[o + 1] = b.y + size * 0.12; D[o + 2] = b.z; D[o + 3] = size; D[o + 4] = b.col[0]; D[o + 5] = b.col[1]; D[o + 6] = b.col[2];
       D[o + 7] = a; D[o + 8] = b.seed; D[o + 9] = b.kind; D[o + 10] = b.age;
     }
-    this.room = 1 - used / all; this.count = n;
+    this.room = 1 - used / all;
+    this.rods = this.rods.filter((b) => (b.age += dt) < b.life);
+    for (const b of this.rods) {
+      const { kind, p, v, axis } = b, heavy = kind === SHELL || kind === CHIP, t = b.age / b.life; if (kind < TONGUE) v[1] -= 9.8 * dt; for (let i = 0; i < 3; i++) p[i] += v[i] * dt;
+      if (p[1] < b.floor) { p[1] = b.floor; v[1] = v[1] < -1 ? -v[1] * 0.35 : 0; v[0] *= 0.5; v[2] *= 0.5; b.turn *= 0.35; if (heavy && !v[1]) { b.turn = 0; b.way = norm([b.way[0], 0, b.way[2] + 1e-6]); } } // bounces once or twice, then lies flat
+      const w = b.way, [x, y, z] = w; if (b.turn) { const c = Math.cos(b.turn * dt), s = Math.sin(b.turn * dt); w[0] = x * c + (axis[1] * z - axis[2] * y) * s; w[1] = y * c + (axis[2] * x - axis[0] * z) * s; w[2] = z * c + (axis[0] * y - axis[1] * x) * s; } // the axis always stands across it
+      const spark = kind === SPARK, line = spark ? v : w, k = spark ? 0.011 + 0.02 / (Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 1) : b.long, o = n++ * SPECK; // a spark is a line along its way, longer when it is fast
+      D[o] = p[0]; D[o + 1] = p[1]; D[o + 2] = p[2]; D[o + 3] = b.thick; D[o + 4] = line[0] * k; D[o + 5] = line[1] * k; D[o + 6] = line[2] * k; D[o + 7] = heavy ? Math.min(1, (1 - t) * 6) : 1 - t * t; D[o + 8] = b.seed; D[o + 9] = kind; D[o + 10] = b.age;
+    }
+    this.count = n;
   }
 }

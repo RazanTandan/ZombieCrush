@@ -49,13 +49,13 @@ export class Mesh {
       for (const x of [x0, x1]) { this.quad(pt(x, i), pt(x, i + 1), pt(x, i + 1, 0.58), pt(x, i, 0.58), color); this.tri([x, y, z], pt(x, i, 0.58), pt(x, i + 1, 0.58), cap); }
     }
   }
-  bar(a: Vec3, b: Vec3, w: number, color: Vec3) {
+  bar(a: Vec3, b: Vec3, w: number, color: Vec3, paint = 0) {
     const o: Vec3[] = [[w, 0, 0], [0, w, 0], [-w, 0, 0], [0, -w, 0]], flat = Math.abs(a[0] - b[0]) > Math.abs(a[2] - b[2]) + Math.abs(a[1] - b[1]);
     const v = Math.abs(a[1] - b[1]) > 0.7 * Math.hypot(a[0] - b[0], a[2] - b[2]);
     const off = o.map((p): Vec3 => flat ? [0, p[1], p[0]] : v ? [p[0], 0, p[1]] : p);
     for (let i = 0; i < 4; i++) {
       const p = off[i], q = off[(i + 1) % 4];
-      this.quad([a[0] + p[0], a[1] + p[1], a[2] + p[2]], [b[0] + p[0], b[1] + p[1], b[2] + p[2]], [b[0] + q[0], b[1] + q[1], b[2] + q[2]], [a[0] + q[0], a[1] + q[1], a[2] + q[2]], color);
+      this.quad([a[0] + p[0], a[1] + p[1], a[2] + p[2]], [b[0] + p[0], b[1] + p[1], b[2] + p[2]], [b[0] + q[0], b[1] + q[1], b[2] + q[2]], [a[0] + q[0], a[1] + q[1], a[2] + q[2]], color, paint);
     }
   }
 }

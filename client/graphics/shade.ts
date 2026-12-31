@@ -19,7 +19,7 @@ export const SCENE = LIGHT + `
 uniform vec3 uEye; uniform float uTime, uBoost;
 uniform mat4 uSunM[2]; uniform mat3 uSunAxes; uniform vec3 uSize[2]; // shadow maps: matrix to 0..1, and size in metres
 uniform sampler2DArrayShadow uShadow; uniform sampler2DArray uDepths; uniform int uTaps, uSearch;
-uniform sampler2D uAO, uHill; uniform vec4 uCarA[6], uCarB[6]; uniform int uCars;
+uniform sampler2D uAO, uHill; uniform vec4 uCarA[6], uCarB[6]; uniform int uCars; uniform vec4 uFlash[6]; uniform int uFlashes; // the light of guns: where, and how strong
 `;
 
 /** Sun, shadows, shade and haze: shared by everything that is drawn. */
@@ -101,7 +101,7 @@ float underCars(vec3 w){
   }
   return v;
 }
-/** Light from the headlights of all cars, and the red of their brake lights behind them. */
+/** Light from the headlights of all cars, the red of their brake lights behind them, and the light of guns that fire. */
 vec3 lamps(vec3 w, vec3 n){
   vec3 sum = vec3(0.);
   for (int i = 0; i < uCars; i++){
@@ -109,6 +109,7 @@ vec3 lamps(vec3 w, vec3 n){
     if (z > 2.) { float far = z - 1.6, wide = .35 + far * .34, a = (abs(x) - .5) / wide; sum += vec3(1.,.86,.62) * exp(-a * a * 2.2) * smoothstep(26., 8., z) * smoothstep(2., 3.4, z) * 1.5 / (1. + far * far * .035) * (.35 + .65 * max(dot(n, normalize(vec3(uCarA[i].x, uCarA[i].y + .3, uCarA[i].z) - w)), 0.)); }
     else if (z < -2. && uCarA[i].w > .01) { float far = -z - 1.7; sum += vec3(1.,.05,.02) * uCarA[i].w * exp(-x * x * .45) * smoothstep(2., 2.4, -z) * 1.1 / (1. + far * far * .8); }
   }
+  for (int i = 0; i < uFlashes; i++){ vec3 d = uFlash[i].xyz - w; float q = dot(d, d); if (q < 120.) sum += vec3(1.,.60,.26) * uFlash[i].w * (.25 + .75 * max(dot(n, d) / sqrt(q), 0.)) / (1.7 + q) * smoothstep(120., 30., q); }
   return sum;
 }
 /** Light on a surface: sun, sky, a soft shine, and light that bounces around in corners and keeps their colour. */

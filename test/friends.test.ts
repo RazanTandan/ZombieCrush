@@ -71,9 +71,9 @@ test("a friend's gun turns smoothly the short way round, together with the car",
 
 /** A friend's gun on my screen, with everything that it shows written down. */
 function screen() {
-  const seen: { shots: any[]; bleeds: number; strikes: number; ways: Vec3[]; reload: number[] } = { shots: [], bleeds: 0, strikes: 0, ways: [], reload: [] }, dead = new Set<number>();
-  const shots = new Shots(world, { shot: (...a: any[]) => { seen.shots.push(a); } } as any, { bleed: () => { seen.bleeds++; }, strike: () => { seen.strikes++; } } as any, (id) => dead.has(id));
-  const guns = new FriendGuns(shots, { draw: (...a: any[]) => { seen.ways.push(a[6]); seen.reload.push(a[8] ?? -1); } } as any), P: Vec3 = [spots[0][0], world.ground(...spots[0]).h + 0.9, spots[0][1]];
+  const seen: { shots: any[]; bleeds: number; strikes: number; struck: any[]; ways: Vec3[]; reload: number[] } = { shots: [], bleeds: 0, strikes: 0, struck: [], ways: [], reload: [] }, dead = new Set<number>();
+  const shots = new Shots(world, { shot: (...a: any[]) => { seen.shots.push(a); } } as any, { bleed: () => { seen.bleeds++; }, strike: () => { seen.strikes++; }, splash() {} } as any, { hidden: (id) => dead.has(id), struck: (...a: any[]) => { seen.struck.push(a); } });
+  const guns = new FriendGuns(shots, { draw: (_list: any, _gun: any, a: any) => { seen.ways.push(a.way); seen.reload.push(a.reload ?? -1); } } as any), P: Vec3 = [spots[0][0], world.ground(...spots[0]).h + 0.9, spots[0][1]];
   const draw = (now: number, aim: Friend["aim"], zombies: any[] = [], eye = P) => guns.draw([], [{ id: 2, type: "buggy", p: P, q: fromYaw(0), v: [0, 0, 0], aim }], MG, zombies, (id) => (id === 3 ? { p: [P[0], P[1], P[2] + 8], q: fromYaw(0) } : null), eye, now, 0.016);
   return { seen, dead, P, draw };
 }

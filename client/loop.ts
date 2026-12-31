@@ -72,7 +72,7 @@ export function run({ world, net, menu, ui, controls, my, camera, map, tags, bar
     if (playing) {
       const type = me?.car ?? menu.car, { weapon } = gun; gun.aim(view, p, q, type, zombies, pose, now, dt); my.report(now, gun, type, zombies, pose);
       if (weapon) {
-        guns.draw(list, net.id, carInfo(type), weapon, p, q, gun.way, dt, gun.reloading(net.now() - ZOMBIE_DELAY));
+        guns.draw(list, weapon, { id: net.id, car: carInfo(type), p, q, v: car.v, way: gun.way, reload: gun.reloading(net.now() - ZOMBIE_DELAY), empty: !gun.loaded && !gun.spare }, dt);
         friendGuns.draw(list, friends.map((o) => ({ ...o, type: net.players.find((x) => x.id === o.id)?.car ?? "", aim: net.remotes.get(o.id)!.aim(net.now()) })), weapon, zombies, pose, view.eye, now, dt); guns.fly(list, dt); crates.draw(list, view.eye);
       }
     }
@@ -83,6 +83,7 @@ export function run({ world, net, menu, ui, controls, my, camera, map, tags, bar
     const keep: Vec3[] = []; for (const z of zombies) if (Math.hypot(z.x - eye[0], z.z - eye[2]) < 90) keep.push([z.x, world.ground(z.x, z.z).h + 0.9, z.z]);
     const near = keep.length; if (playing) { const x = look[0] - eye[0], z = look[2] - eye[2], l = 26 / Math.hypot(x, z), at: Vec3 = [eye[0] + x * l, 0, eye[2] + z * l]; at[1] = world.ground(at[0], at[2]).h + 1.2; keep.push(at); }
     dust.rich = R.detailed; dust.step(dt, eye, keep, near);
+    R.flashes = playing && gun.weapon ? guns.lights : [];
     const draw = () => R.render(eye, look, fov, playing ? p : parked.p, ground, list, dust.data, dust.count, now / 1000, crowd.data, crowd.count, crowd, playing && menu.wants.blur ? { v: car.v, car: p } : undefined);
     quality.draw(draw, now, raw, playing && (phase === "countdown" || phase === "play"));
 

@@ -11,6 +11,7 @@ import { ZOMBIE_MODELS } from "./models";
 import { SCENE, SHADE } from "./shade";
 import { Shape, type Fine } from "./shape";
 import { SURF_GLSL } from "./surfaces";
+import type { Jolt } from "../hits";
 
 /** What every model.ts in zombies/ must contain. All types share the body in this file. Colours go from 0 to 1: red, green, blue. */
 export interface ZombieModel {
@@ -24,8 +25,8 @@ export interface ZombieModel {
   runs?: boolean;
 }
 
-/** One zombie on this screen. fall: 1 = lying down. age: seconds since it was crushed, or -1. q: how a crushed body lies in the air, p is then its middle. slope: which way is up from the ground, for those who lie on it. In modes with health: hurt is how much of its health is gone (0 to 1), flinch goes from 1 to 0 after a hit, limp means it was hit in the leg. */
-export interface Actor { id: number; kind: ZombieInfo; st: number; p: Vec3; yaw: number; speed: number; fall: number; age: number; rest: number; q: Quat | null; slope?: Vec3; hurt: number; flinch: number; limp: boolean; angry: boolean }
+/** One zombie on this screen. fall: 1 = lying down. age: seconds since it was crushed, or -1. q: how a crushed body lies in the air, p is then its middle. slope: which way is up from the ground, for those who lie on it. In modes with health: hurt is how much of its health is gone (0 to 1), jolt how it is thrown about after a hit, shot that a bullet killed it, limp means it was hit in the leg. */
+export interface Actor { id: number; kind: ZombieInfo; st: number; p: Vec3; yaw: number; speed: number; fall: number; age: number; rest: number; q: Quat | null; slope?: Vec3; hurt: number; jolt: Jolt | null; shot?: boolean; limp: boolean; angry: boolean }
 /** A dark patch on the ground where a zombie was crushed. */
 export interface Stain { x: number; z: number; size: number; age: number }
 export interface Horde { actors: Actor[]; stains: Stain[] }
@@ -111,11 +112,17 @@ function turn(j: Vec3, x: number, y: number, z: number, o: M34, grow?: Vec3) {
 interface Memory { t: number[]; phase: number; a: Float64Array; old: Vec3; v: Vec3; seen: number; first: boolean }
 const TROUSERS: Vec3[] = [[0.18, 0.20, 0.26], [0.24, 0.30, 0.40], [0.31, 0.32, 0.35], [0.22, 0.26, 0.23], [0.14, 0.14, 0.17]];
 
+/** A hit throws the body about: away from the bullet, around itself, the head on its own, and a leg that was hit gives way. */
+function thrown(A: Float64Array, { back, aside, twist, head, legs }: Jolt, much: number) {
+  const turn = (b: number, x: number, y: number, z: number) => { A[b * 3] += x * much; A[b * 3 + 1] += y * much; A[b * 3 + 2] += z * much; }, fly = Math.hypot(back, aside);
+  turn(BELLY, -0.32 * back, 0.25 * twist, -0.22 * aside); turn(CHEST, -0.5 * back, 0.6 * twist, -0.35 * aside); turn(HEAD, 0.35 * back * (1 - head) - 1.0 * back * head, -0.3 * twist, (0.2 - 0.9 * head) * aside); // the head stays behind, but a hit in the head throws it back
+  for (const k of [0, 1]) { const o = k ? -1 : 1, leg = legs[k]; turn(ARM[k], 0.45 * fly - 0.5 * o * twist, 0, o * 0.65 * fly); turn(FORE[k], -0.35 * fly, 0, 0); turn(THIGH[k], -0.22 * fly - 0.75 * leg, 0, 0); turn(SHIN[k], 0.4 * fly + 1.5 * leg, 0, 0); turn(BELLY, 0.3 * leg, 0, o * -0.3 * leg); }
+}
 /** Fills in the angle of every joint (x, y, z per joint). Forward is a positive x for the back and head, a negative x for arms and thighs. */
 function act(a: Actor, s: Memory, time: number) {
   const A = new Float64Array(BONES * 3), [r0, r1, r2, r3, r4, r5] = s.t, { big } = a.kind, sin = Math.sin, set = (b: number, x: number, y = 0, z = 0) => { A[b * 3] = x; A[b * 3 + 1] = y; A[b * 3 + 2] = z; }, T = time + a.id * 1.7;
   if (a.age >= 0) { // crushed: arms and legs fly about, then lie still in odd directions
-    const w = 1 - a.rest, q = a.age * (big ? 6 : 11) + a.id;
+    const w = (1 - a.rest) * (a.shot ? 0.3 : 1), q = a.age * (a.shot ? 4 : big ? 6 : 11) + a.id; // somebody who was shot goes limp instead of flying
     set(BELLY, w * (0.25 + 0.5 * sin(q)), 0.3 * (r2 - 0.5), 0.5 * (r1 - 0.5) + 0.35 * w * sin(q * 0.7)); set(CHEST, w * (0.2 + 0.4 * sin(q + 1)), 0.4 * w * sin(q * 0.8), 0.5 * (r3 - 0.5)); set(HEAD, 0.6 * w * sin(q * 1.3), 0.9 * (r4 - 0.5), 0.8 * (r5 - 0.5));
     for (const k of [0, 1]) { const o = k ? -1 : 1, e = q + k * 2.4; const lie = 1 - w; set(ARM[k], w * (-0.9 + 1.3 * sin(e)) - 0.12 * lie, 0, o * (0.7 + 1.7 * (k ? r3 : r4) + 0.6 * w * sin(e * 1.2))); set(FORE[k], -0.7 * w - 0.6 * w * sin(e * 1.4) - 0.15 * lie, 0, o * lie * 1.3 * (r0 - 0.3)); set(THIGH[k], w * (-0.3 + 1.0 * sin(e + 1)), lie * o * 0.7, o * (0.2 + 0.45 * (k ? r5 : r2))); set(SHIN[k], w * (0.7 + 0.6 * sin(e * 1.1)) + lie * 0.12, 0, -o * lie * 0.9 * (k ? r1 : r4)); set(FOOT[k], 0.5); }
     return A;
@@ -124,7 +131,7 @@ function act(a: Actor, s: Memory, time: number) {
     const c = Math.cos(a.yaw), n = sin(a.yaw), along = clamp((s.v[0] * n + s.v[2] * c) * 0.07, -0.9, 0.9), aside = clamp((s.v[0] * c - s.v[2] * n) * 0.07, -0.9, 0.9), q = T * (big ? 4.5 : 7.5);
     set(HIPS, 0.1, 0.12 * sin(q), 0); set(BELLY, 0.12 + 0.12 * sin(q), 0.18 * sin(q), 0.1 * sin(q * 0.5)); set(CHEST, 0.12, 0.2 * sin(q)); set(HEAD, -0.35 + 0.25 * sin(q * 1.1), 0.4 * sin(q * 1.4), 0.3 * sin(q * 0.6));
     for (const k of [0, 1]) { const o = k ? -1 : 1, hit = Math.pow(Math.max(0, sin(q + k * Math.PI)), 3), kick = sin(q * 1.2 + k * Math.PI); set(ARM[k], -1.75 - 0.75 * hit, -o * 0.12, o * 0.12); set(FORE[k], -0.35 - 0.8 * hit); set(THIGH[k], -0.25 + along + 0.35 * kick, 0, -aside + o * 0.06); set(SHIN[k], 0.55 + 0.4 * kick + Math.abs(along) * 0.3); set(FOOT[k], 0.45); }
-    return A;
+    if (a.jolt) thrown(A, a.jolt, 0.6); return A;
   }
   const weak = a.angry ? 0 : Math.max(a.limp ? 1 : 0, clamp((a.hurt - 0.35) * 2.2, 0, 1)); // hurt badly: drags one leg and bends over
   const v = a.speed / a.kind.scale, go = clamp(a.speed / 0.7, 0, 1), run = ZOMBIE_MODELS[a.kind.id].runs || a.angry ? clamp((a.speed - 2.6) / 2.4, 0, 1) * (1 - 0.6 * weak) : 0, hunt = a.st === CHASE ? 1 : 0;
@@ -139,10 +146,7 @@ function act(a: Actor, s: Memory, time: number) {
     const far = hunt * (1 - 0.72 * run), arm = [0, 1, 2].map((i) => (hang[i] * (1 - run) + pump[i] * run) * (1 - far) + reach[i] * far); set(ARM[k], arm[0], -o * 0.14 * far, arm[1] + (big ? o * 0.22 * (1 - far) : 0)); set(FORE[k], arm[2]);
   }
   if (weak) { A[BELLY * 3] += 0.32 * weak; A[BELLY * 3 + 2] += (lame ? -0.2 : 0.2) * weak; A[HEAD * 3 + 2] += (lame ? 0.35 : -0.35) * weak; }
-  if (a.flinch > 0) { // hit: the upper body is thrown back and to one side, the arms fly out, the knees give way
-    const f = a.flinch, o = r3 < 0.5 ? -1 : 1; A[BELLY * 3] -= 0.35 * f; A[CHEST * 3] -= 0.55 * f; A[CHEST * 3 + 1] += 0.7 * o * f; A[CHEST * 3 + 2] += 0.3 * o * f; A[HEAD * 3] -= 0.7 * f; A[HEAD * 3 + 1] -= 0.5 * o * f;
-    for (const k of [0, 1]) { A[ARM[k] * 3] += 0.5 * f; A[ARM[k] * 3 + 2] += (k ? -1 : 1) * 0.8 * f; A[THIGH[k] * 3] -= 0.3 * f; A[SHIN[k] * 3] += 0.6 * f; }
-  }
+  if (a.jolt) thrown(A, a.jolt, 1 - 0.6 * a.fall);
   if (a.fall > 0) { // on the ground: limbs spread and twitching. On the way: arms thrown up, knees bent
     const f = a.fall, w = Math.sin(Math.PI * clamp(f, 0, 1)), g = f * f * (3 - 2 * f), t = T * 5, mixIn = (b: number, x: number, y: number, z: number) => { const at = b * 3; A[at] += (x - A[at]) * g; A[at + 1] += (y - A[at + 1]) * g; A[at + 2] += (z - A[at + 2]) * g; };
     mixIn(HIPS, 0, 0, 0); mixIn(BELLY, 0.1 + 0.1 * sin(t * 0.4), 0.12 * sin(t * 0.3), 0.1 * (r4 - 0.5)); mixIn(CHEST, 0.1 + 0.12 * Math.max(0, sin(t * 0.45)), 0.15 * sin(t * 0.3 + 1), 0); mixIn(HEAD, 0.25 * sin(t * 0.5), 0.6 * sin(t * 0.37), 0.3 * (r5 - 0.5));

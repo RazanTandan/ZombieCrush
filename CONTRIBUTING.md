@@ -231,11 +231,12 @@ import type { ObjectInfo } from "../list";
 
 export default {
   id: "barrel",
+  made: "metal",
   solid: (s) => ({ r: 0.35 * s, top: s }),
 } satisfies ObjectInfo;
 ```
 
-`solid` is what cars bump into: here a round thing of 0.35 m from the middle to the edge, 1 m high. A long thing gets `box: [half its width, half its length]` instead of `r`. `s` is the size: 1 is normal, 2 is twice as big.
+`made` is what a bullet throws up there: splinters from `"wood"`, chips from `"stone"` and sparks from `"metal"`. `solid` is what cars bump into: here a round thing of 0.35 m from the middle to the edge, 1 m high. A long thing gets `box: [half its width, half its length]` instead of `r`. `s` is the size: 1 is normal, 2 is twice as big.
 
 `objects/barrel/model.ts`:
 
@@ -329,13 +330,21 @@ export default {
   plainMount() { const m = new Mesh(); m.box(0, -0.4, 0, 0.2, 0.03, 0.2, DARK); m.box(0, -0.2, 0, 0.05, 0.2, 0.05, METAL); return m; },
   mount(m: Shape) { use(m, BLACK); m.box(0, -0.4, 0, 0.2, 0.03, 0.2, 0.01); use(m, STEEL); m.box(0, -0.2, 0, 0.05, 0.2, 0.05, 0.01); },
   // ---------- the gun: it also looks up and down ----------
-  plainGun() { const m = new Mesh(); m.box(0, 0.05, -0.1, 0.06, 0.08, 0.35, DARK); m.bar([0, 0.06, 0.2], [0, 0.06, 1.3], 0.025, METAL); return m; },
+  plainGun() { const m = new Mesh(); m.box(0, 0.05, -0.1, 0.06, 0.08, 0.35, DARK); m.bar([0, 0.06, 0.2], [0, 0.06, 0.8], 0.025, METAL); m.bar([0, 0.06, 0.8], [0, 0.06, 1.3], 0.025, METAL, 1); return m; },
   gun(m: Shape) { use(m, BLACK); m.box(0, 0.05, -0.1, 0.06, 0.08, 0.35, 0.015); use(m, STEEL); tube(m, [V(0, 0.06, 0.2), V(0, 0.06, 1.3)], 0.025); },
+  // ---------- the box with the bullets, in its place under the gun ----------
+  plainBox() { const m = new Mesh(); m.box(0, -0.1, 0.12, 0.04, 0.09, 0.07, DARK); return m; },
+  box(m: Shape) { use(m, STEEL); m.box(0, -0.1, 0.12, 0.04, 0.09, 0.07, 0.01); },
+  // ---------- where empty shells fly out: to the right ----------
+  shells: [-0.07, 0.07, 0],
 } satisfies WeaponModel;
 ```
 
 - The middle (0, 0, 0) is the joint, where the gun turns up and down. Forward is z, up is y. The roof is `height` below it, and the barrel has to end `barrel` in front of it: that is where the flash comes out.
 - `plainMount` and `plainGun` are for Low, `mount` and `gun` for Medium and High. The boxes and materials are the same as for cars.
+- The last number in `m.bar(..., 1)` is paint 1: that part gets red-hot on Low after a long burst. On Medium and High the end of the barrel does it by itself.
+- `plainBox` and `box` are the magazine. When you reload it drops off, and a new one comes up through the roof. That works by itself for every weapon.
+- Without `shells` no empty shells fly out. A gun with a moving belt of bullets also needs `belt`: look at `weapons/machinegun/model.ts`.
 
 **Step 4.** Add one line at the end of the list in `weapons/list.ts`:
 
@@ -347,7 +356,7 @@ import rifle from "./rifle/info"; WEAPONS.push(rifle);
 
 Some tests are about the machine gun in Battlefield, so they may fail while you try your own. Change the line back before you send your weapon: the owner decides which gun is on the cars.
 
-Firing, reloading, hits and spread work for every weapon. That is in `shared/gun.ts` and `server/guns.ts`: ask before you change it. A weapon has no sound of its own yet.
+Firing, reloading, hits, spread, flashes and tracers work for every weapon. That is in `shared/gun.ts` and `server/guns.ts`: ask before you change it. A weapon has no sound of its own yet.
 
 ## 8. Send your change
 

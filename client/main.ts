@@ -50,7 +50,7 @@ const cars = new CarDrawer(world, R, dust, ears, camera); R.setCrowd(zombieMesh(
 const ui = new RoundUi(net), quality = new Quality(R), menu = new Menu(net, sound, quality, ui);
 const my = new MyCar(world, net, camera, dust, ears), map = new Minimap(world), tags = new NameTags(R), bars = new HealthBars(R, world);
 const controls = new Controls({ playing: () => menu.playing, pressed: () => sound.wake(), mute: () => menu.mute(), respawn: () => my.askRespawn(), gun: () => !!gun.weapon, reload: () => gun.askReload() });
-const mouse = new Mouse($("view"), () => menu.playing && gun.armed), guns = new GunDrawer(R, dust), shots = new Shots(world, guns, dust, (id, now) => net.crowd.hidden(id, now)), friendGuns = new FriendGuns(shots, guns), gun: MyGun = new MyGun(world, net, mouse, camera, shots), aimHud = new GunHud(gun, mouse), crates = new Crates(world, R);
+const mouse = new Mouse($("view"), () => menu.playing && gun.armed), guns = new GunDrawer(R, world, dust), shots = new Shots(world, guns, dust, net.crowd), friendGuns = new FriendGuns(shots, guns), gun: MyGun = new MyGun(world, net, mouse, camera, shots), aimHud = new GunHud(gun, mouse), crates = new Crates(world, R);
 
 /** Shows the keys for a while. */
 const help = () => { $("help").hidden = false; clearTimeout(helpEnds); helpEnds = window.setTimeout(() => { $("help").hidden = true; }, 12000); }; let helpEnds = 0;
@@ -77,10 +77,10 @@ net.onGun = (s) => gun.fix(s);
 net.onCrates = (list) => { crates.list = list; };
 net.onRare = (id) => { const { name, worth, crush } = zombieInfo(id); ui.note(`A ${name.toLowerCase()} is somewhere on the island. Worth ${worth} kills, but ${modeInfo(net.round.mode).health ? "it takes a lot of damage: fight it together" : `hit it at ${Math.round(crush * 0.36) * 10} km/h or more`}.`, 5000); };
 net.onHit = (h) => {
-  const last = h.last ?? h.by, mine = last === net.id, kind = zombieInfo(h.kind), shot = h.way !== undefined, v: Vec3 = shot ? [Math.sin(h.way!) * 3.4, 0, Math.cos(h.way!) * 3.4] : mine ? my.car.v : net.remotes.get(last)?.sample(net.now())?.v ?? [0, 0, 0]; // whoever hit it in the end decides how it falls, even if the kill is somebody else's
+  const last = h.last ?? h.by, mine = last === net.id, kind = zombieInfo(h.kind), shot = h.way !== undefined, v: Vec3 = shot ? [Math.sin(h.way!), 0, Math.cos(h.way!)] : mine ? my.car.v : net.remotes.get(last)?.sample(net.now())?.v ?? [0, 0, 0]; // whoever hit it in the end decides how it falls, even if the kill is somebody else's
   if (shot && mine) gun.killAt = performance.now();
-  const p = crowd.crush(h.z, performance.now(), v, world, undefined, shot ? 0.12 : 1); // null when my browser has already shown it
-  if (p) { dust.splat(p, v, kind); ears.crushed(p, kind, mine); }
+  const p = crowd.crush(h.z, performance.now(), v, world, undefined, shot); // null when my browser has already shown it
+  if (p) { dust.splat(p, v, kind, shot); ears.crushed(p, kind, mine); }
   if (h.by === net.id) ui.pop(`+${kind.worth}${kind.rare ? ` ${kind.name.toUpperCase()}` : ""}`); else if (h.help?.some(([id]) => id === net.id)) ui.pop("Assist", true);
   ui.players();
 };

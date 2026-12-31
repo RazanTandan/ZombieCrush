@@ -79,14 +79,15 @@ void main(){
   if (aLimb == 1.) p = tilt(p, .88, w); else if (aLimb == 2.) p = tilt(p, .88, -w);
   else if (aLimb == 3.) p = tilt(p, 1.42, -iPose.w + w*.5); else if (aLimb == 4.) p = tilt(p, 1.42, -iPose.w*.85 - w*.5);
   if (aLimb == 0. || aLimb > 2.) { p = tilt(p, .88, .14); p.x += sin(iPose.x) * .06 * (p.y - .88); }
-  p = tilt(p, 0., -iPose.z * 1.5); p.y += min(iPose.z, 1.) * .2;
+  p = tilt(p, 0., -iPose.z * 1.5); // below 0: on its face
+  p.y += min(abs(iPose.z), 1.) * .2;
   p *= iLook.w; float c = cos(iPos.w), s = sin(iPos.w);
   vW = vec3(p.x*c + p.z*s, p.y, p.z*c - p.x*s) + iPos.xyz; vC = mix(aCol.rgb, aCol.rgb*iLook.rgb, aCol.a); gl_Position = uVP * vec4(vW, 1.);
   if (fract(sin(dot(floor(aPos * 23.), vec3(12.99, 78.23, 37.72)) + iLook.w * 91.) * 437.58) < iHurt * .5) vC = mix(vC, vec3(.17,.08,.07), aCol.a > .5 ? .5 : .75); // dark stains, lighter on the shirt: red means runner
 }`;
 const FS = COMMON + `
 in vec3 vW; flat in vec3 vC; out vec4 o;
-uniform vec3 uEye; uniform mat4 uSVP; uniform highp sampler2DShadow uShadow; uniform float uTime; uniform int uSea;
+uniform vec3 uEye; uniform mat4 uSVP; uniform highp sampler2DShadow uShadow; uniform float uTime; uniform int uSea, uFlashes; uniform vec4 uFlash[6]; // the light of guns: where, and how strong
 float shadow(vec3 n){
   vec4 s = uSVP * vec4(vW + n * .07, 1.); vec3 c = s.xyz * .5 + .5;
   vec2 e = abs(s.xy); float edge = smoothstep(.82, 1., max(e.x, e.y));
@@ -111,6 +112,7 @@ void main(){
     vec3 base = pow(vC, vec3(2.2));
     vec3 amb = mix(vec3(.30,.22,.19), vec3(.42,.47,.60), n.y*.5+.5);
     col = base * (amb + vec3(2.7,1.55,.82) * sun);
+    for (int i = 0; i < uFlashes; i++) { vec3 f = uFlash[i].xyz - vW; float q = dot(f, f); if (q < 120.) col += base * vec3(1.,.60,.26) * uFlash[i].w * .7 * (.25 + .75 * max(dot(n, f) / sqrt(q), 0.)) / (1.7 + q) * smoothstep(120., 30., q); }
   }
   o = vec4(tone(mix(col, hazy(d), airAmount(uEye.y, vW.y, dist)) + airGlow(d, dist, OPEN) * SAME), 1.);
 }`;
@@ -119,9 +121,12 @@ const SKY_VS = COMMON + `out vec2 p; void main(){ p = vec2(gl_VertexID & 1, gl_V
 const SKY_FS = COMMON + `in vec2 p; out vec4 o; uniform vec3 uR, uU, uF;
 void main(){ vec3 d = normalize(uF + uR*p.x + uU*p.y); vec3 c = sky(d); c += vec3(1.,.8,.5) * smoothstep(.9988,.9993,dot(d,SUN)) * 2.; o = vec4(tone(c), 1.); }`;
 const DUST_VS = COMMON + `layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; layout(location=2) in vec3 aS; uniform mat4 uVP; uniform float uH; out vec4 a; flat out float glow;
-void main(){ gl_Position = uVP * vec4(aP.xyz, 1.); gl_PointSize = min(aP.w * uH / gl_Position.w, 220.); a = aC; glow = aS.y < 1.5 ? 1. : 0.; }`;
+void main(){ gl_Position = uVP * vec4(aP.xyz, 1.); gl_PointSize = min(aP.w * uH / gl_Position.w, 220.); a = aC; glow = aS.y < 1.5 ? 1. : 0.;
+  if (aS.y > 3.5) { // the small things around a gun, see trail.ts: here they are only dots
+    a.rgb = aS.y < 4.5 ? vec3(.86,.64,.28) : aS.y < 5.5 ? vec3(1.,.82,.45) : aS.y < 6.5 ? vec3(.55,.42,.28) : vec3(1.,.55,.16); glow = aS.y > 6.5 ? 2. : 0.; gl_PointSize = clamp(aP.w * (aS.y > 6.5 ? 2.2 : 4.) * uH / gl_Position.w, 1.5, 120.);
+  } }`;
 // glow: the first dust let the orange page behind the picture shine through. That is how Low looks, so dust keeps that colour. Smoke must not have it: black smoke would turn orange.
-const DUST_FS = COMMON + `in vec4 a; flat in float glow; out vec4 o; void main(){ float r = length(gl_PointCoord - .5) * 2., k = a.a * smoothstep(1., .25, r); o = vec4((a.rgb + glow * (1. - k) * vec3(.69,.463,.302)) * k, k); }`;
+const DUST_FS = COMMON + `in vec4 a; flat in float glow; out vec4 o; void main(){ float r = length(gl_PointCoord - .5) * 2., k = a.a * smoothstep(1., .25, r); if (glow > 1.5) { o = vec4(mix(a.rgb, vec3(1.,.95,.72), smoothstep(.75, .2, r)) * k, k); return; } o = vec4((a.rgb + glow * (1. - k) * vec3(.69,.463,.302)) * k, k); }`;
 const DEPTH_FS = `#version 300 es
 precision mediump float; void main(){}`;
 const LIGHT_VS = { model: VS, sky: SKY_VS, depthFs: DEPTH_FS };
@@ -136,6 +141,8 @@ export class Renderer {
   /** For test/timings.ts: called with a name before each part of the picture, and with nothing after the last. */
   probe?: (part?: string) => void = undefined;
   scale = 1; private level = LEVELS.low; private light?: Light; private shadowTex: WebGLTexture | null = null;
+  /** The light of guns that fire, at most 6: x, y, z and how strong. */
+  flashes: number[] = [];
   vp: Mat4 = IDENT; private eye: Vec3 = [0, 0, 0];
   private main; private depth; private crowd; private crowdDepth; private crowdGeo?: Geo; private crowdBuf!: WebGLBuffer; private sky; private dust;
   private fb: WebGLFramebuffer; private dustBuf: WebGLBuffer; private dustVao: WebGLVertexArrayObject; private empty: WebGLVertexArrayObject;
@@ -257,7 +264,7 @@ export class Renderer {
     if (dustCount) { gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf); gl.bufferData(gl.ARRAY_BUFFER, dust.subarray(0, dustCount * SPECK), gl.DYNAMIC_DRAW); }
     if (this.level.light) {
       this.now = { casters, ground };
-      return this.light!.render({ w, h, eye, look, focus, vp: this.vp, tan: t, aspect: asp, time, horde, dust: dustCount, rush,
+      return this.light!.render({ w, h, eye, look, focus, vp: this.vp, tan: t, aspect: asp, time, horde, dust: dustCount, rush, flashes: this.flashes,
         right: [V[0], V[4], V[8]], up: [V[1], V[5], V[9]], forward: [-V[2], -V[6], -V[10]], cars: casters.flatMap((d) => (d.car ? [{ ...d.car, m: d.m, paint: d.paint ?? [1, 1, 1] }] : [])) }, this.level.light);
     }
     // Snap the shadow area to whole texels so shadow edges don't shimmer.
@@ -275,7 +282,7 @@ export class Renderer {
     const use = ({ p, u }: typeof this.main) => {
       gl.useProgram(p);
       gl.uniformMatrix4fv(u.uVP, false, this.vp); gl.uniformMatrix4fv(u.uSVP, false, svp);
-      gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uTime, time); gl.uniform1i(u.uShadow, 0); gl.uniform1i(u.uSea, 0);
+      gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uTime, time); gl.uniform1i(u.uShadow, 0); gl.uniform1i(u.uSea, 0); gl.uniform1i(u.uFlashes, this.flashes.length / 4); if (this.flashes.length) gl.uniform4fv(u.uFlash, this.flashes);
       return u;
     };
     this.probe?.("zombies"); if (crowdCount) { use(this.crowd); this.drawCrowd(crowdCount); }

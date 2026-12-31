@@ -103,7 +103,7 @@ export interface Scene {
 /** For the blur at the edges at high speed: how the camera moves, and where my own car is, which stays sharp. */
 export interface Rush { v: Vec3; car: Vec3 }
 export interface Frame {
-  w: number; h: number; eye: Vec3; look: Vec3; focus: Vec3; vp: Mat4; tan: number; aspect: number; time: number; horde: Horde; dust: number; rush?: Rush;
+  w: number; h: number; eye: Vec3; look: Vec3; focus: Vec3; vp: Mat4; tan: number; aspect: number; time: number; horde: Horde; dust: number; rush?: Rush; flashes: number[];
   right: Vec3; up: Vec3; forward: Vec3; cars: CarPart[];
 }
 
@@ -245,7 +245,7 @@ export class Light {
       const [X, Y, Z] = this.axes; gl.uniformMatrix3fv(u.uSunAxes, false, [...X, ...Y, ...Z]);
       ["uShadow", "uDepths", "uAO", "uHill", "uOpen", "uLand", "uRoads", "uSurf"].forEach((n, i) => { if (u[n]) gl.uniform1i(u[n], i); });
       gl.uniform1i(u.uTaps, q.taps); gl.uniform1i(u.uSearch, q.search);
-      gl.uniform4fv(u.uCarA, carA); gl.uniform4fv(u.uCarB, carB); gl.uniform1i(u.uCars, cars.length);
+      gl.uniform4fv(u.uCarA, carA); gl.uniform4fv(u.uCarB, carB); gl.uniform1i(u.uCars, cars.length); gl.uniform1i(u.uFlashes, f.flashes.length / 4); if (f.flashes.length) gl.uniform4fv(u.uFlash, f.flashes);
       return u;
     };
     this.undead.draw(use); part("cars"); this.garage.draw(use, f.cars, f.vp); part("trees, rocks and houses"); this.nature.props(use, f.vp, f.eye);

@@ -96,6 +96,7 @@ test("every object is complete, stands somewhere, and no two share an id", async
     const wrong = [...missing(info, ["solid"]).map((n) => `${at}/info.ts has no ${n}`), ...missing(model, ["plain", "detailed", "dark"]).map((n) => `${at}/model.ts has no ${n}`)]; if (wrong.length) return wrong;
     const solid = info.solid(1), size = "r" in solid ? [solid.r] : solid.box ?? [], plain = new Mesh(), fine = new Probe(), one = { type: f, x: 0, y: 0, z: 0, yaw: 0, s: 1, seed: 1 };
     if (!size.length || ![...size, solid.top].every((n) => n > 0)) wrong.push(`${at}/info.ts: solid needs r or box, and top. All of them have to be above 0.`);
+    if (!["wood", "stone", "metal"].includes(info.made)) wrong.push(`${at}/info.ts has no made. Say what it is made of: "wood", "stone" or "metal". Bullets throw up splinters, chips or sparks there.`);
     model.plain(plain, rng(1), one); model.detailed(fine, rng(1), one); for (const [n, s] of [["plain", state(plain)], ["detailed", fine.state]]) if (s) wrong.push(`${at}/model.ts: ${n} ${s}`);
     if (!world.props.some((p) => p.type === f)) wrong.push(`${at} stands nowhere on the island. Say where at the end of scatter() in shared/world.ts.`);
     return wrong;
@@ -112,9 +113,13 @@ test("every weapon is complete, and no two share an id", async () => {
     if (info.burst && !(info.burst.calm < info.burst.wild)) wrong.push(`${at}/info.ts: in burst, calm has to be lower than wild`);
     if (!(info.near < info.range)) wrong.push(`${at}/info.ts: near has to be lower than range`); if (info.far > 1) wrong.push(`${at}/info.ts: far has to be 1 or less, because it is a part of the damage`);
     if (info.rate > 20) wrong.push(`${at}/info.ts: rate can't be more than 20, because a car sends its position only 20 times a second`);
-    const none = missing(model, ["plainMount", "mount", "plainGun", "gun"]).map((n) => `${at}/model.ts has no ${n}`); if (none.length) return [...wrong, ...none];
-    const mount = new Probe(), gun = new Probe(), plain = model.plainGun(); model.mount(mount); model.gun(gun);
-    for (const [n, s] of [["plainMount", state(model.plainMount())], ["plainGun", state(plain)], ["mount", mount.state], ["gun", gun.state]]) if (s) wrong.push(`${at}/model.ts: ${n} ${s}`);
+    const none = missing(model, ["plainMount", "mount", "plainGun", "gun", "plainBox", "box"]).map((n) => `${at}/model.ts has no ${n}`); if (none.length) return [...wrong, ...none];
+    const mount = new Probe(), gun = new Probe(), box = new Probe(), plain = model.plainGun(), { belt, shells } = model; model.mount(mount); model.gun(gun); model.box(box);
+    for (const [n, s] of [["plainMount", state(model.plainMount())], ["plainGun", state(plain)], ["mount", mount.state], ["gun", gun.state], ["plainBox", state(model.plainBox())], ["box", box.state]]) if (s) wrong.push(`${at}/model.ts: ${n} ${s}`);
+    if (!plain.col.some((v, i) => i % 4 === 3 && v > 0)) wrong.push(`${at}/model.ts: the barrel can't get red-hot on Low. Give its end paint 1 in plainGun.`);
+    if (belt && !(belt.at?.length === 2 && belt.step > 0 && missing(belt, ["plain", "fine"]).length === 0)) wrong.push(`${at}/model.ts: belt needs at (two numbers), step (above 0), plain and fine`);
+    else if (belt) { const fine = new Probe(); belt.fine(fine); for (const [n, s] of [["plain", state(belt.plain())], ["fine", fine.state]]) if (s) wrong.push(`${at}/model.ts: ${n} in belt ${s}`); }
+    if (shells && !(shells.length === 3 && shells.every(Number.isFinite))) wrong.push(`${at}/model.ts: shells needs three numbers: to the left, up, to the front`);
     const end = Math.max(...plain.pos.filter((_, i) => i % 3 === 2)); if (Math.abs(end - info.barrel) > 0.15) wrong.push(`${at}: the barrel of plainGun ends ${end.toFixed(2)} in front of the joint, but barrel in info.ts is ${info.barrel}. The flash would be in the wrong place.`);
     return wrong;
   }));

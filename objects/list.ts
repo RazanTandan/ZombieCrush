@@ -12,6 +12,8 @@ export interface ObjectInfo {
   tree?: boolean;
   /** A building: zombies hide around it. */
   building?: boolean;
+  /** What flies off when a bullet hits it: splinters of wood, chips of stone, or sparks from metal. Only how it looks. */
+  made: "wood" | "stone" | "metal";
 }
 /** A piece of ground in metres, with the object in the middle: round, or a box that turns with it. */
 export type Area = { r: number } | { box: [halfWide: number, halfLong: number] };

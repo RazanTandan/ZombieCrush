@@ -83,8 +83,8 @@ export class MyGun {
     const o = joint(s, carInfo(car), g.info), d = norm(sub(this.point, o)), round = (v: number) => Math.round(v * 1e4) / 1e4, yaw = round(Math.atan2(d[0], d[2])), pitch = round(Math.asin(d[1])), shot = g.step(t, fire, reload);
     this.steps.push([t, fire, reload]); if (this.steps.length > 80) this.steps.shift(); const shake = shaking(g.info, was, s); this.shake = Math.max(this.shake, shake);
     if (shot) { // the server decides, but the player sees it at once
-      const now = performance.now(), hit = this.shots.show(this.net.id, g.info, g.shots, o, flight(yaw, pitch, spread(g.info, g.heat, shake), g.shots), [s[7], s[8], s[9]], this.shots.marks(zombies, pose, this.net.id, now));
-      if (hit) { this.net.crowd.look(hit.id).hit = this.hitAt = now; this.aimedAt = { id: hit.id, until: now + SHOW }; }
+      const now = performance.now(), hit = this.shots.show(this.net.id, g.info, g.shots, o, flight(yaw, pitch, spread(g.info, g.heat, shake), g.shots), [s[7], s[8], s[9]], this.shots.marks(zombies, pose, this.net.id, now), now);
+      if (hit) { this.hitAt = now; this.aimedAt = { id: hit.id, until: now + SHOW }; }
     }
     return [yaw, pitch, fire ? 1 : 0, reload ? 1 : 0, g.loaded, g.spare];
   }

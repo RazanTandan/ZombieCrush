@@ -70,6 +70,6 @@ export async function browser(width: number, height: number, slow: boolean) {
     const open = async (url: string, level: string) => { await cmd("Page.navigate", { url }); await wait(1500); await run(`localStorage.setItem("zc-graphics", ${JSON.stringify(level)})`); await cmd("Page.navigate", { url }); await wait(2000); };
     const chip = () => run(`(()=>{const e=__gl.getExtension("WEBGL_debug_renderer_info");return __gl.getParameter(e.UNMASKED_RENDERER_WEBGL)})()`) as Promise<string>;
     const join = async () => { await run(`document.getElementById("name").value="You";document.getElementById("create").click()`); await wait(700); };
-    return { cmd, run, shot, open, chip, join, close: async () => { await cmd("Browser.close"); await close(); } };
+    return { cmd, run, shot, open, chip, join, close: async () => { await Promise.race([cmd("Browser.close"), wait(2000)]); await close(); } };
   } catch (e) { await close(); throw e; }
 }
