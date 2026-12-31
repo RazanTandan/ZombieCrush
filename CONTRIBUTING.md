@@ -131,13 +131,13 @@ import van from "./van/info"; CARS.push(van);
 
 **Step 6.** Make it your own. Change one number in `model.ts`, look at the car, change the next one.
 
-- All numbers are metres, measured from the middle of the car. The first (x) goes to the left, the second (y) up, the third (z) forward. A minus means right, down or back. The ground is at about y = -0.85.
+- All numbers are metres, measured from the middle of the car. The first (x) goes to the left, the second (y) up, the third (z) forward. A minus means right, down or back. The ground is at about y = -0.9.
 - `m.box(x, y, z, a, b, c, ...)` is a box. x, y and z are its middle. a, b and c are **half** its width, height and length.
 - In the simple model, the colour comes next, and then `1` if the box takes the player's colour.
 - In the detailed model, `use(m, ...)` chooses the material first. The number after the size says how round the edges are.
 - `[0.85, 0.5, -0.05]` at the end makes the top smaller than the bottom: half its width, half its length, and how far it moves forward.
 - Materials: `PAINT` (the player's colour), `STEEL`, `RUSTY`, `CHROME`, `PLASTIC`, `RUBBER`, `GLASS`, `FLAT` (cloth and dull paint), `BLACK`, `LAMP` (headlight) and `TAIL` (brake light).
-- `cars/parts.ts` has more tools: tubes, round lamps, mudguards, letters, and a smooth body with wheel openings. The other three cars show how to use them.
+- `cars/parts.ts` has more tools: tubes, round lamps, mudguards, letters, and a smooth body with wheel openings. The other cars show how to use them.
 
 Before you send it:
 

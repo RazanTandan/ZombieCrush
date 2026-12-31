@@ -40,6 +40,7 @@ export const CARS: CarInfo[] = [];
 import buggy from "./buggy/info"; CARS.push(buggy);
 import sanku from "./sanku/info"; CARS.push(sanku);
 import dusti from "./dusti/info"; CARS.push(dusti);
+import hilux from "./hilux/info"; CARS.push(hilux);
 
 /** The facts about one car. An id that doesn't exist (a browser with an older or newer game) becomes the first car. */
 export const carInfo = (id: string) => CARS.find((c) => c.id === id) ?? CARS[0];

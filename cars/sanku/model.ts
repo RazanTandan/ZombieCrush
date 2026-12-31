@@ -1,5 +1,5 @@
 // Sanku ko Gadi: a modern electric pickup with a light bar over its whole width, modelled on a Maxus eTerron 9.
-// Forward is +z, +x is the car's left, and the origin is the middle of the body. The ground is about 0.85 below it.
+// Forward is +z, +x is the car's left, and the origin is the middle of the body. The ground is about 0.9 below it.
 import { hex, Mesh } from "../../client/graphics/mesh";
 import type { Shape } from "../../client/graphics/shape";
 import { add, mul, type Vec3 } from "../../shared/math";

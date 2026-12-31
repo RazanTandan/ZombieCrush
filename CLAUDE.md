@@ -22,10 +22,11 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 - Final minute: more zombies, and faster ones.
 
 ## Cars (asked for by the owner)
-- Three to choose from in the menu: Old Buggy, **Sanku ko Gadi** (modelled on a Maxus eTerron 9) and **Dusti** (armoured wasteland car). The names are the owner's: keep the spelling.
+- Four to choose from in the menu: Old Buggy, **Sanku ko Gadi** (modelled on a Maxus eTerron 9), **Dusti** (armoured wasteland car) and **Toyota Hilux** (added on 31 December 2026). The names are the owner's: keep the spelling.
 - They drive and hit exactly the same. The gun on Dusti's roof is only decoration until stage 3.
 - **Sanku ko Gadi is electric: the owner wants no smoke from it.** No exhaust, no engine smoke, and its wheels only throw up dust in the colour of the ground. For stage 3 it needs another sign of damage (sparks, for example): ask the owner.
-- Old Buggy and Dusti have one normal exhaust under the rear bumper. The owner did not like the upright pipes the buggy had before: no pipes on top.
+- Old Buggy, Dusti and Toyota Hilux have one normal exhaust under the rear bumper. The owner did not like the upright pipes the buggy had before: no pipes on top.
+- **Toyota Hilux:** the owner sent the link of a 3D model, "TOYOTA HILUX 2026" by GARAGISTA (https://sketchfab.com/3d-models/toyota-hilux-2026-61916ef235504a2c8945ed1c2bf8c12b). Ours is built by hand in code to look like it, not the file itself: downloading it needs an account, it has 591,644 triangles (ours 24,368), and this game has no downloads. **Keep the credit** in `README.md` and at the top of `cars/hilux/model.ts`: the licence (CC BY 4.0) asks for it. It is shorter than the original, because all cars have their wheels in the same places. Rear bumper, wheel arches and bed are black for every player, the rest takes the player's colour. Less rust than on the others. It takes no more time to draw than the others (measured).
 - To add one: a folder in `cars/` with `info.ts` (name, colour, how it sounds, where its exhaust and engine smoke come out) and `model.ts` (a plain model for Low and far shadows, a detailed one for Medium and High), and one line in `cars/list.ts`. Every step is in `CONTRIBUTING.md`.
 - Dirt and other players' brake lights are only part of the picture: each browser works them out itself, nothing is sent.
 
@@ -101,7 +102,7 @@ What the owner asked for, and must stay so:
 - Growls only come from zombies this browser already knows, and not from the exact place: `vague()` in `client/sound/ears.ts` puts them up to 25 metres beside it, always the same way for the same zombie, so listening longer doesn't help.
 - A crush has three layers (metal, crunch, voice) at the moment of impact. At most 4 complete deaths at once, the rest is one bigger crunch. The engine steps back for a moment.
 - Walker, runner, giant and knocked down sound different, 5 or more voices each, never the same twice in a row (`Shuffle`).
-- Old Buggy rattles, Dusti is a deep diesel, both with pretend gears (`client/sound/gears.ts`). The Sanku is electric: one gear, a quiet whine, a small fan when it stands.
+- Old Buggy rattles, Dusti is a deep diesel, both with pretend gears (`client/sound/gears.ts`). The Sanku is electric: one gear, a quiet whine, a small fan when it stands. The Toyota Hilux uses Dusti's diesel, a little higher and quicker to change gear: the owner has not judged that yet.
 - Birds are quiet with a known zombie within 45 metres.
 
 How it works: `client/sound/tone.ts` is the toolbox (noise, filters, ringing metal, thuds, a throat with vocal cords), `client/sound/recipes.ts` has every sound. `client/sound/maker.ts` makes them in a second thread while the menu is open (about 2 seconds, 168 seconds of sound; the build puts it into game.js as text). `client/sound/mixer.ts` is the mixer: places left, right, near and far, at most 32 sounds, limiter. `client/sound/ears.ts` looks at the game and decides what is played, also for friends' cars, without new messages (crashes and landings come from `dust.onBlow`).

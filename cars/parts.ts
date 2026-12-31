@@ -1,5 +1,5 @@
 // Drawing tools and materials that all cars share. Only the browser uses this file. A change here changes every car: what only one car needs stays in its own model.ts.
-// Forward is +z, +x is the car's left, and the origin is the middle of the body. The ground is about 0.85 below it.
+// Forward is +z, +x is the car's left, and the origin is the middle of the body. The ground is about 0.9 below it.
 import type { Mesh } from "../client/graphics/mesh";
 import type { Shape } from "../client/graphics/shape";
 import { add, cross, mul, norm, sub, type Vec3 } from "../shared/math";

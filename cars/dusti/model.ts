@@ -1,5 +1,5 @@
 // Dusti: an old car armoured with rusty plates, a plough in front and a gun turret on the roof.
-// Forward is +z, +x is the car's left, and the origin is the middle of the body. The ground is about 0.85 below it.
+// Forward is +z, +x is the car's left, and the origin is the middle of the body. The ground is about 0.9 below it.
 import { hex, Mesh } from "../../client/graphics/mesh";
 import type { Shape } from "../../client/graphics/shape";
 import { add, mul, norm, sub, type Vec3 } from "../../shared/math";

@@ -18,7 +18,7 @@
   label,.lab { display:block; margin-bottom:6px; color:var(--dust); font-size:14px; }
   input { width:100%; padding:11px 13px; font:inherit; font-size:17px; color:var(--bone); background:rgba(28,21,17,.7); border:2px solid #7a614a; border-radius:3px; }
   input::placeholder { color:#94806a; }
-  #cars { display:flex; gap:7px; } #cars .btn { flex:1 1 auto; padding:10px 9px; font-size:15px; } #cars .btn[aria-pressed=true],#graphics .btn[aria-pressed=true],#effects .btn[aria-pressed=true] { background:var(--dust); color:var(--ink); }
+  #cars { display:flex; flex-wrap:wrap; gap:7px; } #cars .btn { flex:1 1 auto; padding:10px 9px; font-size:15px; } #cars .btn[aria-pressed=true],#graphics .btn[aria-pressed=true],#effects .btn[aria-pressed=true] { background:var(--dust); color:var(--ink); }
   #gfx,#fx { display:flex; align-items:center; justify-content:space-between; } #gfx .lab,#fx .lab { margin:0; } #graphics,#effects { display:flex; gap:6px; } #graphics .btn,#effects .btn { padding:6px 12px; font-size:14px; }
   #mix { display:grid; grid-template-columns:auto repeat(3,1fr); gap:10px; align-items:end; } #mix label { margin:0; } #mix .btn { padding:6px 0; width:84px; font-size:14px; } #mix .btn[aria-pressed=true] { background:var(--rust); }
   input[type=range],#form input[type=range] { display:block; padding:0; border:0; background:none; height:22px; accent-color:var(--dust); cursor:pointer; }
