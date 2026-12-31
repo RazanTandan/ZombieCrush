@@ -90,5 +90,20 @@
     {"name":"off","hz":210,"at":28.05525,"long":3.50475},
     {"name":"on","hz":340,"at":31.8,"long":4.494125},
     {"name":"off","hz":340,"at":36.534125,"long":3.505875}
+  ] },
+  "heavy": { "v": "1c755dc8", "sounds": [
+    {"name":"heavy shot","at":0.12,"long":0.62},
+    {"name":"heavy shot","at":0.98,"long":0.62},
+    {"name":"heavy shot","at":1.84,"long":0.62},
+    {"name":"heavy shot","at":2.7,"long":0.62},
+    {"name":"heavy shot","at":3.56,"long":0.62},
+    {"name":"heavy shot","at":4.42,"long":0.62},
+    {"name":"heavy shot","at":5.28,"long":0.62},
+    {"name":"heavy shot","at":6.14,"long":0.62},
+    {"name":"heavy off","at":7,"long":0.28},
+    {"name":"heavy on","at":7.52,"long":0.28},
+    {"name":"heavy belt","at":8.04,"long":0.71},
+    {"name":"heavy bolt","at":8.99,"long":0.7},
+    {"name":"heavy empty","at":9.93,"long":0.12}
   ] }
 }

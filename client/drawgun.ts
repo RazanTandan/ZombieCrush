@@ -1,4 +1,4 @@
-// Puts the gun of a car into the picture: it turns on the roof, kicks back, flashes, gets hot, throws out shells, sends off tracers, and changes its box of bullets.
+// Puts the gun of a car into the picture: it turns on the roof, kicks back, flashes, gets hot, throws out shells, sends off tracers, and changes its box of bullets. What is heard of it comes at the same moment.
 import type { CarInfo } from "../cars/list";
 import { add, lerp, mul, norm, rotate, spin, sub, unrotate, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
@@ -8,6 +8,7 @@ import { model, type Draw, type Geo, type Renderer } from "./graphics/gl";
 import { WEAPON_MODELS } from "./graphics/models";
 import { PIECES } from "./graphics/pieces";
 import { DROPS, handling } from "./reload";
+import type { Ears } from "./sound/ears";
 
 const FAST = 380, LONG = 7, TIP = 0.55; // a tracer: metres a second, and metres long. And how far a gun looks up while it reloads, in radians
 const HOT = 45, COOL = 6, LIGHT = 9, AFTER = 16; // the barrel: hot after this many shots, cool again after about this many seconds. And the light of a shot: how strong, and how fast it goes out. It never goes out completely between two shots: hard flickering is bad for some people's eyes
@@ -25,7 +26,7 @@ const middle = (pos: number[]): Vec3 => [0, 1, 2].map((k) => { let a = 1e9, b = 
 
 export class GunDrawer {
   private geos: Record<string, Geo> = {}; private middles: Record<string, Vec3> = {}; private tracers: Tracer[] = []; private boxes: Dropped[] = []; private guns = new Map<number, Held>();
-  constructor(R: Renderer, private world: World, private dust: Dust) {
+  constructor(R: Renderer, private world: World, private dust: Dust, private ears: Ears) {
     for (const n of ["tracer", ...WEAPONS.flatMap(({ id }) => ["mount", "gun", "box", "belt"].map((p) => `${id} ${p}`))]) if (PIECES[n]) { const m = PIECES[n].plain(); this.geos[n] = R.fromMesh(m); this.middles[n] = middle(m.pos); }
   }
 
@@ -37,6 +38,7 @@ export class GunDrawer {
   /** The gun of one car. */
   draw(list: Draw[], gun: WeaponInfo, { id, car, p, q, v, way, reload = -1, empty = false }: Armed, dt: number) {
     const [x, y, z] = car.roof, { belt } = WEAPON_MODELS[gun.id], g = this.held(id), at = add(p, rotate(q, [x, y + gun.height, z])), l = unrotate(q, way), turned = times(q, leftRight(Math.atan2(l[0], l[2]))), hand = handling(reload);
+    this.ears.reload(id, gun, p, id === this.ears.me, reload);
     const clicks = reload >= 0.74 && g.done >= 0 && g.done < 0.74; g.kick = clicks ? 0.5 : g.kick * Math.exp(-22 * dt); g.warm *= Math.exp(-dt / COOL); g.fed += (g.feed - g.fed) * (1 - Math.exp(-32 * dt));
     const tilt = times(turned, upDown(Math.asin(Math.max(-1, Math.min(1, l[1]))) + TIP * hand.tip)), joint = add(at, mul(way, -0.055 * g.kick)), place = (o: Vec3) => add(joint, rotate(tilt, o)), hot = Math.max(0, g.warm * 1.7 - 0.7);
     this.add(list, `${gun.id} mount`, model(at, turned), car.id); this.add(list, `${gun.id} gun`, model(joint, tilt), car.id, hot);
@@ -48,6 +50,7 @@ export class GunDrawer {
   /** One shot: from the joint of the gun to where the bullet ends. v: the speed of the car. bright: it leaves a line of light. */
   shot(id: number, gun: WeaponInfo, from: Vec3, to: Vec3, v: Vec3, bright: boolean) {
     const way = norm(sub(to, from)), end = add(from, mul(way, gun.barrel)), g = this.held(id), flat = Math.hypot(way[0], way[2]) || 1, right: Vec3 = [-way[2] / flat, 0, way[0] / flat], { shells } = WEAPON_MODELS[gun.id];
+    if (g.kick < 1) this.ears.shot(gun, from, id === this.ears.me); // 1: it has already fired in this picture, after a gap in the connection. All those shots at once would be one loud bang
     g.kick = 1; g.warm = Math.min(1, g.warm + 1 / HOT); g.feed++; g.light = LIGHT * (0.8 + Math.random() * 0.4); g.at = end; this.dust.flash(end, way, v);
     if (shells) this.dust.shell(this.world, add(from, add(mul(right, -shells[0]), add([0, shells[1], 0], mul(way, shells[2])))), right, v);
     const far = Math.hypot(...sub(to, end)); if (bright && far > 4) this.tracers.push({ from: end, way, far, gone: 0 });

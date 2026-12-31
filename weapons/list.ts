@@ -26,6 +26,8 @@ export interface WeaponInfo {
   tilt: [number, number];
   /** How high its joint is above the roof, and how far the end of the barrel is in front of it. */
   height: number; barrel: number;
+  /** Which recordings it plays when it fires, is reloaded, or has no bullets. "heavy": a big old machine gun. They are in sounds/. */
+  sound: "heavy";
 }
 
 /** One line for every weapon. */

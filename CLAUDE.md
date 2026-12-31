@@ -31,8 +31,8 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 4. **Built and approved:** gun: aiming, firing, magazine, reload and ammo crates
 5. **Built and approved:** friends' guns, kills, assists and winner screen
 6. **Built and approved:** realistic look and zombie reactions
-7. Gun sound
-8. Final balance and speed, and the guides (also how to add a weapon)
+7. **Built and approved:** gun sound (see "How the gun sounds" under "Sounds")
+8. Final balance and speed, and the guides (also how to add a weapon). Also: `test/round.test.ts` failed once on "zombies grab a player who stops next to them" and then passed 10 out of 10: only one of the simulated players stops, so sometimes nobody is grabbed in 25 seconds. Make that test sure.
 
 **What the owner wants:**
 - **Rules** of each mode in its own file in `modes/`. The code asks the mode for its rules (`modeInfo(round.mode)`) and never which mode it is.
@@ -205,14 +205,14 @@ Milliseconds of the graphics chip with 6 cars sliding all the time (`SLIDE=1` wi
 In the normal crowded final minute all parts together now take 4.10 ms on High, 3.38 on Medium and 0.50 on Low. Our own code on the processor went from 1.7 to 1.9 ms on High. The built-in chip was not measured again.
 
 ## Sounds (step 10)
-**Three sounds only (the owner's rule, 31 December 2026):** the engine of the car, the voices of the zombies, the background of the island. No crashes, thuds, crunches, skids, landings, beeps, kill sounds, tension or winner sounds. This counts for the weapons of stage 3 too: ask before adding any sound. An earlier version had effects made in code; the owner called them too loud and disturbing.
+**Three sounds only (the owner's rule, 31 December 2026):** the engine of the car, the voices of the zombies, the background of the island. No crashes, thuds, crunches, skids, landings, beeps, kill sounds, tension or winner sounds. Battlefield adds a fourth, the gun (see below), and Normal keeps its three. Ask before adding any other sound. An earlier version had effects made in code; the owner called them too loud and disturbing.
 
-The owner listened to the Hilux ("perfect"), and approved the other cars, the zombies and the island. **Don't change any of them without asking.** Claude can't hear, only measure. The owner judges at http://localhost:5757/?sounds: sliders for speed and gas, every zombie voice with a number, and short scenes. That page is only in builds made on the owner's PC (`DEV` in `scripts/build.mjs`; Render sets `RENDER`) and only opens on localhost.
+The owner listened to the Hilux ("perfect"), and approved the other cars, the zombies, the island and the gun. **Don't change any of them without asking.** Claude can't hear, only measure. The owner judges at http://localhost:5757/?sounds: sliders for speed and gas, every zombie voice with a number, and short scenes. That page is only in builds made on the owner's PC (`DEV` in `scripts/build.mjs`; Render sets `RENDER`) and only opens on localhost.
 
 **Rules that must stay:**
 - Recordings are allowed for sounds only, from free sources with a clear licence (Freesound CC0, Pixabay, OpenGameArt CC0 or CC-BY, Engine Sound Synth MIT). Never from YouTube or other games. If a site blocks or needs a login, give the owner the link. Author, link and licence go into `CREDITS.md`. All recordings so far are CC0, and Ghost's engine is made with an MIT program, so the menu needs no credit.
 - The big originals are in `sounds-raw/`, on the owner's PC only (in `.gitignore`: don't delete them). `node scripts/sounds.mjs [name]` makes the small files in `sounds/` from them: mono MP3, 2 MB together, limit 4.5 MB in the tests. It needs ffmpeg.
-- The sound starts after Create or Join. A hidden tab is silent. M mutes. Sliders: Car, Zombie, Island, remembered in `zc-volume` (only what the player has changed). The start values are `START` in `client/sound/mixer.ts`: Car 62%, Zombie 37%, Island 15%, chosen by the owner on 31 December 2026.
+- The sound starts after Create or Join. A hidden tab is silent. M mutes. Sliders: Car, Zombie, Island and Gun, remembered in `zc-volume` as car|zombie|island|on or off|gun (only what the player has changed). The start values are `START` in `client/sound/mixer.ts`: Car 62%, Zombie 37%, Island 15%, chosen by the owner on 31 December 2026.
 - The own car is clear, zombies are quieter, friends' cars about 11 to 14 dB quieter, the island very soft.
 - At most 6 zombie voices at once and 4 deaths in half a second, with pauses. Never the same voice twice in a row. Dying takes less than a second. Growls only come from zombies this browser already knows, and not from the exact place: `vague()` in `client/sound/ears.ts` puts them up to 25 metres beside it, always the same way for the same zombie.
 - Birds are quiet with a known zombie within 45 metres.
@@ -224,6 +224,15 @@ The owner listened to the Hilux ("perfect"), and approved the other cars, the zo
 - Sanku: the whine of a Tesla, made steady at three pitches.
 - Ghost (`v8`): no recording. Engine Sound Synth (MIT) with our own numbers: `npx tsx scripts/v8.ts` plays it into `sounds-raw/v8/`, then `node scripts/sounds.mjs v8`. The strong beats between the explosions belong to a V8: the synth's own calibrated one has even more of them. A real recording (CC0, but Freesound wants a login) could replace the idling: https://freesound.org/people/holderall/sounds/432508/. **The owner has not judged this sound yet.**
 - `client/sound/engine.ts` plays all loops of an engine at the same time, driven by one number, and only changes how loud each one is, so nothing clicks. `client/sound/gears.ts` pretends to have gears; the numbers are in each car's `info.ts`.
+
+**How the gun sounds (part 7 of Battlefield).** A fourth group, GUN, only for modes with a gun: firing, reloading, an empty click, and nothing else. All five recordings are CC0; the owner downloaded them, because Freesound wants a login. Don't use Freesound 183656: it comes from a YouTube video.
+- `sound` in a weapon's `info.ts` chooses the recordings. For now there is only "heavy" (`heavy()` in `scripts/sounds.mjs`): eight shots, box off, box on, belt, bolt, empty click.
+- **The shots** come out of real bursts of a .50 machine gun that fires every 0.11 s, so each is only alone for that long. After that comes the real echo from the end of a burst, quieter, because in the game the echoes of several shots lie over each other. Measured: a shot stands out of a burst as far as in the recording (6 and 8 dB for middle and high tones). A single shot from close by adds the deep part, and tones above 2.8 kHz are 5 dB quieter than recorded.
+- **Reloading** isn't a real gun but tools, a chain and real shells; only the bolt is a real Browning M2. The moments are `CLICKS` in `client/reload.ts`, where the picture of the reloading is made too.
+- At most 12 gun sounds at once. An old shot makes room for a new one. The own gun comes from the middle, a friend's from its place, 6 dB quieter, up to 180 metres (reloading 45).
+- **In the game:** `client/drawgun.ts` plays shots and reloading where it shows them, for every gun. Several shots of one gun in the same picture, after a gap in the connection, make one sound. `client/gun.ts` plays the empty click: once each time the button is pressed with no bullets at all. In a real round the shots heard were exactly those the server counted.
+- The Gun slider is behind the gear in the menu, and in a room only in modes with guns (`guns()` in `client/menu.ts`).
+- **Loudness:** the start of the Gun slider (40%) is Claude's choice, and the owner approved the sound with it: the own gun alone is -27 dB, quieter than every car but the electric one (-22 to -25, that one -29). Reloading and the empty click are about 3 to 6 dB above an idling engine. With six guns, six cars and 300 zombies the highest value is 0.3 of 1, and the limiter does nothing.
 
 **The other parts.** `client/sound/files.ts` loads the files while the menu is open; the game runs without one that is missing. `sounds/list.json` says where every sound begins. Its `v` changes with the file, so browsers keep a file for a year and still get new ones. `server/web.ts` sends them. The island is made in code: `client/sound/recipes.ts` with `client/sound/tone.ts`, in a second thread (`client/sound/maker.ts`); never rename one of those sounds, because its random numbers come from its name. `client/sound/mixer.ts` is the mixer (left, right, near, far, limiter). `client/sound/ears.ts` looks at the game and decides what is played, also for friends' cars, without new messages.
 

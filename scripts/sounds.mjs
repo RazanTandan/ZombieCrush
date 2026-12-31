@@ -105,12 +105,12 @@ function onBeat(x, hz) { let c = 0, s = 0; for (let i = 0; i < x.length; i++) { 
 // ---------- voices ----------
 /** The loudness of the loudest 0.4 seconds: that is what people notice of a short sound. */
 const loudest = (x) => { const n = 0.4 * RATE; let most = -99; for (let a = 0; a === 0 || a + n <= x.length; a += n / 4) most = Math.max(most, loudness(Float32Array.from({ length: Math.max(n, FFT) }, (_, i) => x[a + i] ?? 0))); return most; };
-/** One voice out of a recording. rate: below 1 is lower and slower. seconds: not longer than this. It starts and ends softly. drive: rougher, and easier to hear on small speakers. */
-function voice(file, from, to, { rate = 1, seconds = 9, drive = 0, low = 60 } = {}) {
+/** One voice out of a recording. rate: below 1 is lower and slower. seconds: not longer than this. It starts and ends softly. up: seconds until it is at full loudness, short for a click of metal. drive: rougher, and easier to hear on small speakers. */
+function voice(file, from, to, { rate = 1, seconds = 9, drive = 0, low = 60, up = 0.025 } = {}) {
   let x = read(file, Math.max(0, from - 0.05), to + 0.15, Math.round(RATE / rate), `highpass=f=${low / rate},lowpass=f=${9000 / rate}`); const n = 320, e = []; for (let i = 0; i + n <= x.length; i += n) e.push(Math.sqrt(x.subarray(i, i + n).reduce((s, v) => s + v * v, 0) / n));
   const lim = Math.max(...e) * 0.05, a = Math.max(0, e.findIndex((v) => v > lim) - 1) * n, b = Math.min(x.length, (e.findLastIndex((v) => v > lim) + 2) * n, a + Math.round(seconds * RATE)); x = x.slice(a, b);
-  if (drive) { x = scale(x, -14 - loudest(x)).map((v) => Math.tanh(drive * v) / drive); } const up = 0.025 * RATE, down = Math.min(0.3 * RATE, x.length * 0.35);
-  x = x.map((v, i) => v * Math.min(1, i / up) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, (x.length - i) / down)))); return scale(x, LOUD - loudest(x));
+  if (drive) { x = scale(x, -14 - loudest(x)).map((v) => Math.tanh(drive * v) / drive); } const down = Math.min(0.3 * RATE, x.length * 0.35);
+  x = x.map((v, i) => v * Math.min(1, i / (up * RATE)) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, (x.length - i) / down)))); return scale(x, LOUD - loudest(x));
 }
 
 // ---------- the recipes ----------
@@ -180,6 +180,22 @@ const RECIPES = {
     all("walker", { rate: 0.92, seconds: 0.85 }, [[GROWLS, 0.62, 1.14], [GROWLS, 14.52, 15.52], [GROWLS, 24.06, 25], [GROWLS, 26.22, 27.44], [MOANS, 1.88, 2.68], [MOANS, 6.68, 7.2], [SCREAMS, 9.5, 10.26]]);
     all("runner", { rate: 1.12, seconds: 0.7, low: 180 }, [[SCREAMS, 11.76, 12.42], [SCREAMS, 27.88, 28.24], [SCREAMS, 29.08, 30.58], [SCREAMS, 32.22, 32.82], [MOANS, 12.4, 12.9], [MOANS, 18.02, 18.82]]);
     all("giant", { rate: 0.85, seconds: 0.95, drive: 2.2, low: 35 }, [[MONSTER, 38.7, 39.74], [MONSTER, 42.44, 43.02], [MONSTER, 67.22, 67.64], [MONSTER, 93.18, 94.18], [MONSTER, 94.66, 95.6], [MONSTER, 96.04, 96.94]]);
+    return out;
+  },
+  heavy() {
+    // A real .50 machine gun, two long bursts. It fires about every 0.11 s, so each shot in there is only alone for that long. After that comes the real echo from the end of the first burst. In the game a new shot begins every 0.1 s, so the echoes lie over each other as in the recording.
+    const BURSTS = "249146__klangfabrik__50-cal-machine-gun.wav", ONE = "668071__ajhartman42295__50-cal-shot.wav", LOADING = "881369__serutonin-deprivd__an-m60-machine-gun-being-fully-reloaded-with-the-chain-being-replaced-and-top-clamped-shut-one-take.wav";
+    const LAST = 8.358, before = 0.004, own = 0.086, soft = 0.026, long = 0.62, n = (s) => Math.round(s * RATE), out = [], tone = "highpass=f=45,highshelf=f=2800:g=-5,lowpass=f=10000", get = (t) => read(BURSTS, t - before, t - before + long, RATE, tone), echo = get(LAST);
+    // The bursts were recorded from some distance, without much weight. The deep part of a single shot from close by gives it back.
+    const deep = read(ONE, 0.058, 0.13, RATE, "highpass=f=45,lowpass=f=260,lowpass=f=260");
+    for (const t of [0.588, 1.67, 2.448, 3.568, 4.58, 4.796, 5.704, 6.264]) {
+      const shot = get(t); let x = Float32Array.from(echo, (e, i) => { const k = Math.max(0, Math.min(1, (i - n(own)) / n(soft))) * Math.PI / 2, end = Math.max(0, (i - n(0.2)) / (echo.length - n(0.2))); return (shot[i] * Math.cos(k) * (1 - 0.5 * Math.min(1, i / n(own))) + e * Math.sin(k) * 0.4) * Math.min(1, i / n(0.002)) * (0.5 + 0.5 * Math.cos(Math.PI * end)); });
+      deep.forEach((v, i) => { x[i + n(before)] += v * 2.5 * (0.5 + 0.5 * Math.cos((Math.PI * i) / deep.length)); }); x = scale(x, -14 - loudest(x)).map((v) => Math.tanh(v)); out.push({ name: "heavy shot", x: scale(x, LOUD - loudest(x)) });
+    }
+    // Reloading: not a real M60 but tools, a chain and real shells. The bolt is the one of a real Browning M2: back, and half a second later forward.
+    const all = (name, list) => list.forEach(([file, from, to, o]) => out.push({ name: "heavy " + name, x: voice(file, from, to, { up: 0.003, ...o }) }));
+    all("off", [[LOADING, 0.79, 1.05, { rate: 0.94 }]]); all("on", [[LOADING, 5.31, 5.47, { rate: 0.84 }]]); all("belt", [[LOADING, 2.14, 2.65]]);
+    all("bolt", [["737219__areniporgen__browning-m2-chamber.flac", 0.02, 0.75, { rate: 0.95 }]]); all("empty", [["725402__serutonin-deprivd__a-rifle-being-dry-fired-once.wav", 0.03, 0.2, { rate: 0.82 }]]);
     return out;
   },
 };

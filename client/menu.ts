@@ -80,19 +80,23 @@ export class Menu {
     [...$("colors").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === this.color)));
   }
 
-  // ---------- sound: three sliders and a mute button. They move from the menu to the game and back ----------
+  // ---------- sound: a slider for each group and a mute button. They move from the menu to the game and back ----------
+  private gunSlider!: HTMLElement;
+  /** In a room, the Gun slider only shows in modes with guns. */
+  guns(on: boolean) { this.gunSlider.hidden = !on; }
   // Only what the player has changed is kept, so a new start value reaches everybody else.
+  // Kept as: car, zombie, island, on or off, gun. The gun came later, so it stands at the end.
   private mixer() {
     const { sound } = this, kept = (store.get("zc-volume") ?? "").split("|"); sound.muted = kept[3] === "off";
     BUSES.forEach((bus, i) => {
-      const l = document.createElement("label"), s = document.createElement("input"), v = Number(kept[i] || NaN); if (v >= 0 && v <= 1) sound.volume[bus] = v;
-      s.type = "range"; s.min = "0"; s.max = "100"; s.value = String(Math.round(sound.volume[bus] * 100)); s.oninput = () => { sound.setVolume(bus, Number(s.value) / 100); this.keepSound(); }; s.onchange = () => { if (this.playing) s.blur(); };
-      l.append(["Car", "Zombie", "Island"][i], s); $("mix").append(l);
+      const l = document.createElement("label"), s = document.createElement("input"), v = Number(kept[bus === "gun" ? 4 : i] || NaN); if (v >= 0 && v <= 1) sound.volume[bus] = v;
+      s.type = "range"; s.min = "0"; s.max = "100"; s.value = String(Math.round(sound.volume[bus] * 100)); s.oninput = () => { sound.setVolume(bus, Number(s.value) / 100); this.keepSound(); }; s.onchange = () => { if (this.playing) s.blur(); }; if (bus === "gun") this.gunSlider = l;
+      l.append(["Car", "Zombie", "Island", "Gun"][i], s); $("mix").append(l);
     });
     $("mute").onclick = () => this.mute(); $("mixer").onclick = () => { this.showMixer(!!$("mixbox").hidden); $("mixer").blur(); }; this.showSound();
     document.addEventListener("visibilitychange", () => { if (document.hidden) sound.pause(); else if (this.playing) sound.start(); });
   }
-  private keepSound() { const { sound } = this; store.set("zc-volume", [...BUSES.map((b) => (sound.volume[b] === START[b].at ? "" : sound.volume[b].toFixed(2))), sound.muted ? "off" : "on"].join("|")); this.showSound(); }
+  private keepSound() { const { sound } = this; const [car, zombie, island, gun] = BUSES.map((b) => (sound.volume[b] === START[b].at ? "" : sound.volume[b].toFixed(2))); store.set("zc-volume", [car, zombie, island, sound.muted ? "off" : "on", gun].join("|")); this.showSound(); }
   private showSound() { const { muted } = this.sound; $("mute").textContent = muted ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", String(muted)); $("mixer").textContent = muted ? "Sound: off" : "Sound"; }
   private showMixer(open: boolean) { $("mixbox").hidden = !open; $("mixer").setAttribute("aria-expanded", String(open)); }
   /** The mute button, and key M. */
@@ -131,5 +135,5 @@ export class Menu {
     document.body.classList.add("playing"); (document.activeElement as HTMLElement)?.blur();
   }
   /** Back to the menu, with a message for the player. */
-  show(message: string) { this.busy = false; this.playing = false; this.sound.pause(); $("mixhome").append($("mix")); document.body.classList.remove("playing"); $("error").textContent = message; }
+  show(message: string) { this.busy = false; this.playing = false; this.sound.pause(); this.guns(true); $("mixhome").append($("mix")); document.body.classList.remove("playing"); $("error").textContent = message; }
 }

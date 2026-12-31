@@ -1,11 +1,15 @@
 // Loads the sound files while the menu is open. scripts/sounds.mjs makes them, and list.json says where every sound begins.
 import LIST from "../../sounds/list.json";
+import type { WeaponInfo } from "../../weapons/list";
 import { RATE } from "./tone";
 
 export type Group = keyof typeof LIST;
 /** The voices of the zombies in sounds/zombies.mp3. Every one has several versions. */
 export const VOICES = ["groan", "screech", "roar", "walker", "runner", "giant"] as const;
 export type VoiceName = (typeof VOICES)[number];
+/** What every gun can do: fire, lose its old box, get a new one, take in the belt, snap its bolt shut, and click without bullets. The first word of the name says which recordings, see `sound` in weapons/list.ts. */
+export const GUN = ["shot", "off", "on", "belt", "bolt", "empty"] as const;
+export type GunName = `${WeaponInfo["sound"]} ${(typeof GUN)[number]}`;
 /** One sound: a piece of a file. at and long are in seconds. hz: explosions a second, for engines. */
 export interface Clip { name: string; at: number; long: number; hz?: number; buffer: AudioBuffer }
 /** done is called for every file that arrived. A file that doesn't come is left out: the game runs without it. */

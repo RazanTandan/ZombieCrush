@@ -13,6 +13,7 @@ import type { Seen } from "./crowd";
 import type { Mouse } from "./mouse";
 import type { Net } from "./net";
 import type { Pose, Shots } from "./shots";
+import type { Ears } from "./sound/ears";
 
 const SHOW = 600; // ms: how long the health of a zombie shows after aiming at it
 const DEG = Math.PI / 180;
@@ -25,9 +26,9 @@ export class MyGun {
   /** For the crosshair: how far bullets can go off right now in degrees, when the last bullet hit or killed somebody, and whether something is in front of the gun that the camera can see past. */
   off = 0; hitAt = -1e9; killAt = -1e9; blocked = false;
   private gun?: Gun; private holding = false; private wants = false; private point: Vec3 = [0, 0, 0]; private was?: Wire; private shake = 0;
-  private steps: [number, boolean, boolean][] = []; private aimedAt = { id: 0, until: 0 };
+  private steps: [number, boolean, boolean][] = []; private aimedAt = { id: 0, until: 0 }; private clicked = false;
 
-  constructor(private world: World, private net: Net, private mouse: Mouse, private camera: Camera, private shots: Shots) {}
+  constructor(private world: World, private net: Net, private mouse: Mouse, private camera: Camera, private shots: Shots, private ears: Pick<Ears, "empty">) {}
 
   /** The weapon on every car in this mode. */
   get weapon(): WeaponInfo | null { const { gun } = modeInfo(this.net.round.mode); return gun ? weaponInfo(gun.weapon) : null; }
@@ -79,9 +80,10 @@ export class MyGun {
   /** One step of the gun, for the position message s. t: the moment on the screen. jumped: the car was put somewhere else, and nobody can fire in that message. */
   step(s: Wire, t: number, jumped: boolean, car: string, zombies: Seen[], pose: Pose): number[] | undefined {
     const g = this.gun, was = this.was; this.was = s; if (!g || !this.live) return;
-    const { mouse } = this, fire = mouse.locked && (mouse.fire || mouse.pressed) && !jumped, reload = this.wants && !jumped; if (!jumped) { mouse.pressed = false; this.wants = false; }
+    const { mouse } = this, again = mouse.pressed, fire = mouse.locked && (mouse.fire || mouse.pressed) && !jumped, reload = this.wants && !jumped; if (!jumped) { mouse.pressed = false; this.wants = false; }
     const o = joint(s, carInfo(car), g.info), d = norm(sub(this.point, o)), round = (v: number) => Math.round(v * 1e4) / 1e4, yaw = round(Math.atan2(d[0], d[2])), pitch = round(Math.asin(d[1])), shot = g.step(t, fire, reload);
     this.steps.push([t, fire, reload]); if (this.steps.length > 80) this.steps.shift(); const shake = shaking(g.info, was, s); this.shake = Math.max(this.shake, shake);
+    if (!fire || g.loaded || g.spare) this.clicked = false; else if (t >= g.ready && (again || !this.clicked)) { this.clicked = true; this.ears.empty(g.info); } // no bullets at all: one click each time the button is pressed
     if (shot) { // the server decides, but the player sees it at once
       const now = performance.now(), hit = this.shots.show(this.net.id, g.info, g.shots, o, flight(yaw, pitch, spread(g.info, g.heat, shake), g.shots), [s[7], s[8], s[9]], this.shots.marks(zombies, pose, this.net.id, now), now);
       if (hit) { this.hitAt = now; this.aimedAt = { id: hit.id, until: now + SHOW }; }

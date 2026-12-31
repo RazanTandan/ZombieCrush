@@ -6,14 +6,21 @@ import { zombieInfo, ZOMBIES, type ZombieInfo } from "../zombies/list";
 import { CARS } from "../cars/list";
 import type { Seen } from "../client/crowd";
 import { readFileSync, statSync } from "node:fs";
+import { MyGun } from "../client/gun";
+import { fromYaw } from "../shared/math";
+import { pack } from "../shared/protocol";
 import { layers } from "../client/sound/engine";
 import { Ears, vague } from "../client/sound/ears";
 import LIST from "../sounds/list.json";
 import { Drive } from "../client/sound/gears";
-import { VOICES } from "../client/sound/files";
+import { GUN, VOICES } from "../client/sound/files";
 import { make, NAMES, RECIPES, type Recipe } from "../client/sound/recipes";
 import { arrive, BUSES, share, Shuffle, START, type Play } from "../client/sound/mixer";
 import { LEVEL, loudness } from "../client/sound/tone";
+import { CLICKS, DROPS, handling } from "../client/reload";
+import { WEAPONS, weaponInfo } from "../weapons/list";
+
+const MG = weaponInfo("machinegun"), PARTS = CLICKS.map(([, n]) => n);
 
 test("every sound has clean numbers, soft ends and the same loudness", () => {
   for (const name of NAMES) for (let v = 0; v < (RECIPES[name] as Recipe).many; v++) {
@@ -75,7 +82,24 @@ test("a crowd does not chatter all the time", () => {
   t.calls.length = 0; t.go(60, crowd(WANDER)); assert.ok(t.calls.length > 5 && t.calls.length < 25, `${t.calls.length} from a crowd that wanders`);
 });
 test("the sliders: silent at 0, never quieter when pushed up, and the start is in between", () => {
-  assert.deepEqual([...BUSES], ["car", "zombie", "island"]); for (const b of BUSES) { assert.equal(share(b, 0), 0); assert.ok(Math.abs(share(b, START[b].at) - START[b].gain) < 1e-9); for (let v = 0.01; v < 1; v += 0.01) assert.ok(share(b, v + 0.01) > share(b, v)); }
+  assert.deepEqual([...BUSES], ["car", "zombie", "island", "gun"]); for (const b of BUSES) { assert.equal(share(b, 0), 0); assert.ok(Math.abs(share(b, START[b].at) - START[b].gain) < 1e-9); for (let v = 0.01; v < 1; v += 0.01) assert.ok(share(b, v + 0.01) > share(b, v)); }
+});
+
+// ---------- guns ----------
+test("my own gun is heard from the middle, a friend's from its place and quieter, and all of it belongs to the Gun slider", () => {
+  const t = listen(); t.ears.shot(MG, [3, 0, 40], true); t.ears.shot(MG, [3, 0, 40], false); t.ears.empty(MG); assert.deepEqual(t.names(), ["heavy shot", "heavy shot", "heavy empty"]); const [mine, theirs] = t.calls; assert.ok(!mine.o.at && theirs.o.at && theirs.o.loud < mine.o.loud); assert.ok(t.calls.every((c) => c.o.bus === "gun"));
+});
+test("reloading: box off, box on, belt, bolt, each once and at the moment it can be seen, however fast the pictures come", () => {
+  for (const fps of [15, 60, 240]) { const t = listen(), at: number[] = []; for (let round = 0; round < 2; round++) { for (let k = 0; k <= MG.reload; k += 1 / fps) { const n = t.calls.length; t.ears.reload(1, MG, [0, 0, 0], true, k / MG.reload); if (t.calls.length > n) at.push(k); } t.ears.reload(1, MG, [0, 0, 0], true, -1); } assert.deepEqual(t.names(), [...PARTS, ...PARTS].map((n) => `heavy ${n}`)); CLICKS.forEach(([k], i) => assert.ok(at[i] >= k * MG.reload && at[i] < k * MG.reload + 1 / fps + 1e-9)); }
+  assert.ok(handling(0.151).at[0] >= 0 && handling(DROPS).box === "gone" && CLICKS[0][0] < DROPS); assert.ok(handling(CLICKS[1][0]).at[0] < 0.05, "the new box is almost in its place"); assert.ok(handling(CLICKS[2][0]).belt < 0.2 && handling(CLICKS[3][0]).belt === 1);
+  const late = listen(); late.ears.reload(2, MG, [0, 0, 9], false, 0.8); assert.equal(late.calls.length, 0, "nothing at once for whoever comes later"); late.ears.reload(2, MG, [0, 0, 9], false, 0.9); assert.deepEqual(late.names(), ["heavy bolt"]);
+});
+test("reloading: nothing is heard twice when the clock goes back a little", () => { const t = listen(); for (let k = 0; k <= 1; k += 0.004) { t.ears.reload(1, MG, [0, 0, 0], true, k); t.ears.reload(1, MG, [0, 0, 0], true, Math.max(0, k - 0.01)); } assert.deepEqual(t.names(), PARTS.map((n) => `heavy ${n}`)); });
+test("without any bullets: one click each time the button is pressed, none while it is held, and none while it reloads", () => {
+  let clicks = 0, now = 0; const net: any = { id: 1, round: { mode: "battlefield", phase: "play" } }, mouse = { locked: true, fire: false, pressed: false }, mine = new MyGun({} as any, net, mouse as any, {} as any, { marks: () => [], show: () => null } as any, { empty: () => { clicks++; } });
+  const s = pack([0, 5, 0], fromYaw(0), [0, 0, 0], 0, 0), go = (steps: number) => { for (let i = 0; i < steps; i++) mine.step(s, now += 50, false, "buggy", [], () => null); }, press = () => { mouse.fire = mouse.pressed = true; }, heard = () => { const n = clicks; clicks = 0; return n; };
+  mine.fresh(0); go(5); mine.fix({ at: now, loaded: 3, spare: 0, ready: 0, full: 0, heat: 0, shots: 97 }); press(); go(6); assert.equal(mine.loaded, 0); assert.equal(heard(), 0, "first the last shot, then the click"); go(40); assert.equal(heard(), 1, "still held: only once"); mouse.fire = false; go(5); assert.equal(heard(), 0);
+  for (let i = 0; i < 3; i++) { press(); go(1); mouse.fire = false; go(3); } assert.equal(heard(), 3); mine.fix({ at: now, loaded: 1, spare: 50, ready: 0, full: 0, heat: 0, shots: 99 }); press(); go(30); assert.ok(mine.reloading(now) >= 0); assert.equal(heard(), 0, "it reloads by itself"); net.round.mode = "normal"; assert.equal(mine.weapon, null, "Normal has no guns");
 });
 
 // ---------- the sound files ----------
@@ -95,6 +119,12 @@ test("an engine blends its loops without gaps or jumps, from idling to full spee
 test("every zombie voice has five versions or more, and dying takes less than a second", () => {
   const all: { name: string; long: number }[] = LIST.zombies.sounds; assert.deepEqual([...new Set(all.map((s) => s.name))].sort(), [...VOICES].sort());
   for (const n of VOICES) assert.ok(all.filter((s) => s.name === n).length >= 5, n); for (const z of ZOMBIES) for (const s of all) if (s.name === z.voice.death[0]) assert.ok(s.long < 1, `${s.name}: ${s.long} s`);
+});
+test("every gun has all its sounds, and several versions of the shot", () => {
+  for (const w of WEAPONS) {
+    const all: { name: string; long: number }[] = LIST[w.sound].sounds, of = (n: string) => all.filter((s) => s.name === `${w.sound} ${n}`); assert.deepEqual([...new Set(all.map((s) => s.name))].sort(), GUN.map((n) => `${w.sound} ${n}`).sort());
+    assert.ok(of("shot").length >= 6, "the same shot again and again sounds like a toy");
+  }
 });
 test("a zombie that nobody is near is not heard, and the electric car is silent when it stands", () => {
   const t = listen(); t.go(60, [zombie(1, WALKER, WANDER, 130, 0), zombie(2, RUNNER, WANDER, 0, 120)]); assert.ok(!t.names().some((n) => (VOICES as readonly string[]).includes(n)));

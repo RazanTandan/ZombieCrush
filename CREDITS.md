@@ -13,5 +13,10 @@ Everything here is free to use in a game. The files in `sounds/` were cut, clean
 | `sounds/zombies.mp3` | [Zombie Vocals 2](https://freesound.org/people/ToxicFilmzSRsounds/sounds/732390/) | ToxicFilmzSRsounds, Freesound | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `sounds/zombies.mp3` | [Mix of zombie groans and screams](https://freesound.org/people/indieground/sounds/235797/) | indieground, Freesound | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `sounds/zombies.mp3` | [Monster roars, snarls, grunts and breaths](https://freesound.org/people/JSilverSound/sounds/620563/) | JSilverSound, Freesound | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `sounds/heavy.mp3` | [a .50 calibre machine gun](https://freesound.org/people/klangfabrik/sounds/249146/): two long bursts, outdoors | klangfabrik, Freesound | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `sounds/heavy.mp3` | [one .50 calibre shot](https://freesound.org/people/ajhartman42295/sounds/668071/), only its deep part | ajhartman42295, Freesound | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `sounds/heavy.mp3` | [a machine gun being reloaded](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/881369/), played with tools, a chain and real shells | serøutōnin--deprivəd, Freesound | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `sounds/heavy.mp3` | [the bolt of a Browning M2](https://freesound.org/people/areniporgen/sounds/737219/) | areniporgen, Freesound | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `sounds/heavy.mp3` | [a rifle without a bullet](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/725402/) | serøutōnin--deprivəd, Freesound | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 The look of the Toyota Hilux is based on the 3D model ["TOYOTA HILUX 2026"](https://sketchfab.com/3d-models/toyota-hilux-2026-61916ef235504a2c8945ed1c2bf8c12b) by GARAGISTA on Sketchfab, licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: rebuilt by hand in code, much simpler, and shorter.

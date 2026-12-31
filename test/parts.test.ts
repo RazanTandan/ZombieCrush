@@ -112,6 +112,7 @@ test("every weapon is complete, and no two share an id", async () => {
     if (!(info.tilt?.[0] < info.tilt?.[1])) wrong.push(`${at}/info.ts: tilt needs two numbers: how far the gun looks down, for example -38, and how far up`);
     if (info.burst && !(info.burst.calm < info.burst.wild)) wrong.push(`${at}/info.ts: in burst, calm has to be lower than wild`);
     if (!(info.near < info.range)) wrong.push(`${at}/info.ts: near has to be lower than range`); if (info.far > 1) wrong.push(`${at}/info.ts: far has to be 1 or less, because it is a part of the damage`);
+    if (!info.sound) wrong.push(`${at}/info.ts has no sound. Choose "heavy".`);
     if (info.rate > 20) wrong.push(`${at}/info.ts: rate can't be more than 20, because a car sends its position only 20 times a second`);
     const none = missing(model, ["plainMount", "mount", "plainGun", "gun", "plainBox", "box"]).map((n) => `${at}/model.ts has no ${n}`); if (none.length) return [...wrong, ...none];
     const mount = new Probe(), gun = new Probe(), box = new Probe(), plain = model.plainGun(), { belt, shells } = model; model.mount(mount); model.gun(gun); model.box(box);

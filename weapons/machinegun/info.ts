@@ -9,4 +9,5 @@ export default {
   spread: [0.25, 1.8], burst: { calm: 8, wild: 35, rest: 0.9 },
   shake: { bump: 0.25, drift: 0.7, most: 1.2 },
   tilt: [-38, 60], height: 0.42, barrel: 1.12,
+  sound: "heavy",
 } satisfies WeaponInfo;

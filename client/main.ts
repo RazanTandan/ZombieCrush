@@ -50,7 +50,7 @@ const cars = new CarDrawer(world, R, dust, ears, camera); R.setCrowd(zombieMesh(
 const ui = new RoundUi(net), quality = new Quality(R), menu = new Menu(net, sound, quality, ui);
 const my = new MyCar(world, net, camera, dust, ears), map = new Minimap(world), tags = new NameTags(R), bars = new HealthBars(R, world);
 const controls = new Controls({ playing: () => menu.playing, pressed: () => sound.wake(), mute: () => menu.mute(), respawn: () => my.askRespawn(), gun: () => !!gun.weapon, reload: () => gun.askReload() });
-const mouse = new Mouse($("view"), () => menu.playing && gun.armed), guns = new GunDrawer(R, world, dust), shots = new Shots(world, guns, dust, net.crowd), friendGuns = new FriendGuns(shots, guns), gun: MyGun = new MyGun(world, net, mouse, camera, shots), aimHud = new GunHud(gun, mouse), crates = new Crates(world, R);
+const mouse = new Mouse($("view"), () => menu.playing && gun.armed), guns = new GunDrawer(R, world, dust, ears), shots = new Shots(world, guns, dust, net.crowd), friendGuns = new FriendGuns(shots, guns), gun: MyGun = new MyGun(world, net, mouse, camera, shots, ears), aimHud = new GunHud(gun, mouse), crates = new Crates(world, R);
 
 /** Shows the keys for a while. */
 const help = () => { $("help").hidden = false; clearTimeout(helpEnds); helpEnds = window.setTimeout(() => { $("help").hidden = true; }, 12000); }; let helpEnds = 0;
@@ -65,7 +65,7 @@ net.onJoin = () => {
 net.onPlayers = () => { ui.players(); tags.keep(net.players); };
 net.onFix = (w) => my.fix(w);
 net.onRound = (was) => {
-  const { phase } = net.round;
+  const { phase } = net.round; menu.guns(!!gun.weapon);
   if (phase === was) return ui.players(); // only the host changed
   if (phase === "countdown") { my.toStart(); cars.clean(); }
   if (phase !== "play") { crowd.clear(); my.escapeAt = 0; crates.list = []; }

@@ -7,8 +7,11 @@ import { HALF, N, type World } from "../../shared/world";
 import { Drive } from "./gears";
 import type { Ear, Play, Sound } from "./mixer";
 import { DOWN, WANDER } from "../../shared/zombies";
+import type { WeaponInfo } from "../../weapons/list";
 import type { Voice, ZombieInfo } from "../../zombies/list";
 import type { Seen } from "../crowd";
+import { CLICKS } from "../reload";
+import type { GUN } from "./files";
 
 const ramp = (a: number, b: number, x: number) => clamp((x - a) / (b - a), 0, 1);
 const FRIENDS = 3; // only the nearest friends' engines are played
@@ -66,6 +69,21 @@ export class Ears {
     if ((this.snarlAt -= dt) <= 0) { this.snarlAt = close.length ? (1.8 + 4 / (close.length + 1)) * (0.7 + Math.random() * 0.6) : 0.2; if (close.length) { const z = some(close); this.say(z.kind.voice.call, { at: at(z, 0.12), near: 13, far: 70, loud: -17, vary: 0.08 }); } }
     if ((this.giantAt -= dt) <= 0) { this.giantAt = 0.5; const z = some(giants); if (z) { const wild = z.st !== WANDER; this.say(z.kind.voice.call, { at: at(z, wild ? 0.12 : 0.4), near: 28, far: 170, loud: wild ? -18 : -20, vary: 0.06, keep: true }); this.giantAt = (wild ? 5 : 8) + Math.random() * 4; } }
   }
+
+  // ---------- guns: only in modes that have them ----------
+  private reloading = new Map<number, number>();
+  /** One sound of a gun at p. The player's own comes from the middle, a friend's from its place, and quieter. */
+  private gun({ sound }: WeaponInfo, what: (typeof GUN)[number], p: Vec3, own: boolean, loud: number) { this.sound.play(`${sound} ${what}`, { bus: "gun", loud: loud - (own ? 0 : 6), at: own ? undefined : p, near: 10, far: what === "shot" ? 180 : 45, vary: 0.03, keep: own }); }
+  /** One shot. */
+  shot(w: WeaponInfo, p: Vec3, own: boolean) { this.gun(w, "shot", p, own, -21); }
+  /** For every gun in every picture. done: how much of the reloading is done, 0 to 1, or -1. */
+  reload(id: number, w: WeaponInfo, p: Vec3, own: boolean, done: number) {
+    const before = this.reloading.get(id) ?? -1; if (done >= 0 && done < before && done > before - 0.1) return; this.reloading.set(id, done); // the clock of the server can go back a little: nothing is heard twice
+    if (before < 0 || done < before) return; // whoever comes in the middle of it doesn't hear everything at once
+    for (const [at, what] of CLICKS) if (before < at && done >= at) this.gun(w, what, p, own, -14);
+  }
+  /** The player wants to fire, but there are no bullets left. */
+  empty(w: WeaponInfo) { this.gun(w, "empty", this.ear.p, true, -16); }
 
   // ---------- cars ----------
   /** For every car in every picture. */

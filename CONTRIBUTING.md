@@ -278,7 +278,7 @@ Take another number than 77 for your own object: it decides where the things sta
 
 There are only three: the engine of the car, the voices of the zombies, and the island. Please don't add effects such as crashes, beeps or skids: the owner took them out.
 
-For a new car or zombie you choose an engine or a voice we already have, in `info.ts`. Listen to all of them at http://localhost:5757/?sounds.
+For a new car, zombie or weapon you choose an engine, a voice or a gun we already have, in `info.ts`. Listen to all of them at http://localhost:5757/?sounds.
 
 If you want a new one, send the owner a link to a recording. It must be free to use in a game (CC0 is best), and never from YouTube or another game. The owner cuts it with `scripts/sounds.mjs` and writes the author, link and licence into `CREDITS.md`. You can't run that script for the sounds we have, because the big original recordings are not on GitHub.
 
@@ -304,6 +304,7 @@ export default {
   spread: [0.05, 0.8], burst: { calm: 2, wild: 6, rest: 1 },
   shake: { bump: 0.25, drift: 0.7, most: 1.2 },
   tilt: [-38, 60], height: 0.42, barrel: 1.3,
+  sound: "heavy",
 } satisfies WeaponInfo;
 ```
 
@@ -313,6 +314,7 @@ export default {
 - `spread` is how far a bullet can miss, in degrees: in a short burst, and in a very long one. In `burst`, `calm` shots stay accurate, after `wild` shots it is at its worst, and `rest` seconds later it is calm again.
 - `shake` is how much bumps and drifting disturb the aim.
 - `tilt` is how far the gun looks down and up, in degrees. `height` is how high it stands above the roof, and `barrel` how long it is to the front, in metres.
+- `sound` says which recordings it uses. For now there is only `"heavy"`.
 
 **Step 3.** Make the file `weapons/rifle/model.ts`:
 
@@ -356,7 +358,7 @@ import rifle from "./rifle/info"; WEAPONS.push(rifle);
 
 Some tests are about the machine gun in Battlefield, so they may fail while you try your own. Change the line back before you send your weapon: the owner decides which gun is on the cars.
 
-Firing, reloading, hits, spread, flashes and tracers work for every weapon. That is in `shared/gun.ts` and `server/guns.ts`: ask before you change it. A weapon has no sound of its own yet.
+Firing, reloading, hits, spread, flashes and tracers work for every weapon. That is in `shared/gun.ts` and `server/guns.ts`: ask before you change it. The sounds do too: all weapons use the same recordings for now. For other ones see part 6.
 
 ## 8. Send your change
 

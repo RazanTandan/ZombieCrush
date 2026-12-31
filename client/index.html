@@ -33,14 +33,14 @@
   #settings { position:fixed; top:70px; right:18px; width:min(320px,calc(100vw - 36px)); max-height:calc(100vh - 86px); overflow:auto; padding:18px 20px 20px; display:grid; gap:18px; background:rgba(28,21,17,.92); border-radius:4px; }
   #settings .lab { display:block; margin-bottom:7px; } #graphics,#effects { display:flex; gap:6px; } #settings .btn { flex:1; padding:8px 6px; font-size:14px; } #settings .btn[aria-pressed=true] { background:var(--dust); color:var(--ink); }
   #mix { display:grid; gap:8px; } #mix label { display:grid; grid-template-columns:64px 1fr; align-items:center; } #mix #mute { padding:8px 6px; font-size:14px; } #mix #mute[aria-pressed=true] { background:var(--rust); color:var(--bone); }
-  #mixbox #mix { grid-template-columns:auto repeat(3,1fr); gap:10px; align-items:end; } #mixbox #mix label { display:block; } #mixbox #mix #mute { width:84px; padding:6px 0; } /* in the game: all in one row */
+  #mixbox #mix { grid-template-columns:auto; grid-auto-flow:column; grid-auto-columns:1fr; gap:10px; align-items:end; } #mixbox #mix label { display:block; } #mixbox #mix #mute { width:84px; padding:6px 0; } /* in the game: all in one row */
   @media (max-width:760px) { #menu { background:rgba(28,21,17,.72); } } /* no room beside the car */
   input[type=range] { display:block; width:100%; height:22px; margin:0; accent-color:var(--dust); cursor:pointer; }
   #hud { display:none; } .playing #hud { display:block; } .playing #menu { display:none; }
   #hud > * { position:fixed; text-shadow:0 1px 3px rgba(28,21,17,.9); }
   #room { top:18px; left:20px; } #room b { font:400 34px/1 Impact,"Arial Narrow Bold",sans-serif; letter-spacing:.06em; }
   #room small { display:block; font-size:14px; }
-  #invite,#mixer { margin-top:8px; padding:7px 12px; font-size:14px; } #mixbox { width:340px; margin-top:8px; padding:10px 12px; background:rgba(28,21,17,.86); border-radius:3px; }
+  #invite,#mixer { margin-top:8px; padding:7px 12px; font-size:14px; } #mixbox { width:340px; margin-top:8px; padding:10px 12px; background:rgba(28,21,17,.86); border-radius:3px; } #mixbox:has(label:nth-of-type(4):not([hidden])) { width:396px; } /* with the Gun slider */
   #players { list-style:none; padding:0; margin-top:14px; display:grid; gap:5px; }
   #players li { display:flex; align-items:center; } #players b { margin-left:10px; font:400 20px/1 Impact,"Arial Narrow Bold",sans-serif; font-variant-numeric:tabular-nums; }
   .crown { margin-left:6px; color:#ffd23e; font-size:19px; line-height:1; }
