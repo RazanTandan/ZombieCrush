@@ -59,16 +59,16 @@ export class Crowd {
     return out;
   }
 
-  /** Shows a zombie being crushed and hides the living one. False if that was already shown. */
-  crush(id: number, now: number, carV: Vec3, world: World, seen?: Seen): Vec3 | null {
+  /** Shows a zombie being crushed and hides the living one. False if that was already shown. lift: how high it is thrown, 1 = by a car. */
+  crush(id: number, now: number, carV: Vec3, world: World, seen?: Seen, lift = 1): Vec3 | null {
     const shown = this.hidden(id, now), s = seen ?? this.snaps.at(-1)?.z.get(id) ?? this.snaps.at(-2)?.z.get(id);
     this.gone.set(id, now + 1000);
     if (shown || !s) return null;
     const p: Vec3 = [s.x, world.ground(s.x, s.z).h, s.z], k = s.kind.big ? 0.55 : 1, j = () => Math.random() - 0.5;
-    this.bodies.push({ p: [...p], v: [carV[0] * 0.75 * k + j() * 5, (3 + Math.random() * 4) * k + Math.hypot(...carV) * 0.1, carV[2] * 0.75 * k + j() * 5], yaw: s.yaw, roll: 0.3, spin: (3 + Math.random() * 7) * k, age: 0, kind: s.kind, id });
+    this.bodies.push({ p: [...p], v: [carV[0] * 0.75 * k + j() * 5 * lift, (3 + Math.random() * 4) * k * lift + Math.hypot(...carV) * 0.1, carV[2] * 0.75 * k + j() * 5 * lift], yaw: s.yaw, roll: 0.3, spin: (3 + Math.random() * 7) * k, age: 0, kind: s.kind, id });
     if (this.bodies.length > 30) this.bodies.shift();
     const size = s.kind.scale, fast = Math.hypot(carV[0], carV[2]), dx = fast ? carV[0] / fast : 0, dz = fast ? carV[2] / fast : 1, turn = Math.min(13, 3 + fast * 0.45) * (s.kind.big ? 0.4 : 1); // the car takes the legs away, so the head swings back over it
-    this.dolls.push({ p: add(p, [0, 0.98 * size, 0]), v: [carV[0] * 0.8 * k + j() * 2.5, (2.2 + Math.random() * 2.2) * k + fast * 0.13, carV[2] * 0.8 * k + j() * 2.5], q: fromYaw(s.yaw), w: [-dz * turn + j() * 5, j() * 6, dx * turn + j() * 5], age: 0, rest: 0, kind: s.kind, id, fell: false }); if (this.dolls.length > 30) this.dolls.shift();
+    this.dolls.push({ p: add(p, [0, 0.98 * size, 0]), v: [carV[0] * 0.8 * k + j() * 2.5 * lift, (2.2 + Math.random() * 2.2) * k * lift + fast * 0.13, carV[2] * 0.8 * k + j() * 2.5 * lift], q: fromYaw(s.yaw), w: [-dz * turn + j() * 5, j() * 6, dx * turn + j() * 5], age: 0, rest: 0, kind: s.kind, id, fell: false }); if (this.dolls.length > 30) this.dolls.shift();
     this.stain(p, 1.25 * size);
     return p;
   }

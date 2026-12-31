@@ -13,13 +13,15 @@ export interface Round {
   phase: "lobby" | "countdown" | "play" | "over"; until: number; mode: string; mins: number; frenzy: number; host: number;
   results?: Pick<Player, "id" | "name" | "color" | "kills">[];
 }
+/** The gun of a player, see shared/gun.ts. Times are in ms on the server's clock. at: the last position message it has seen. ready: when it can fire again. full: when the new magazine is in, 0 = not reloading. heat: 0 to 1 in a long burst. shots: how many so far. */
+export interface GunState { at: number; loaded: number; spare: number; ready: number; full: number; heat: number; shots: number }
 export const LENGTHS = [5, 10];
 export type ToServer =
   /** key: a random number of this browser tab, so a player who drops out gets their kills back */
   | { t: "create"; name: string; color: number; car: string; key: string }
   | { t: "join"; code: string; name: string; color: number; car: string; key: string; rejoin?: boolean }
-  /** seen: the server time of the zombies on this player's screen */
-  | { t: "s"; s: Wire; seen: number; reset?: boolean }
+  /** seen: the server time of the zombies on this player's screen. gun: only in modes with a gun: [which way the player aims, how high, 1 = fires, 1 = wants to reload, bullets loaded, bullets spare] */
+  | { t: "s"; s: Wire; seen: number; gun?: number[]; reset?: boolean }
   /** the host chooses in the start panel, and everyone sees it. The same again when the round starts. */
   | { t: "choose" | "start"; mode: string; mins: number }
   | { t: "ping"; at: number };
@@ -27,8 +29,12 @@ export type ToClient =
   | { t: "welcome"; id: number; code: string; players: Player[] }
   | { t: "players"; players: Player[] }
   | { t: "round"; at: number; round: Round }
-  /** kind: the id of a type from zombies/list.ts */
-  | { t: "hit"; z: number; kind: string; by: number; kills: number }
+  /** A zombie is dead. kind: the id of a type from zombies/list.ts. way: which way the bullet flew that killed it, if it was one. */
+  | { t: "hit"; z: number; kind: string; by: number; kills: number; way?: number }
+  /** Your gun, when a crate has filled it up or when your screen shows something else than the server knows. */
+  | ({ t: "gun" } & GunState)
+  /** All ammo crates: x, z, and 1 if it is there. */
+  | { t: "crates"; list: [number, number, 0 | 1][] }
   /** a rare one has appeared */
   | { t: "rare"; kind: string }
   /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message, and not in modes with a huge horde: there packCrowd sends them on their own. */

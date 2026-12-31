@@ -5,6 +5,7 @@
 // HORDE=316 takes as many zombies as the final minute of Battlefield has, in its mode and half of them hurt.
 // PROFILE=1 shows only where our own code on the processor spends its time: milliseconds for each picture, by function.
 // SLIDE=1 lets all 6 cars slide sideways in a ring the whole time: the most smoke there can be.
+// FIRE=1 with HORDE=316: my gun fires all the time.
 // The graphics chip's own clock is read for every part of the picture. "slow" uses the laptop's built-in graphics chip.
 import { mkdirSync } from "node:fs";
 import { CARS } from "../cars/list";
@@ -53,7 +54,12 @@ for (const level of levels.split(",")) {
   try {
     await page.open(server.url, level); if (level === levels.split(",")[0]) console.log(await page.chip()); await page.join();
     const lead = setInterval(() => server.send({ t: "fix", s: SLIDE ? slid((Date.now() - t0) / 1000, 0) : at((Date.now() - t0) / 1000) }), 50);
-    await page.run(`for (const code of ["KeyW", "KeyA"]) dispatchEvent(new KeyboardEvent("keydown", { code }))`); await wait(5000);
+    await page.run(`for (const code of ["KeyW", "KeyA"]) dispatchEvent(new KeyboardEvent("keydown", { code }))`);
+    if (process.env.FIRE) { // the first click locks the mouse, the second one fires. A full gun again every 3 seconds.
+      await page.cmd("Emulation.setFocusEmulationEnabled", { enabled: true }); await page.cmd("Page.bringToFront"); const click = `document.getElementById("view").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))`;
+      await page.run(click); await wait(400); await page.run(click); setInterval(() => server.send({ t: "gun", at: 0, loaded: 100, spare: 400, ready: 0, full: 0, heat: 1, shots: Date.now() % 1000 }), 3000).unref();
+    }
+    await wait(process.env.FIRE ? 4600 : 5000);
     if (process.env.PROFILE) {
       await page.cmd("Profiler.enable"); await page.cmd("Profiler.setSamplingInterval", { interval: 200 }); await page.run("window.__n = 0; (function f() { __n++; requestAnimationFrame(f); })()");
       await page.cmd("Profiler.start"); const n0 = await page.run("__n"); await wait(5000); const n = (await page.run("__n")) - n0, { profile } = await page.cmd("Profiler.stop"); clearInterval(lead);

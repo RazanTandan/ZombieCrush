@@ -3,6 +3,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { modeInfo } from "../modes/list";
 import { packCrowd, SEND_HZ, type ToClient, type Wire } from "../shared/protocol";
 import { move } from "./checks";
+import { arm, crates, restock, shoot } from "./guns";
 import { drop, join, rooms, send, sweep, tellRound } from "./rooms";
 import { advance, choose, hunt, score, start } from "./rounds";
 import { http, open } from "./web";
@@ -22,9 +23,9 @@ wss.on("connection", (ws: WebSocket) => {
     try { m = JSON.parse(raw.toString()); } catch { return; }
     if (!m || typeof m !== "object") return;
     if (m.t === "ping") return send(ws, { t: "pong", at: Number(m.at) || 0 });
-    if (!my) { my = join(ws, m); return; }
+    if (!my) { my = join(ws, m); if (my?.room.crates.length) send(ws, crates(my.room)); return; }
     const { room, me } = my;
-    if (m.t === "s") { const from = move(room, me, m.s, m.reset === true, now); if (from) score(room, me, from, m.seen, now); }
+    if (m.t === "s") { const was = me.state, from = move(room, me, m.s, m.reset === true, now); if (from) { score(room, me, from, m.seen, now); shoot(room, me, was, m.gun, m.seen, now); } }
     else if (m.t === "choose") { if (choose(room, me, m.mode, m.mins)) tellRound(room); }
     else if (m.t === "start") start(room, me, m.mode, m.mins);
   });
@@ -36,7 +37,8 @@ setInterval(() => {
   const at = Date.now();
   for (const room of rooms.values()) {
     if (!room.conns.size) { sweep(room, at); continue; }
-    advance(room, at);
+    if (advance(room, at)) arm(room);
+    restock(room, at);
     const dt = Math.min(0.2, (at - room.last) / 1000), drivers = [...room.conns.values()].filter((c) => c.state);
     room.last = at; room.tick++;
     hunt(room, drivers, at, dt);

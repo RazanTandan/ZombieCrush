@@ -1,15 +1,16 @@
 # Add something to Zombie Crush
 
-You want to add a car, a type of zombie, or something that stands on the island? You don't have to understand the whole game. What you add gets a folder of its own, so we can all work at the same time without breaking each other's work.
+You want to add a car, a type of zombie, a weapon, or something that stands on the island? You don't have to understand the whole game. What you add gets a folder of its own, so we can all work at the same time without breaking each other's work.
 
 1. [Run the game](#1-run-the-game)
 2. [What each folder does](#2-what-each-folder-does)
 3. [Add a car](#3-add-a-car)
 4. [Add a zombie type](#4-add-a-zombie-type)
 5. [Add an object to the island](#5-add-an-object-to-the-island)
-6. [Sounds and weapons](#6-sounds-and-weapons)
-7. [Send your change](#7-send-your-change)
-8. [Rules](#8-rules)
+6. [Sounds](#6-sounds)
+7. [Add a weapon](#7-add-a-weapon)
+8. [Send your change](#8-send-your-change)
+9. [Rules](#9-rules)
 
 "The owner" in this guide is the person who runs this project on GitHub. If you use Claude Code or another AI helper, let it read `CLAUDE.md` first: the owner's decisions are in there.
 
@@ -28,7 +29,7 @@ To see a change: press Ctrl+C in the terminal, run `npm run play` again, and rel
 
 Two commands check your work:
 
-- `npm test` checks that every car, zombie and object is complete. Then it tests the game and plays a short round. It takes about a minute. `test/normal.test.ts` plays Normal mode and compares it with a recording: if it fails, your change does more than you wanted.
+- `npm test` checks that every car, zombie, object and weapon is complete. Then it tests the game and plays a short round. It takes about a minute. `test/normal.test.ts` plays Normal mode and compares it with a recording: if it fails, your change does more than you wanted.
 - `npm run check` finds typing mistakes, such as a wrong name.
 
 ## 2. What each folder does
@@ -38,15 +39,16 @@ Two commands check your work:
 | `cars/` | One folder for each car. `list.ts` is the list of all cars. `parts.ts` has the drawing tools they share. |
 | `zombies/` | One folder for each type of zombie, and their `list.ts`. |
 | `objects/` | One folder for each thing that stands on the island: trees, rocks, houses and wrecks. Also a `list.ts` and a `parts.ts`. |
+| `weapons/` | One folder for each gun, also with a `list.ts` and a `parts.ts`. |
 | `modes/` | One file for each mode of the game with its rules, and their `list.ts`. Ask the owner before you change one: Normal has to stay as it is. |
 | `client/` | What runs in the browser: menu, controls, camera, minimap, name tags, your own car. `main.ts` only connects them. |
 | `client/graphics/` | Everything that draws: ground, sky, sea, light, cars, zombies, dust. |
 | `client/sound/` | Everything you hear. |
-| `server/` | What runs on the server: the web page, rooms, rounds, what zombies do (`horde.ts`) and when they attack together (`attacks.ts`), and checks that nobody cheats. |
-| `shared/` | What the browser and the server both need: the island, how cars drive, and the messages between them. |
+| `server/` | What runs on the server: the web page, rooms, rounds, what zombies do (`horde.ts`) and when they attack together (`attacks.ts`), guns and ammo crates (`guns.ts`, `crates.ts`), and checks that nobody cheats. |
+| `shared/` | What the browser and the server both need: the island, how cars drive, how guns fire (`gun.ts`), what bullets hit (`bullets.ts`), and the messages between them. |
 | `test/`, `scripts/` | The tests, and the program that builds the game. |
 
-Every car, zombie type and object has two files:
+Every car, zombie type, object and weapon has two files:
 
 - `info.ts` has the facts, such as the name or the speed. The server reads it too, so **no drawing code goes in here**.
 - `model.ts` is how it looks. Only the browser uses it.
@@ -66,6 +68,7 @@ export default {
   id: "van",
   name: "Old Van",
   color: "Green",
+  roof: [0, 1.2, -0.3],
   engine: { sound: "buggy", gears: [8.5, 15, 23.5, 36], idle: 28, max: 178, shift: 0.22, quick: 9, pipes: [[-0.45, -0.31, -2.3]], smoke: [0, 0.42, 1.5] },
 } satisfies CarInfo;
 ```
@@ -73,6 +76,7 @@ export default {
 - `id` is the name of the folder. Never change it later, because browsers remember it.
 - `name` is what players see in the menu.
 - `color` is Red, Blue, Yellow, Green, Purple, White or Black, until the player picks another one.
+- `roof` is the place where the gun stands in Battlefield mode: the middle of the roof. The three numbers are to the left, up and to the front, in metres from the middle of the car.
 - `engine` only decides how the car sounds and smokes. `sound` is one of our four engines: `"buggy"` (an old petrol engine), `"hilux"` (a pickup diesel), `"truck"` (a heavy diesel) or `"v8"` (a big, uneven petrol engine). Copy the whole line from the car that has it, because the other numbers belong to it. For an electric car write `engine: null`: it whines, and it never smokes.
 
 There is no speed in this file. All cars drive and hit exactly the same, so nobody has an advantage.
@@ -147,6 +151,7 @@ Before you send it:
 - Look at it from all sides. To do that, join your room in a second window and drive around it.
 - Every car is solid in the same size: 1.9 m wide and 4.1 m long. Stay close to that, or your car will reach into walls.
 - Stay below about y = 1.3, or you can't see the zombies in front of you.
+- Play a round of Battlefield too. The gun stands on the roof, not above it, and turns all the way round without going through anything.
 - The player's colour is easy to see.
 - Exhaust pipes are under the rear bumper, never on top.
 
@@ -176,7 +181,7 @@ export default {
 - `share` says how many there are: 0.08 is 8 of 100 zombies. All shares together have to stay below 1. Walkers are all the rest.
 - `r` is half its width in metres, `scale` its size (1 is a grown-up), and `speed` how fast it chases a car.
 - `crush` is the speed a car needs to crush it. `knock` is the speed that only knocks it over.
-- `health` is only for Battlefield mode, where one hit is not enough. A walker has 100. Battlefield doubles it, and a car does 100 damage at 36 km/h and 200 at 70 km/h.
+- `health` is only for Battlefield mode, where one hit is not enough. A walker has 100. Battlefield doubles it, and a car does 100 damage at 36 km/h and 200 at 70 km/h. A bullet does 25, and 50 in the head.
 - `worth` is how many kills it counts as. `weight` is how much it drags on a car, and `grip` how hard it is to shake off.
 - Speeds are in metres per second. Multiply by 3.6 to get km/h: 10 is 36 km/h, 14 is 50 km/h.
 - `voice` uses voices we already have: `call` while it lives (`groan`, `screech` or `roar`), and `death` when it is crushed (`walker`, `runner` or `giant`). The first number makes a sound louder or quieter (0 changes nothing). The second makes it higher or lower (1 changes nothing, 0.8 is deeper).
@@ -268,17 +273,83 @@ Take another number than 77 for your own object: it decides where the things sta
 
 **Step 4.** Run `npm test`, then drive around and look for it.
 
-## 6. Sounds and weapons
+## 6. Sounds
 
-**Sounds.** There are only three: the engine of the car, the voices of the zombies, and the island. Please don't add effects such as crashes, beeps or skids: the owner took them out.
+There are only three: the engine of the car, the voices of the zombies, and the island. Please don't add effects such as crashes, beeps or skids: the owner took them out.
 
 For a new car or zombie you choose an engine or a voice we already have, in `info.ts`. Listen to all of them at http://localhost:5757/?sounds.
 
 If you want a new one, send the owner a link to a recording. It must be free to use in a game (CC0 is best), and never from YouTube or another game. The owner cuts it with `scripts/sounds.mjs` and writes the author, link and licence into `CREDITS.md`. You can't run that script for the sounds we have, because the big original recordings are not on GitHub.
 
-**Weapons** are not built yet. They will work the same way: a folder `weapons/` with a `list.ts`, and one folder for each weapon with `info.ts` and `model.ts`. Please wait until the plan is agreed.
+## 7. Add a weapon
 
-## 7. Send your change
+In Battlefield mode every car has the same gun on its roof. This example adds a rifle: it fires slowly, but it hits hard and far.
+
+**Ask the owner first.** Everyone gets the new gun, so it changes how hard the game is.
+
+**Step 1.** Make the folder `weapons/rifle`. Only small letters and digits.
+
+**Step 2.** Make the file `weapons/rifle/info.ts`. It has all the numbers:
+
+```ts
+import type { WeaponInfo } from "../list";
+
+export default {
+  id: "rifle",
+  name: "Rifle",
+  rate: 2, damage: 110,
+  range: 140, near: 100, far: 0.6,
+  magazine: 12, spare: 60, reload: 3,
+  spread: [0.05, 0.8], burst: { calm: 2, wild: 6, rest: 1 },
+  shake: { bump: 0.25, drift: 0.7, most: 1.2 },
+  tilt: [-38, 60], height: 0.42, barrel: 1.3,
+} satisfies WeaponInfo;
+```
+
+- `rate` is shots a second, 20 at most. `damage` is what one bullet takes away. In Battlefield a runner has 140 health, a walker 200 and a giant 3000. A hit in the head counts double, but not on the giant.
+- A bullet flies `range` metres. Up to `near` it does all its damage, then less and less, and at the end only `far` of it (0.6 is a bit more than half). Stay below 150 metres: further away players don't see any zombies.
+- `magazine` is how many bullets are in the gun, `spare` how many more there are, and `reload` how many seconds it takes to change the magazine.
+- `spread` is how far a bullet can miss, in degrees: in a short burst, and in a very long one. In `burst`, `calm` shots stay accurate, after `wild` shots it is at its worst, and `rest` seconds later it is calm again.
+- `shake` is how much bumps and drifting disturb the aim.
+- `tilt` is how far the gun looks down and up, in degrees. `height` is how high it stands above the roof, and `barrel` how long it is to the front, in metres.
+
+**Step 3.** Make the file `weapons/rifle/model.ts`:
+
+```ts
+// Rifle: a long barrel on a post.
+import { hex, Mesh } from "../../client/graphics/mesh";
+import type { Shape } from "../../client/graphics/shape";
+import { BLACK, STEEL, tube, use, V } from "../../cars/parts";
+import type { WeaponModel } from "../parts";
+
+const DARK = hex("#2b2c2f"), METAL = hex("#6d6e70");
+
+export default {
+  // ---------- what stands on the roof: it only turns to the left and right ----------
+  plainMount() { const m = new Mesh(); m.box(0, -0.4, 0, 0.2, 0.03, 0.2, DARK); m.box(0, -0.2, 0, 0.05, 0.2, 0.05, METAL); return m; },
+  mount(m: Shape) { use(m, BLACK); m.box(0, -0.4, 0, 0.2, 0.03, 0.2, 0.01); use(m, STEEL); m.box(0, -0.2, 0, 0.05, 0.2, 0.05, 0.01); },
+  // ---------- the gun: it also looks up and down ----------
+  plainGun() { const m = new Mesh(); m.box(0, 0.05, -0.1, 0.06, 0.08, 0.35, DARK); m.bar([0, 0.06, 0.2], [0, 0.06, 1.3], 0.025, METAL); return m; },
+  gun(m: Shape) { use(m, BLACK); m.box(0, 0.05, -0.1, 0.06, 0.08, 0.35, 0.015); use(m, STEEL); tube(m, [V(0, 0.06, 0.2), V(0, 0.06, 1.3)], 0.025); },
+} satisfies WeaponModel;
+```
+
+- The middle (0, 0, 0) is the joint, where the gun turns up and down. Forward is z, up is y. The roof is `height` below it, and the barrel has to end `barrel` in front of it: that is where the flash comes out.
+- `plainMount` and `plainGun` are for Low, `mount` and `gun` for Medium and High. The boxes and materials are the same as for cars.
+
+**Step 4.** Add one line at the end of the list in `weapons/list.ts`:
+
+```ts
+import rifle from "./rifle/info"; WEAPONS.push(rifle);
+```
+
+**Step 5.** Try it. The gun of a mode is one line in its file. In `modes/battlefield.ts`, change `weapon: "machinegun"` to `weapon: "rifle"`. Then run `npm test` and `npm run play`, and play a round of Battlefield.
+
+Some tests are about the machine gun in Battlefield, so they may fail while you try your own. Change the line back before you send your weapon: the owner decides which gun is on the cars.
+
+Firing, reloading, hits and spread work for every weapon. That is in `shared/gun.ts` and `server/guns.ts`: ask before you change it. A weapon has no sound of its own yet.
+
+## 8. Send your change
 
 **Only once:** ask the owner to invite you on GitHub (Settings > Collaborators). You can also hide your email address, because everyone can see the one in your commits. On GitHub, go to Settings > Emails and switch on "Keep my email addresses private". It shows you an address that ends in `users.noreply.github.com`. Use that one:
 
@@ -322,7 +393,7 @@ Keep both cars. Delete only the three lines with `<<<<<<<`, `=======` and `>>>>>
     git commit -m "Keep both cars"
     git push
 
-## 8. Rules
+## 9. Rules
 
 - **Stay in your own folder,** plus one line in the list. Files that everybody shares (`parts.ts`, `client/`, `server/`, `shared/`) change the game for all of us, so ask first.
 - **One thing for each pull request.** A small one is quick to check.

@@ -9,6 +9,7 @@ import { DOWN, HOLD, impact, ram, RAM_AGAIN, touches, ZOMBIE_DELAY } from "../sh
 import type { Camera } from "./camera";
 import type { Seen } from "./crowd";
 import type { Dust } from "./graphics/dust";
+import type { MyGun, Pose } from "./gun";
 import type { Net } from "./net";
 import type { Ears } from "./sound/ears";
 
@@ -19,7 +20,7 @@ export class MyCar {
   car: Car;
   /** The chosen car behind the menu. */
   parked: Car;
-  /** When the zombies let go after the player pressed R, or 0. */
+  /** When the zombies let go after the player asked to get back to the road, or 0. */
   escapeAt = 0;
   private prevP: Vec3; private prevQ: Quat; private acc = 0; // one step of the physics ago, and the time that is left for the next step
   private jumped = false; private sendAt = 0; private lastReset = -9999; private falling = 0;
@@ -43,7 +44,7 @@ export class MyCar {
     const { car, world } = this, r = world.nearestRoad(car.p[0], car.p[2]), f = rotate(car.q, [0, 0, 1]), s = f[0] * r.dx + f[2] * r.dz < 0 ? -1 : 1;
     this.place([r.x, world.ground(r.x, r.z).h + 1.2, r.z], Math.atan2(r.dx * s, r.dz * s));
   }
-  /** R: at once when free, but slow while zombies hold the car, so it is no easy way out. */
+  /** R, or T in modes with a gun: at once when free, but slow while zombies hold the car, so it is no easy way out. */
   askRespawn() {
     if (this.net.round.phase === "countdown") return;
     if (!this.net.crowd.load(this.net.id)) this.respawn(); else if (!this.escapeAt) this.escapeAt = performance.now() + 4000;
@@ -51,24 +52,29 @@ export class MyCar {
   /** The server says where the car really is. */
   fix(w: Wire) { const { car } = this, s = unpack(w); car.p = s.p; car.q = s.q; car.v = [0, 0, 0]; car.w = [0, 0, 0]; this.prevP = [...car.p]; this.prevQ = car.q; }
 
+  /** Which way it looks. */
+  get yaw() { const f = rotate(this.car.q, [0, 0, 1]); return Math.atan2(f[0], f[2]); }
+
   // ---------- driving ----------
-  /** Drives on for dt seconds and tells the server. load: the weight of the zombies on the car. others: friends' cars. */
+  /** Drives on for dt seconds. load: the weight of the zombies on the car. others: friends' cars. */
   drive(now: number, dt: number, pedals: Input, load: number, others: Other[], zombies: Seen[]) {
-    const { net, ears } = this, { phase } = net.round, inp: Input = phase === "countdown" ? { throttle: 0, steer: 0, handbrake: true } : { ...pedals, load };
+    const { ears } = this, { phase } = this.net.round, inp: Input = phase === "countdown" ? { throttle: 0, steer: 0, handbrake: true } : { ...pedals, load };
     this.acc += dt;
     while (this.acc >= STEP) {
       const { car } = this; this.prevP = [...car.p]; this.prevQ = car.q;
       stepCar(car, inp, this.world, others); this.acc -= STEP;
       if (!car.grounded) this.falling = Math.min(this.falling, car.v[1]); else if (this.falling) this.land();
     }
-    ears.me = net.id; ears.pedal = inp.throttle;
+    ears.me = this.net.id; ears.pedal = inp.throttle;
     if (phase === "play") this.hitZombies(zombies, now);
     if (this.escapeAt) { if (!load) this.escapeAt = 0; else if (now >= this.escapeAt) { this.escapeAt = 0; this.respawn(); } }
     if (this.car.flipped > 1.6 || this.car.p[1] < -1.6) { this.lastReset = Math.min(this.lastReset, now - 2000); this.respawn(); }
-    if (now >= this.sendAt) {
-      this.sendAt = Math.max(now, this.sendAt + 1000 / SEND_HZ); const { car } = this;
-      net.send({ t: "s", s: pack(car.p, car.q, car.v, car.steer, car.slide), seen: Math.round(net.now() - ZOMBIE_DELAY), ...(this.jumped ? { reset: true } : {}) }); this.jumped = false;
-    }
+  }
+  /** Tells the server where it is, 20 times a second. gun: my gun fires together with these messages. type: the id of my car. pose: where a car is on this screen. */
+  report(now: number, gun: MyGun, type: string, zombies: Seen[], pose: Pose) {
+    const { net, car, jumped } = this, seen = Math.round(net.now() - ZOMBIE_DELAY), first = gun.eager(seen); if (now < this.sendAt && !first) return;
+    this.sendAt = first ? now + 1000 / SEND_HZ : Math.max(now, this.sendAt + 1000 / SEND_HZ); const s = pack(car.p, car.q, car.v, car.steer, car.slide), shot = gun.step(s, seen, jumped, type, zombies, pose);
+    net.send({ t: "s", s, seen, ...(shot ? { gun: shot } : {}), ...(jumped ? { reset: true } : {}) }); this.jumped = false;
   }
   /** Where to draw it: between the last two steps, so that it moves smoothly on every screen. */
   pose(): { p: Vec3; q: Quat } { const k = this.acc / STEP; return { p: this.prevP.map((v, i) => lerp(v, this.car.p[i], k)) as Vec3, q: nlerp(this.prevQ, this.car.q, k) }; }

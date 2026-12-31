@@ -5,15 +5,17 @@ import { carInfo } from "../cars/list";
 import { MODES } from "../modes/list";
 import { COLORS, LENGTHS, MAX_PLAYERS, NAME_MAX, type Player, type Round, type ToClient, type Wire } from "../shared/protocol";
 import { World } from "../shared/world";
+import type { Gun } from "../shared/gun";
+import type { Crate } from "./crates";
 import type { CarView, Horde } from "./horde";
 
 export const world = new World();
 const MOST = 50; // rooms at the same time
 
 /** One player with their connection. state: the newest position. budget, lastReset, freeReset, steps: only for checks.ts. */
-export interface Conn extends Player, CarView { ws: WebSocket; key: string; state?: Wire; seen: number; budget: number; lastReset: number; freeReset: boolean; steps: number[] }
-/** kept: the kills of players who dropped out, by the key of their browser tab. last, hunted: when the room and its zombies last moved on. */
-export interface Room { code: string; conns: Map<number, Conn>; emptySince: number; round: Round; horde?: Horde; kept: Map<string, number>; tick: number; last: number; hunted: number }
+export interface Conn extends Player, CarView { ws: WebSocket; key: string; state?: Wire; seen: number; budget: number; lastReset: number; freeReset: boolean; steps: number[]; gun?: Gun }
+/** kept: the kills and guns of players who dropped out, by the key of their browser tab. last, hunted: when the room and its zombies last moved on. */
+export interface Room { code: string; conns: Map<number, Conn>; emptySince: number; round: Round; horde?: Horde; kept: Map<string, { kills: number; gun?: Gun }>; crates: Crate[]; tick: number; last: number; hunted: number }
 export const rooms = new Map<string, Room>();
 let nextId = 1;
 
@@ -31,7 +33,7 @@ function newCode() {
   return c;
 }
 function newRoom(code: string) {
-  const room: Room = { code, conns: new Map(), emptySince: 0, round: { phase: "lobby", until: 0, mode: MODES[0].id, mins: LENGTHS[0], frenzy: 0, host: 0 }, kept: new Map(), tick: 0, last: Date.now(), hunted: 0 };
+  const room: Room = { code, conns: new Map(), emptySince: 0, round: { phase: "lobby", until: 0, mode: MODES[0].id, mins: LENGTHS[0], frenzy: 0, host: 0 }, kept: new Map(), crates: [], tick: 0, last: Date.now(), hunted: 0 };
   rooms.set(code, room); return room;
 }
 /** Closes a room when nobody has been in it for two minutes. */
@@ -66,7 +68,7 @@ function enter(ws: WebSocket, room: Room, m: any): Conn {
   let color = Number.isInteger(m.color) && m.color >= 0 && m.color < COLORS.length ? m.color : 0;
   while (colors.has(color)) color = (color + 1) % COLORS.length; // everyone gets their own colour
   const name = String(m.name ?? "").replace(/[\p{C}<>]/gu, "").trim().slice(0, NAME_MAX) || `Driver ${slot + 1}`;
-  const c: Conn = { id: nextId++, name, color, car: carInfo(m.car).id, slot, kills: room.kept.get(key) ?? 0, ws, key, seen: Date.now(), budget: 60, lastReset: 0, freeReset: room.round.phase === "countdown", steps: [],
+  const c: Conn = { id: nextId++, name, color, car: carInfo(m.car).id, slot, kills: room.kept.get(key)?.kills ?? 0, gun: room.kept.get(key)?.gun, ws, key, seen: Date.now(), budget: 60, lastReset: 0, freeReset: room.round.phase === "countdown", steps: [],
     p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], speed: 0, swerve: 0, safeUntil: Date.now() + 4000 };
   room.kept.delete(key); room.conns.set(c.id, c);
   if (!room.conns.has(room.round.host)) room.round.host = c.id;
@@ -78,7 +80,7 @@ function enter(ws: WebSocket, room: Room, m: any): Conn {
 /** Takes a player out of the room, but remembers their kills until the round is over. */
 export function drop(room: Room, c: Conn) {
   if (!room.conns.delete(c.id)) return;
-  if (c.key && (room.round.phase === "play" || room.round.phase === "over")) room.kept.set(c.key, c.kills);
+  if (c.key && (room.round.phase === "play" || room.round.phase === "over")) room.kept.set(c.key, { kills: c.kills, gun: c.gun });
   room.horde?.release(c.id, Date.now());
   if (!room.conns.size) room.emptySince = Date.now();
   if (room.round.host === c.id && room.conns.size) { room.round.host = [...room.conns.keys()][0]; tellRound(room); }

@@ -2,11 +2,12 @@
 import { modeInfo, MODES } from "../modes/list";
 import { LENGTHS } from "../shared/protocol";
 import type { Vec3 } from "../shared/math";
+import type { ZombieInfo } from "../zombies/list";
 import { hidingSpots, Horde } from "./horde";
 import { all, list, tellRound, world, type Conn, type Room } from "./rooms";
 
 const COUNTDOWN = 3500, TEST_SECONDS = Number(process.env.ZC_ROUND_SECONDS) || 0, TEST_ZOMBIES = Number(process.env.ZC_ZOMBIES) || 1; // short, crowded rounds for the tests
-const spots = hidingSpots(world);
+export const spots = hidingSpots(world);
 
 /** What the next round will be. Only the host decides, and only between rounds. Says no by returning false. */
 export function choose(room: Room, by: Conn, mode: unknown, mins: number) {
@@ -19,11 +20,11 @@ export function start(room: Room, by: Conn, mode: unknown, mins: number) {
   if (!choose(room, by, mode, mins)) return;
   const now = Date.now();
   room.round = { ...room.round, phase: "countdown", until: now + COUNTDOWN, frenzy: 0, results: undefined };
-  room.kept.clear(); room.horde = undefined;
+  room.kept.clear(); room.horde = undefined; room.crates = [];
   for (const c of room.conns.values()) { c.kills = 0; c.freeReset = true; }
   all(room, { t: "players", players: list(room) }); tellRound(room);
 }
-/** Moves the round on when its time is up. */
+/** Moves the round on when its time is up. True in the moment when everyone starts to play. */
 export function advance(room: Room, now: number) {
   const r = room.round;
   if (r.phase === "countdown" && now >= r.until) {
@@ -31,12 +32,13 @@ export function advance(room: Room, now: number) {
     room.round = { ...r, phase: "play", until: now + length, frenzy: Math.min(60000, length / 3) };
     room.horde = new Horde(world, spots, now, Math.random, modeInfo(r.mode));
     for (const c of room.conns.values()) c.safeUntil = now + 3000;
-    tellRound(room);
+    tellRound(room); return true;
   } else if (r.phase === "play" && now >= r.until) {
     const results = list(room).sort((a, b) => b.kills - a.kills).map(({ id, name, color, kills }) => ({ id, name, color, kills }));
-    room.round = { ...r, phase: "over", results }; room.horde = undefined; room.kept.clear();
+    room.round = { ...r, phase: "over", results }; room.horde = undefined; room.crates = []; room.kept.clear();
     tellRound(room);
   }
+  return false;
 }
 /** Moves the zombies on by dt seconds. How many there are is up to the mode. */
 export function hunt(room: Room, drivers: Conn[], now: number, dt: number) {
@@ -46,12 +48,12 @@ export function hunt(room: Room, drivers: Conn[], now: number, dt: number) {
   horde.tick(now, dt, drivers, target, frenzy);
   for (const kind of horde.arrived) all(room, { t: "rare", kind: kind.id });
 }
+/** The moment that was on a player's screen, but not longer ago than a slow connection explains. */
+export const moment = (seen: unknown, now: number) => (typeof seen === "number" && Number.isFinite(seen) ? Math.min(now, Math.max(now - 700, seen)) : now);
+/** A player has killed a zombie. way: which way the bullet flew, if it was one. */
+export function kill(room: Room, c: Conn, z: number, kind: ZombieInfo, way?: number) { c.kills += kind.worth; all(room, { t: "hit", z, kind: kind.id, by: c.id, kills: c.kills, way }); }
 /** Counts the zombies that a car has run over on its way from the last position. seen: the moment that was on the player's screen. */
 export function score(room: Room, c: Conn, from: Vec3, seen: unknown, now: number) {
   if (room.round.phase !== "play" || !room.horde) return;
-  const at = typeof seen === "number" && Number.isFinite(seen) ? Math.min(now, Math.max(now - 700, seen)) : now;
-  for (const h of room.horde.strike(c, from, at, now)) {
-    c.kills += h.worth;
-    all(room, { t: "hit", z: h.z, kind: h.kind.id, by: c.id, kills: c.kills });
-  }
+  for (const h of room.horde.strike(c, from, moment(seen, now), now)) kill(room, c, h.z, h.kind);
 }

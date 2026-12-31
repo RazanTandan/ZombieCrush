@@ -4,16 +4,20 @@ import type { Input } from "../shared/car";
 
 const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyR", "KeyC"]);
 
+/** Only in modes with a gun: there R reloads, and T does what R does otherwise. */
+const GUN_KEYS = new Set([...GAME_KEYS, "KeyT"]);
+
 export class Controls {
   private keys = new Set<string>();
 
-  /** playing: is the player in the game, and not in the menu? The others say what a key does. pressed: any key of the game. */
-  constructor(on: { playing(): boolean; pressed(): void; mute(): void; respawn(): void }) {
+  /** playing: is the player in the game, and not in the menu? gun: is there a gun in this mode? The others say what a key does. pressed: any key of the game. */
+  constructor(on: { playing(): boolean; pressed(): void; mute(): void; respawn(): void; gun?(): boolean; reload?(): void }) {
     addEventListener("keydown", (e) => {
       if (e.code === "KeyM" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement && e.target.type !== "range")) on.mute();
-      if (!on.playing() || e.ctrlKey || e.metaKey || !GAME_KEYS.has(e.code)) return;
+      const gun = !!on.gun?.(); if (!on.playing() || e.ctrlKey || e.metaKey || !(gun ? GUN_KEYS : GAME_KEYS).has(e.code)) return;
       e.preventDefault(); this.keys.add(e.code); if (!e.repeat) on.pressed();
-      if (e.code === "KeyR" && !e.repeat) on.respawn();
+      if (e.code === (gun ? "KeyT" : "KeyR") && !e.repeat) on.respawn();
+      if (gun && e.code === "KeyR" && !e.repeat) on.reload?.();
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => this.keys.clear());

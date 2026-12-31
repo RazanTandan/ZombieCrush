@@ -28,10 +28,11 @@ export class Minimap {
     const map = $<HTMLCanvasElement>("map"); this.c = map.getContext("2d")!; map.width = map.height = MAP * 2;
   }
 
-  /** leaders: they get a crown. */
-  draw(me: Dot & { q: Quat }, others: Dot[], leaders: Set<number>) {
+  /** leaders: they get a crown. crates: x, z, and 1 if it is there. */
+  draw(me: Dot & { q: Quat }, others: Dot[], leaders: Set<number>, crates: [number, number, 0 | 1][] = []) {
     const { c } = this;
     c.setTransform(2, 0, 0, 2, 0, 0); c.clearRect(0, 0, MAP, MAP); c.drawImage(this.island, 0, 0, MAP, MAP);
+    for (const [x, z, there] of crates) { const [a, b] = to([x, 0, z]); c.lineWidth = 1; c.fillStyle = there ? "#ffd23e" : "rgba(28,21,17,.35)"; c.strokeStyle = there ? "#1c1511" : "rgba(28,21,17,.55)"; c.beginPath(); c.rect(a - 4, b - 3, 8, 6); if (there) c.fill(); c.stroke(); }
     c.lineWidth = 1.5;
     for (const o of others) { c.strokeStyle = edge(o.color); c.fillStyle = COLORS[o.color]; c.beginPath(); c.arc(...to(o.p), 4.5, 0, 7); c.fill(); c.stroke(); }
     for (const o of others) if (leaders.has(o.id)) this.crown(...to(o.p));

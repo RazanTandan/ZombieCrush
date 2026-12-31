@@ -12,6 +12,8 @@ export interface CarInfo {
   name: string;
   /** The colour it has until the player picks another. */
   color: ColorName;
+  /** Where a gun stands on its roof, in modes with guns: the middle of the roof, in metres from the middle of the car. */
+  roof: Vec3;
   /** null: an electric car. It has one gear, whines instead of roaring, and never smokes. */
   engine: Engine | null;
 }

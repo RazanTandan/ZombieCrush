@@ -28,7 +28,7 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 1. **Built and approved:** modes folder and mode choice
 2. **Built and approved:** three times the zombies, plain, with measurements
 3. **Built and approved:** health, ramming damage and headshots
-4. Gun: aiming, firing, magazine, reload and ammo crates
+4. **Built and approved:** gun: aiming, firing, magazine, reload and ammo crates
 5. Friends' guns, kills, assists and winner screen
 6. Realistic look and zombie reactions
 7. Gun sound
@@ -58,13 +58,28 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 - `separate()` in `server/horde.ts` uses a grid, in every mode, with exactly the same result as before. With attacks, zombies also slow down when somebody is in the way: without that they melted into each other around a car that stands still.
 
 **How health works (part 3).** All numbers for everyone are in `health` in `modes/battlefield.ts`, those of one type in its `info.ts` (`health`, and `tough` for the giant). A mode without `health` has none: one fast hit kills, as in Normal.
-- `ram()` in `shared/zombies.ts`: the damage of a car. The browser uses the same one to show a kill at once, and only when it is sure. `wound()` in `server/horde.ts` takes health away: the gun of part 4 has to call it with "head", "leg" or "body".
+- `ram()` in `shared/zombies.ts`: the damage of a car. The browser uses the same one to show a kill at once, and only when it is sure. `wound()` in `server/horde.ts` takes health away, also for bullets, with "head", "leg" or "body".
 - One pass of a car is one hit: the same car can hurt the same zombie again after 0.9 seconds (`RAM_AGAIN`), another car at once.
 - The server uses the speed just before the hit (`before`), because the browser slows the car down at once. Without that, a kill shown on the screen could come back to life.
 - The giant feels a quarter of a car's damage, falls over only at 61 km/h, walks at 60% below half of its health, and charges at 30 km/h below a quarter.
-- Players get the health with the zombie's position: one more byte, only for hurt ones. `crowd.ts` turns it into `hurt`, `flinch`, `limp` and `angry` for all levels. The bars are in `client/healthbars.ts`: so far only above giants, up to 100 metres and not through hills. The one for the zombie you aim at comes with the gun.
+- Players get the health with the zombie's position: one more byte, only for hurt ones. `crowd.ts` turns it into `hurt`, `flinch`, `limp` and `angry` for all levels. The bars are in `client/healthbars.ts`: above giants and the zombie you aim at, up to 100 metres and not through hills.
 - Until part 5 the last hit gets the kill, not the most damage.
 - Health costs nothing you can measure: the server 1.65 ms per tick with everyone standing still (owner's PC, without a limit), at most 28 KB a second, High 225 pictures a second and Low 931 with 316 zombies, half of them hurt.
+
+**How the gun works (part 4).** The mode says which weapon, how many crates and when they are back (`gun` in `modes/battlefield.ts`), `weapons/machinegun/info.ts` has all numbers of the gun. A mode without `gun` has none, and keeps its keys: `client/controls.ts` asks the mode.
+- **Both sides run the same gun.** `Gun` in `shared/gun.ts` does exactly one step for every position message, on the server and in the browser, with the time that message gives (`seen`). So everything shows at once and both count the same bullets. Never add randomness or a clock to it: the spread comes from the number of the shot.
+- The message carries `gun: [aim left and right, aim up and down, fires, wants to reload, bullets shown, spare ones shown]`. If the server counts differently, or after a crate, it answers with `gun`, and the browser repeats the steps since then (`fix()` in `client/gun.ts`). In all test rounds that was never needed, except after coming back into a round.
+- The first shot after a click doesn't wait for the next message (`eager()`), so the gun reacts at once.
+- `server/guns.ts` decides about shots: from the car's position on the server, stopped by `stop()` (`shared/bullets.ts`: hills and everything solid; leaves let bullets through), then `target()` in `server/horde.ts` finds the first zombie where the player saw it. Zombies on friends' cars are judged 110 ms ago (`CAR_DELAY`), as they are shown.
+- A bullet hits a little wider than the zombie looks (`WIDE` and `HEAD` in `shared/bullets.ts`), so that a good shot counts.
+- Whoever is shot at comes to the shooter. That was Claude's idea. The owner was told and approved part 4 with it.
+- Dropping out keeps the bullets you had, like the kills.
+- **Crates** (`server/crates.ts`): always the same five places, 30 to 61 metres off the roads, where the most hiding places are around, and at least 105 metres apart. They only fill up the spare bullets, and stay if yours are full.
+- **Mouse** (`client/mouse.ts`): the host's click on Start locks it, the others click once. Until then, and after Esc, the camera follows the car as in Normal.
+- **Pictures:** `client/drawgun.ts` draws gun, flash, kick and tracers, `client/gunhud.ts` what is on the screen. It only writes to the page when something changes: writing for every picture cost a quarter of the pictures on Low. `client/graphics/pieces.ts` lists what is drawn like a part of a car but is none. `roof` in a car's `info.ts` says where the gun stands, `bare` in Dusti's `model.ts` is its body without the decorative gun.
+- Friends' guns only look ahead until part 5. Shells, a moving belt, smoke, a visible change of the magazine and falling in the direction of the bullet are part 6. No sound before part 7.
+
+**Measured for the gun (31 December 2026).** Picture with 316 zombies at 1920x1080 on the RTX 4050, old and new version one after the other, firing all the time on High: High 214 pictures a second before, 211 after. Low 737 before, 730 after. The PC was slower that day than for the table below, so compare only these numbers with each other. One shot costs the server 0.05 ms, six players who fire all the time 0.14 ms per tick. With a tenth of a processor in Linux, everyone standing still in the wild part: 1.6 to 3.4 ms per tick on average in different runs, 6 to 7% of the 10% used, and about 1 tick in 100 comes 40 to 150 ms late. Without shooting it was hardly better (2.9 ms), so that is the horde and not the gun. At most 31 KB a second for each player, 25 on average: less than before, because zombies die. A better look at the late ticks belongs to part 8.
 
 **Measured on 31 December 2026 (part 2).** Server: 6 simulated players standing next to each other, so the whole horde comes to all of them (the worst case), in Linux on the owner's PC with a tenth of a processor, wild part of the round:
 
@@ -91,12 +106,12 @@ No weak laptop was measured. On Medium and High most of our own code is working 
 
 ## Cars (asked for by the owner)
 - Five to choose from in the menu: Old Buggy, **Sanku ko Gadi** (modelled on a Maxus eTerron 9), **Dusti** (armoured wasteland car) **Toyota Hilux** and **Ghost** (both added on 31 December 2026). The names are the owner's: keep the spelling.
-- They drive and hit exactly the same. The gun on Dusti's roof is only decoration until stage 3.
+- They drive and hit exactly the same. The gun on Dusti's roof is only decoration in Normal. In Battlefield the real one stands there.
 - **Sanku ko Gadi is electric: the owner wants no smoke from it.** No exhaust, no engine smoke, and its wheels only throw up dust in the colour of the ground. For stage 3 it needs another sign of damage (sparks, for example): ask the owner.
 - Old Buggy, Dusti, Toyota Hilux and Ghost have one normal exhaust under the rear bumper. The owner did not like the upright pipes the buggy had before: no pipes on top.
 - **Toyota Hilux:** the owner sent the link of a 3D model, "TOYOTA HILUX 2026" by GARAGISTA (https://sketchfab.com/3d-models/toyota-hilux-2026-61916ef235504a2c8945ed1c2bf8c12b). Ours is built by hand in code to look like it, not the file itself: downloading it needs an account, it has 591,644 triangles (ours 24,368), and this game has no downloads. **Keep the credit** in `README.md` and at the top of `cars/hilux/model.ts`: the licence (CC BY 4.0) asks for it. It is shorter than the original, because all cars have their wheels in the same places. Rear bumper, wheel arches and bed are black for every player, the rest takes the player's colour. Less rust than on the others. It takes no more time to draw than the others (measured).
 - **Ghost:** an old V8 drift coupe, purple at first. Our own design: never make it look like a real car or give it a real badge. Three round headlights and a broken one, one wide red light bar, a painted ghost with a dark edge on both doors (the edge is there for white cars). Its side and rear windows are open on purpose: glass in this game is dark, so nobody would see the roll cage and the seat. It is the only car with other wheels at the back (`rear` in `CarModel`): only the picture, the physics are the same. It takes less time to draw than the Hilux: six cars 0.54 against 0.62 ms on High. On one test drive over roads and hills its body touched the ground in 2.5% of the moments, the Hilux in 5.2%.
-- To add one: a folder in `cars/` with `info.ts` (name, colour, how it sounds, where its exhaust and engine smoke come out) and `model.ts` (a plain model for Low and far shadows, a detailed one for Medium and High), and one line in `cars/list.ts`. Every step is in `CONTRIBUTING.md`.
+- To add one: a folder in `cars/` with `info.ts` (name, colour, where a gun stands on its roof, how it sounds, where its exhaust and engine smoke come out) and `model.ts` (a plain model for Low and far shadows, a detailed one for Medium and High), and one line in `cars/list.ts`. Every step is in `CONTRIBUTING.md`.
 - Dirt and other players' brake lights are only part of the picture: each browser works them out itself, nothing is sent.
 
 ## Driving and drifting (asked for by the owner, built on 31 December 2026 on the branch `drift`)
@@ -124,7 +139,7 @@ The menu has Low, Medium and High (`LEVELS` in `client/graphics/gl.ts`, saved pe
 On a computer that can't draw HDR, the game stays on Low.
 **Automatic choice** (`client/graphics/tune.ts`, tested in `test/tune.test.ts`): the menu starts on Low, reads how long the graphics chip needs, and climbs to Medium and High while a crowded final minute would still fit in 12 ms. It never climbs during a round, and goes one level down after about 10 slow seconds. The label then says "Graphics (auto)". A choice by the player always wins. The owner's graphics card gets High, the built-in chip Medium. The shaders of Medium and High are prepared in the background (`prepare()` in `client/graphics/gl.ts`): the page stands still for 0.5 instead of 3.7 seconds.
 `npx tsx test/shots.ts <folder> <label> low,medium,high fast|slow` takes the pictures and times, after `npm run build`. "slow" is the laptop's built-in graphics chip. Measure there only while nobody plays on this PC: a game in another window uses the same chip and makes the times 4 times too high. It needs about 40 seconds per level there: a time limit that stops it early looks like a Chrome crash ("PAGE ERROR {}").
-`npx tsx test/timings.ts <label> low,medium,high fast|slow` measures every part of the picture in the crowded final minute (6 cars, 105 zombies and a giant, 1920x1080). `HORDE=316` takes as many zombies as Battlefield has and half of them hurt, `PROFILE=1` shows which functions of our own code need the time, `ONLY_PARTS=1` makes it shorter, `SLIDE=1` lets all cars slide in a ring (the most smoke). Never run two measurements at once.
+`npx tsx test/timings.ts <label> low,medium,high fast|slow` measures every part of the picture in the crowded final minute (6 cars, 105 zombies and a giant, 1920x1080). `HORDE=316` takes as many zombies as Battlefield has and half of them hurt, `FIRE=1` with it fires my gun all the time, `PROFILE=1` shows which functions of our own code need the time, `ONLY_PARTS=1` makes it shorter, `SLIDE=1` lets all cars slide in a ring (the most smoke). Never run two measurements at once.
 **Which chip the browser uses matters most.** On the owner's PC, Chrome used the built-in Radeon 760M and not the RTX 4050. To change it: Windows Settings > System > Display > Graphics > Chrome > High performance, then restart Chrome.
 
 The steps, in the owner's words, each committed separately. The first eight were built on 30 December 2026, steps 9 and 10 on 31 December. The owner approved step 1, asked for 6 to 8 after seeing the game live, and has not said anything else about the others:
@@ -204,27 +219,27 @@ The owner listened to the Hilux ("perfect"), and approved the other cars, the zo
 ## Stages
 1. **Built:** island, one drivable car, rooms, multiplayer, minimap. It opens and runs on the owner's PC, but the owner has not said how the driving feels.
 2. **Built:** zombies, kill counting, round timer, winner screen, rematch. The owner has not played it yet.
-3. **Battlefield mode is being built first** (see above). Then, after testing with friends on Render: car combat: damage, wrecks and respawning, mounted gun, pickups. Weapons get a folder `weapons/` like `cars/` (see "How the code works").
+3. **Battlefield mode is being built first** (see above). Then, after testing with friends on Render: car combat: damage, wrecks and respawning, mounted gun, pickups. Weapons have a folder `weapons/` like `cars/` (see "How the code works").
 4. Polish. (The sounds were built earlier, as step 10.)
 
 Put it on Render and test with friends after stage 2, before weapons.
 
 ## Commands
 - `npm run play` builds and starts the game. Open the link it prints (normally http://localhost:5757).
-- `npm test` first checks that every car, zombie type and object is complete (`test/parts.test.ts`). Then it builds and runs the physics, drift, zombie, server, automatic graphics, car smoke, sound and full-round tests (about 40 seconds: simulated players play a 25-second round). `npm run check` checks types.
+- `npm test` first checks that every car, zombie type, object, weapon and mode is complete (`test/parts.test.ts`). Then it builds and runs the physics, drift, zombie, gun, server, automatic graphics, car smoke, sound and full-round tests (about 45 seconds: simulated players play a 25-second round of Normal and a 34-second one of Battlefield). `npm run check` checks types.
 
 ## How the code works
 Split into small parts on 31 December 2026, because the owner wants friends to add things without breaking each other's work. Keep it that way: one folder for each thing, one line in one list, and no frameworks, no plugin system, no layers we don't need. The friends' guide is `CONTRIBUTING.md`, in simple English. Every step and every piece of code in it was tried word for word. Try them again after a change to the lists, to `parts.ts`, or to `Mesh` and `Shape`.
 
-**`cars/`, `zombies/` and `objects/`** all work the same way:
+**`cars/`, `zombies/`, `objects/` and `weapons/`** all work the same way:
 - `list.ts` is the list, and explains everything an `info.ts` can contain. Something new needs its folder and one line at the end of the list.
-- `info.ts` has the facts. The server reads them, so there is never drawing code in it. `model.ts` is how it looks, only for the browser. `parts.ts` has the drawing tools and materials that all cars or all objects share.
+- `info.ts` has the facts. The server reads them, so there is never drawing code in it. `model.ts` is how it looks, only for the browser. `parts.ts` has the drawing tools and materials that all cars, all objects or all weapons share (weapons also use those of the cars).
 - An id is the name of the folder (small letters and digits). It is used everywhere, also in messages and in what the browser remembers, so it never changes. Only the zombie positions, sent 10 times a second, use the place in `ZOMBIES` instead, to save data.
 - `client/graphics/models.ts` finds every `model.ts` by the name of its folder. That works only in the build. So nothing that a test loads may import it, and `mesh.ts` may not either, because the models import `mesh.ts`.
 - `test/parts.test.ts` fails if something is incomplete, not in its list or shares an id, and if the server would load drawing code. Beginners read its messages: keep them clear.
 - All zombies share one body and its movements (`client/graphics/undead.ts`). The first type in the list has no share: it is all the rest.
 - Where objects stand is in `scatter()` in `shared/world.ts`. It is one chain of random numbers, so something new goes at the very end, with random numbers of its own. Otherwise the whole island changes.
-- **Weapons (stage 3)** get a folder `weapons/` of the same kind. It doesn't exist yet: no empty folders.
+- **Weapons:** a mode chooses one for all cars. To add one: a folder with `info.ts` (all numbers) and `model.ts` (what stands on the roof, and the gun itself, each plain and detailed), and one line in `weapons/list.ts`. Every step is in `CONTRIBUTING.md`.
 
 **`modes/`**: one file for each mode with its rules, and `list.ts`, which explains them. The host's choice is in `round.mode` and `round.mins`: `choose()` in `server/rounds.ts` checks it and tells everyone at once.
 
@@ -233,24 +248,25 @@ Split into small parts on 31 December 2026, because the owner wants friends to a
 - `car.ts`: car physics at a fixed 120 steps a second. Tuning numbers are at the top (`FEEL`, see "Driving and drifting").
 - `protocol.ts`: every message between browser and server.
 - `zombies.ts`: the rules for hits and grabbing. The numbers of each type are in `zombies/`.
+- `gun.ts`: fire rate, magazine, reloading and spread. `bullets.ts`: what stops a bullet, and which part of a zombie it hits.
 
-**`server/`**: `index.ts` only connects the parts: what a message does, and what happens 20 times a second (all cars 20 times, nearby zombies 10 times). `web.ts`: the page and the port. `rooms.ts`: joining, dropping out, coming back, the host. `rounds.ts`: the host's choice, countdown, timer, kills, winner. `checks.ts`: is this position possible? `horde.ts`: what zombies do: hiding places, chasing, grabbing, dodging, hits. `attacks.ts`: when they attack together, whom, and from where.
+**`server/`**: `index.ts` only connects the parts: what a message does, and what happens 20 times a second (all cars 20 times, nearby zombies 10 times). `web.ts`: the page and the port. `rooms.ts`: joining, dropping out, coming back, the host. `rounds.ts`: the host's choice, countdown, timer, kills, winner. `checks.ts`: is this position possible? `horde.ts`: what zombies do: hiding places, chasing, grabbing, dodging, hits. `attacks.ts`: when they attack together, whom, and from where. `guns.ts`: every shot. `crates.ts`: where the ammo crates stand.
 
-**`client/`**: `main.ts` only makes the parts and connects them. `loop.ts`: what happens for every picture. `menu.ts`, `controls.ts`, `camera.ts`, `minimap.ts`, `nametags.ts`, `healthbars.ts` and `round.ts` (start panel, timer, scores, winner screen) are what their names say. `mycar.ts`: the player's own car. `drawcar.ts`: puts any car into the picture, with its dirt, brake lights, smoke and sound. `net.ts`: connection and smoothing. `crowd.ts`: zombies on screen: smooth playback, and crushed bodies (`bodies` for Low, `dolls` with a real tumble for Medium and High). `page.ts`: two small helpers.
+**`client/`**: `main.ts` only makes the parts and connects them. `loop.ts`: what happens for every picture. `menu.ts`, `controls.ts`, `camera.ts`, `minimap.ts`, `nametags.ts`, `healthbars.ts` and `round.ts` (start panel, timer, scores, winner screen) are what their names say. `mycar.ts`: the player's own car. `drawcar.ts`: puts any car into the picture, with its dirt, brake lights, smoke and sound. `net.ts`: connection and smoothing. `gun.ts`: my own gun: aiming, firing and what a shot shows. `mouse.ts`, `gunhud.ts`, `drawgun.ts` and `crates.ts` belong to it. `crowd.ts`: zombies on screen: smooth playback, and crushed bodies (`bodies` for Low, `dolls` with a real tumble for Medium and High). `page.ts`: two small helpers.
 
 **`client/graphics/`**: `gl.ts` is the WebGL2 renderer, with the whole Low level.
 - Medium and High: `light.ts` draws the picture (shadows, ambient occlusion, HDR, bloom, tone mapping), `shade.ts` is the shader code they all share, `air.ts` is the haze, sky, clouds and sun rays, `sea.ts` the sea, `trail.ts` draws dust, flying dirt and tyre marks, `ground.ts` is the ground and roads, `nature.ts` puts all objects together and has the grass and bushes, `paint.ts` draws the cars (paint, metal, rust, glass, lamps, dirt), `undead.ts` the zombies (body with 14 joints, movements, cloth and skin, dark patches on the ground).
 - Tools: `mesh.ts` builds simple models, and has the simple ground and the simple zombie. `shape.ts` builds detailed models. `leaves.ts` paints branches and grass, `surfaces.ts` makes the textures, `bake.ts` works out what never changes (hill shadows, dark ground around trees and houses, smooth slopes, distance to the roads), `cull.ts` leaves out what is not in view (Low too).
-- `tune.ts` chooses the level. `dust.ts`: where every bit of dust, dirt and smoke is, for all levels.
+- `tune.ts` chooses the level. `dust.ts`: where every bit of dust, dirt and smoke is, for all levels, also the flash of a gun and what a bullet throws up. `pieces.ts`: guns, crates and tracers.
 
 **`client/sound/`**: see "Sounds" above.
 
-**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts. `load.ts` measures the server and the data in a real round with 6 simulated players: `npx tsx test/load.ts battlefield 45`, `STILL=1` is the worst case. `meter.mjs` belongs to it. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
+**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts, and in Battlefield aims, shoots, reloads and gets crates. `battle.test.ts` plays a full round of Battlefield with four of them. `gun.test.ts` tests the gun and tries to cheat. `load.ts` measures the server and the data in a real round with 6 simulated players: `npx tsx test/load.ts battlefield 45`, `STILL=1` is the worst case, `QUIET=1` without shooting. `meter.mjs` belongs to it. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
 
 ## Decisions to know about
 - **Each browser simulates its own car** and the server checks that it is plausible. This keeps steering instant and the free server light. Zombies and scores are decided by the server, so nobody can fake kills. Damage should be too.
 - **Other cars are shown 110 ms in the past** so they move smoothly.
-- **Hits are judged as the player saw them.** Zombies are shown 180 ms in the past; each position message says which moment was on screen (`seen`), and the server checks the hit against that moment, up to 700 ms back. The browser shows the crush at once and the server confirms the kill. Use the same idea for the gun.
+- **Hits are judged as the player saw them.** Zombies are shown 180 ms in the past; each position message says which moment was on screen (`seen`), and the server checks the hit against that moment, up to 700 ms back. The browser shows the crush at once and the server confirms the kill. The gun works the same way.
 - **Players only hear about zombies within 150 m.** Saves data and stops cheating with a zombie map.
 - **Dropping out keeps your kills** until the round ends, through a random key per browser tab.
 - **Crashes use the other car's fastest recent speed** (`hitV`). Without it, the car being hit barely moves. Keep this when adding ramming damage.

@@ -8,7 +8,7 @@ export interface View { eye: Vec3; look: Vec3; fov: number }
 export class Camera {
   /** Where it was in the last picture, or null right after it jumped. */
   pos: Vec3 | null = null;
-  private yaw = 0; private shake = 0;
+  private yaw = 0; private shake = 0; private high = 0; // high: how high the car is, without the bumps
 
   constructor(private world: World) {}
 
@@ -27,6 +27,15 @@ export class Camera {
     const y = this.pos ? lerp(this.pos[1], want[1], 1 - Math.exp(-7 * dt)) : want[1]; // smooth height: hides the bumps
     const eye: Vec3 = [want[0], Math.max(y, this.world.ground(want[0], want[2]).h + 0.9, 0.6), want[2]]; this.pos = eye;
     return { eye, look: [p[0] + cx * 4, lerp(p[1], y - 2.7, 0.5) + 1.0, p[2] + cz * 4], fov: 1.05 + clamp(speed / 33, 0, 1) * 0.22 };
+  }
+
+  /** Around my car, wherever the mouse looks: in modes with a gun. The middle of the screen passes above the car, so the car is never in front of what the player aims at. zoom: 0 to 1. */
+  aimed(p: Vec3, yaw: number, pitch: number, zoom: number, speed: number, dt: number): View {
+    this.high = this.pos ? clamp(lerp(this.high, p[1], 1 - Math.exp(-9 * dt)), p[1] - 0.6, p[1] + 0.6) : p[1]; this.yaw = yaw;
+    const d: Vec3 = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)], dist = lerp(6.8 + speed * 0.04, 4.6, zoom), side = 0.9 * zoom; // zoomed in, it looks past the right side of the gun
+    const eye: Vec3 = [p[0] - d[0] * dist - Math.cos(yaw) * side, this.high + lerp(2.45, 2.1, zoom) - d[1] * dist, p[2] - d[2] * dist + Math.sin(yaw) * side];
+    eye[1] = Math.max(eye[1], this.world.ground(eye[0], eye[2]).h + 0.7, 0.6); this.pos = eye;
+    return { eye, look: [eye[0] + d[0] * 20, eye[1] + d[1] * 20, eye[2] + d[2] * 20], fov: lerp(1.05 + clamp(speed / 33, 0, 1) * 0.12, 0.72, zoom) };
   }
 
   /** Slowly around the chosen car, which stands right of the menu. c and yaw: how the car stands. */

@@ -2,8 +2,9 @@
 import { clamp, lerp, rotate, unrotate, type Quat, type Vec3 } from "../shared/math";
 import { HX, HZ } from "../shared/car";
 import { objectInfo } from "../objects/list";
+import { meets, ON_CAR, type Part } from "../shared/bullets";
 import type { World } from "../shared/world";
-import { CHASE, DOWN, GRAB_SPEED, HOLD, impact, MAX_HOLD, mood, ram, RAM_AGAIN, SEE, SPOTS, touches, WANDER } from "../shared/zombies";
+import { CAR_DELAY, CHASE, DOWN, GRAB_SPEED, HOLD, impact, MAX_HOLD, mood, ram, RAM_AGAIN, SEE, SPOTS, touches, WANDER, ZOMBIE_DELAY } from "../shared/zombies";
 import type { ModeInfo } from "../modes/list";
 import { ZOMBIES, type ZombieInfo } from "../zombies/list";
 import { Attacks } from "./attacks";
@@ -19,7 +20,7 @@ export interface Zombie {
   jam: number; // how far others pushed it in the last step, in metres
   by: number; // the only car that can't hurt it until immune is over, or 0 for all cars
   health: number; lame: number; stun: number; // only in modes with health: what is left, and until when a hit in the leg, or any hit, slows it down
-  trail: [number, number, number][]; // recent [time, x, z], to check hits as the player saw them
+  trail: [number, number, number, number?][]; // recent [time, x, z, state], to check hits as the player saw them
 }
 export interface Hit { z: number; kind: ZombieInfo; worth: number }
 
@@ -108,7 +109,7 @@ export class Horde {
     }
     for (const z of this.list) {
       if (z.st === HOLD) this.hang(z, now, dt, cars); else this.walk(z, now, dt, cars, frenzy);
-      z.trail.push([now, z.x, z.z]); if (z.trail.length > 18) z.trail.shift();
+      z.trail.push([now, z.x, z.z, z.st]); if (z.trail.length > 18) z.trail.shift();
     }
     this.separate(this.attacks ? ROOMY : 0.12); if (this.attacks) this.separate(ROOMY); // a dense crowd needs more of it
   }
@@ -184,7 +185,7 @@ export class Horde {
     const m = mood(z.kind, z.health / this.full(z.kind)); return (now < z.stun ? 0.25 : 1) * (now < z.lame ? health.leg.pace : 1) * (m ? tough![m] : 1);
   }
   /** Only in modes with health: a zombie is hit. Returns true if that kills it. Whoever calls this then takes it off the list. */
-  wound(z: Zombie, damage: number, part: "body" | "head" | "leg", now: number) {
+  wound(z: Zombie, damage: number, part: Part, now: number) {
     const { head, leg } = this.rules.health!, { tough } = z.kind;
     z.health -= damage * (part === "head" && !tough ? head : 1);
     if (part === "leg" && !tough) z.lame = now + leg.time * 1000;
@@ -277,11 +278,25 @@ export class Horde {
     if (dead) this.list = this.list.filter((z) => !hits.some((h) => h.z === z.id));
     return hits;
   }
-  private rewind(z: Zombie, at: number): [number, number] {
+  /** The first zombie that a bullet from o in direction d meets within far metres, after how many metres, and where it is hit. seenAt: the moment on the screen of the shooter. car: theirs, because nobody can hit what hangs on their own car. */
+  target(o: Vec3, d: Vec3, far: number, seenAt: number, car: number): { z: Zombie; t: number; part: Part } | null {
+    let best: { z: Zombie; t: number; part: Part } | null = null;
+    for (const z of this.list) {
+      if (z.st === HOLD && z.car === car) continue;
+      const mid = (z.x - o[0]) * d[0] + (z.z - o[2]) * d[2]; if (mid < -12 || Math.abs((z.x - o[0]) * d[2] - (z.z - o[2]) * d[0]) > 12) continue; // nobody gets further than that between seenAt and now
+      const [x, y, st] = z.trail.length ? this.rewind(z, z.st === HOLD ? seenAt + ZOMBIE_DELAY - CAR_DELAY : seenAt) : [z.x, z.z, z.st];
+      const hit = meets(this.world, o, d, { kind: z.kind, x, z: y, h: this.world.ground(x, y).h + (st === HOLD ? ON_CAR : 0), yaw: z.yaw, down: st === DOWN }); if (hit && hit.t < far) { best = { z, ...hit }; far = hit.t; }
+    }
+    return best;
+  }
+  /** Takes a dead one off the list. */
+  remove(z: Zombie) { this.list = this.list.filter((o) => o !== z); }
+  /** Where a zombie was at that moment, and what it was doing. */
+  private rewind(z: Zombie, at: number): [number, number, number] {
     const T = z.trail; let i = T.length - 1;
     while (i > 0 && T[i][0] > at) i--;
     const a = T[i], b = T[Math.min(i + 1, T.length - 1)], k = b[0] > a[0] ? clamp((at - a[0]) / (b[0] - a[0]), 0, 1) : 0;
-    return [lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+    return [lerp(a[1], b[1], k), lerp(a[2], b[2], k), a[3] ?? z.st];
   }
 
   /** The zombies near a point, as a compact list of numbers (7 per zombie). The type is its place in ZOMBIES here, because this is sent 10 times a second. The fifth number is where it looks (0 to 63), 64 more if it limps, and 128 more for every 255th of its health that is gone. */

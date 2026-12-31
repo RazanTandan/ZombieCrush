@@ -27,7 +27,7 @@ export class RoundUi {
 
   players() {
     const { net } = this, lead = this.leaders(), showKills = net.round.phase === "play" || net.round.phase === "over";
-    $("roomcode").textContent = net.code; $("mode").textContent = this.plan(); $("tip").textContent = modeInfo(net.round.mode).tip;
+    $("roomcode").textContent = net.code; $("mode").textContent = this.plan(); $("keys").textContent = modeInfo(net.round.mode).keys; $("tip").textContent = modeInfo(net.round.mode).tip;
     $("players").replaceChildren(...[...net.players].sort((a, b) => b.kills - a.kills).map((p) => {
       const li = el("li"), dot = el("i"); dot.style.background = COLORS[p.color];
       li.append(dot, el("span", "", p.name + (p.id === net.id ? " (you)" : "")));

@@ -1,4 +1,4 @@
-// Small health bars above zombies. Only in modes with health, and only above the tough ones, so that the screen stays clean.
+// Small health bars above zombies. Only in modes with health, and only above the tough ones and the one that the player aims at, so that the screen stays clean.
 import type { Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import { DOWN, mood } from "../shared/zombies";

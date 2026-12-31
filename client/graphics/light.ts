@@ -234,7 +234,7 @@ export class Light {
     part("zombies"); gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms); gl.viewport(0, 0, f.w, f.h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.bind(0, this.shadowTex, gl.TEXTURE_2D_ARRAY); this.bind(1, this.shadowTex, gl.TEXTURE_2D_ARRAY); gl.bindSampler(1, this.raw);
     this.bind(2, this.aoB.tex); this.bind(3, this.hill); this.bind(4, this.open); this.bind(5, this.land); this.bind(6, this.roads); this.bind(7, this.surf, gl.TEXTURE_2D_ARRAY);
-    const carA = new Float32Array(24), carB = new Float32Array(24), cars = f.cars.filter((c) => !c.wheel).slice(0, 6);
+    const carA = new Float32Array(24), carB = new Float32Array(24), cars = f.cars.filter((c) => !c.wheel && !c.loose).slice(0, 6);
     cars.forEach(({ m, brake }, i) => { // where the car is, and its two flat axes
       const s = Math.hypot(m[0], m[2]) || 1, l = Math.hypot(m[8], m[10]) || 1;
       carA.set([m[12], m[13], m[14], brake], i * 4); carB.set([m[0] / s, m[2] / s, m[8] / l, m[10] / l], i * 4);

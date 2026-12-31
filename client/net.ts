@@ -2,10 +2,11 @@
 import { add, lerp, mul, nlerp, type Quat, type Vec3 } from "../shared/math";
 import { modeInfo, MODES } from "../modes/list";
 import { fastest } from "../shared/car";
-import { unpack, unpackCrowd, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
+import { CAR_DELAY } from "../shared/zombies";
+import { unpack, unpackCrowd, type GunState, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
 import { Crowd } from "./crowd";
 
-const DELAY = 110; // show others this many ms in the past, so there is always data to blend between
+const DELAY = CAR_DELAY; // show others a moment in the past, so there is always data to blend between
 interface Snap { at: number; s: ReturnType<typeof unpack> }
 
 export class Remote {
@@ -55,7 +56,7 @@ function tabKey() {
 
 export class Net {
   crowd = new Crowd(); round: Round = { phase: "lobby", until: 0, mode: MODES[0].id, mins: 5, frenzy: 0, host: 0 }; private key = tabKey();
-  onRound = (_was: Round["phase"]) => {}; onHit = (_: { z: number; kind: string; by: number; kills: number }) => {}; onRare = (_kind: string) => {};
+  onRound = (_was: Round["phase"]) => {}; onHit = (_: { z: number; kind: string; by: number; kills: number; way?: number }) => {}; onGun = (_: GunState) => {}; onCrates = (_: [number, number, 0 | 1][]) => {}; onRare = (_kind: string) => {};
   ws?: WebSocket; id = 0; code = ""; players: Player[] = []; remotes = new Map<number, Remote>();
   ping = 0; private offset: number | null = null; private who = { name: "", color: 0, car: "" }; private tries = 0;
   onJoin = () => {}; onError = (_: string) => {}; onPlayers = () => {}; onLink = (_: boolean) => {}; onFix = (_: Wire) => {};
@@ -110,6 +111,7 @@ export class Net {
       const p = this.players.find((x) => x.id === m.by); if (p) p.kills = m.kills;
       this.onHit(m);
     } else if (m.t === "rare") this.onRare(m.kind);
+    else if (m.t === "gun") this.onGun(m); else if (m.t === "crates") this.onCrates(m.list);
     else if (m.t === "pong") this.ping = Math.round(performance.now() - m.at);
     else if (m.t === "fix") this.onFix(m.s);
     else if (m.t === "error") {

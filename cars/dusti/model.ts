@@ -7,7 +7,7 @@ import { AXLES, arches, around, bend, BLACK, bolts, CHROME, exhaust, FLAT, flare
 
 // ---------- the simple model: Low, and shadows far away ----------
 /** WHITE with paint 1 turns into the player's colour. */
-function plainBody() {
+const plainBody = (bare = false) => {
   const m = new Mesh(), WHITE: Vec3 = [1, 1, 1], TRIM = hex("#2b2c2f"), DARK = hex("#17181a"), STEEL = hex("#6d6e70"), SILVER = hex("#c9ccd0"), LAMP = hex("#fff0b8"), TAIL = hex("#d92a1c"), RUST = hex("#7d5a45"), RUST2 = hex("#5f4031"), RUST3 = hex("#8f6a50"), PRIMER = hex("#a7a79e"), CLOTH = hex("#6f6a62"), OLIVE = hex("#5c6645"), DAUB = hex("#e2573a");
   m.box(0, -0.12, 0, 0.45, 0.1, 1.95, STEEL);                                   // frame
   for (const z of [1.32, -1.28]) m.tubeX(-0.75, 0.75, -0.33, z, 0.07, 6, STEEL);
@@ -31,7 +31,7 @@ function plainBody() {
     m.bar([s * 0.36, 0.62, 2.18], [s * 0.42, 0.02, 2.26], 0.045, STEEL); m.bar([s * 0.8, 0.45, 1.95], [s * 0.86, 0.15, 2.22], 0.04, STEEL);
     m.bar([s * 0.92, 0.62, 0.72], [s * 0.92, 0.88, 0.74], 0.015, STEEL); m.box(s * 0.95, 0.9, 0.74, 0.07, 0.08, 0.025, TRIM); // mirrors
     m.bar([s * 0.62, 1.12, 0.2], [s * 0.62, 1.46, 0.22], 0.025, STEEL);         // lamp rack
-    m.box(s * 0.17, 1.5, -0.18, 0.13, 0.2, 0.018, STEEL, 0, [0.15, 0.018, -0.07]); // gun shield
+    if (!bare) m.box(s * 0.17, 1.5, -0.18, 0.13, 0.2, 0.018, STEEL, 0, [0.15, 0.018, -0.07]); // gun shield
     letters("DUSTI", 0.05, (u, v) => m.box(s * 0.89, 0.2 + v, -s * u, 0.022, 0.026, 0.026, DAUB)); // painted on the doors
     m.quad([s * 0.98, 0.16, 2.28], [s * 1.12, 0.12, 2.2], [s * 1.2, -0.46, 2.36], [s * 1.0, -0.42, 2.46], RUST3); // ends of the plough
   }
@@ -39,7 +39,7 @@ function plainBody() {
   m.bar([-0.66, 1.17, 0.21], [0.66, 1.17, 0.21], 0.025, STEEL); m.bar([-0.62, 1.46, 0.22], [0.62, 1.46, 0.22], 0.025, STEEL);
   for (let i = 0; i < 6; i++) { const x = (i - 2.5) * 0.205; m.box(x, 1.315, 0.2, 0.09, 0.095, 0.05, TRIM); m.box(x, 1.315, 0.255, 0.07, 0.075, 0.01, LAMP); }
   m.box(0, 1.17, -0.3, 0.34, 0.04, 0.3, RUST2);                                 // turret
-  m.bar([0, 1.5, -0.45], [0, 1.53, 0.8], 0.026, DARK); m.box(0, 1.5, -0.36, 0.05, 0.065, 0.2, TRIM); m.box(0.12, 1.46, -0.34, 0.07, 0.08, 0.1, OLIVE);
+  if (!bare) { m.bar([0, 1.5, -0.45], [0, 1.53, 0.8], 0.026, DARK); m.box(0, 1.5, -0.36, 0.05, 0.065, 0.2, TRIM); m.box(0.12, 1.46, -0.34, 0.07, 0.08, 0.1, OLIVE); } // gun
   m.tubeX(-0.62, 0.62, 0.68, -1.2, 0.14, 8, CLOTH); m.tubeX(-0.56, 0.56, 0.66, -1.56, 0.13, 8, OLIVE); // rolled blankets
   for (const x of [-0.38, 0.38]) { m.box(x, 0.68, -1.2, 0.025, 0.15, 0.15, DARK); m.box(x, 0.66, -1.56, 0.025, 0.14, 0.14, DARK); }
   m.quad([-1, 0.16, 2.28], [1, 0.16, 2.28], [1, -0.42, 2.46], [-1, -0.42, 2.46], RUST); // plough
@@ -48,7 +48,7 @@ function plainBody() {
   arches(m, 0.9, 0.3, 0.05, PRIMER);
   m.box(0.45, -0.33, -1.66, 0.1, 0.08, 0.24, RUST2); m.bar([0.45, -0.33, -1.84], [0.45, -0.31, -2.28], 0.05, STEEL); // silencer and exhaust
   return m;
-}
+};
 function plainWheel() {
   const m = new Mesh(), TRIM = hex("#2b2c2f"), DARK = hex("#17181a"), STEEL = hex("#6d6e70"), TYRE = hex("#242224"), MUD = hex("#4b4036");
   m.tubeX(-0.2, 0.2, 0, 0, 0.5, 14, TYRE, STEEL);
@@ -68,7 +68,7 @@ function wheel(m: Shape) {
   use(m, BLACK); around(m, 6, () => m.box(0.056, 0.15, 0, 0.004, 0.022, 0.03, 0.008), 0.5); m.lathe([[-0.15, 0.27], [-0.14, 0]], 16, V(1, 0, 0));
 }
 
-function body(m: Shape) {
+const body = (m: Shape, bare = false) => {
   const crown = lerpAt([[-2.05, 0.02], [0.7, 0.03], [2.04, 0.05]]), PRIMER = V(0.52, 0.52, 0.48), PLATE = V(1, 0.95, 0.9), DARK = V(0.78, 0.7, 0.64), PALE = V(1.12, 1.02, 0.95);
   const b: Body = { z0: -2.05, z1: 2.04, sill: -0.14, round: 0.06, bulge: 0.02, arch: { r: 0.57, y: -0.26, n: 2.5 }, wide: lerpAt([[-2.05, 0.82], [-0.7, 0.86], [0.7, 0.85], [1.0, 0.8], [2.04, 0.76]]), belt: lerpAt([[-2.05, 0.52], [-0.9, 0.54], [0.8, 0.53], [2.04, 0.46]]), top: (z) => { const w = b.wide(z) - 0.08, h = b.belt(z), c = crown(z); return [[w * 0.75, h + c * 0.4], [w * 0.62, h + c * 0.45], [w * 0.55, h + c], [0, h + c]]; } };
   const top = (x: number, z: number, d = 0.002) => V(x, b.belt(z) + crown(z) * (Math.abs(x) < 0.4 ? 1 : 0.42) + d, z);
@@ -91,7 +91,7 @@ function body(m: Shape) {
     use(m, TAIL); m.box(s * 0.62, 0.33, -2.15, 0.1, 0.05, 0.02, 0.012); roundLamp(m, V(s * 0.56, 0.32, 2.075), 0.095, 1, LAMP, STEEL); use(m, STEEL, V(0.5, 0.48, 0.47)); for (const y of [0.28, 0.36]) tube(m, [V(s * 0.45, y, 2.13), V(s * 0.67, y, 2.13)], 0.008, 5);
     use(m, STEEL, V(0.6, 0.58, 0.56)); tube(m, bend([V(s * 0.74, 0.5, 0.75), V(s * 0.6, 0.6, 1.5), V(s * 0.36, 0.52, 2.12)], 0.2), 0.03); tube(m, [V(s * 0.36, 0.62, 2.18), V(s * 0.42, 0.02, 2.26)], 0.04); tube(m, [V(s * 0.8, 0.45, 1.95), V(s * 0.86, 0.15, 2.22)], 0.035);
     tube(m, [V(s * 0.86, 0.58, 0.72), V(s * 0.94, 0.88, 0.74)], 0.012, 6); use(m, PLASTIC); m.box(s * 0.95, 0.9, 0.74, 0.07, 0.08, 0.025, 0.02); use(m, CHROME); m.box(s * 0.95, 0.9, 0.713, 0.055, 0.065, 0.003, 0.002);
-    use(m, STEEL, V(0.6, 0.58, 0.56)); tube(m, [V(s * 0.62, 1.12, 0.2), V(s * 0.62, 1.46, 0.22)], 0.02); use(m, STEEL, V(0.8, 0.77, 0.74)); m.box(s * 0.17, 1.5, -0.18, 0.13, 0.2, 0.012, 0.006, [0.15, 0.012, -0.07]); // gun shield
+    use(m, STEEL, V(0.6, 0.58, 0.56)); tube(m, [V(s * 0.62, 1.12, 0.2), V(s * 0.62, 1.46, 0.22)], 0.02); use(m, STEEL, V(0.8, 0.77, 0.74)); if (!bare) m.box(s * 0.17, 1.5, -0.18, 0.13, 0.2, 0.012, 0.006, [0.15, 0.012, -0.07]); // gun shield
     use(m, FLAT, V(0.78, 0.17, 0.08)); letters("DUSTI", 0.05, (u, v) => m.box(s * 0.882, 0.2 + v, -s * u, 0.016 - v * 0.03, 0.0255, 0.0255, 0.0004)); // painted on the doors
     use(m, RUSTY, PALE); slab(V(s * 0.98, 0.16, 2.28), V(s * 1.12, 0.12, 2.2), V(s * 1.2, -0.46, 2.36), V(s * 1.0, -0.42, 2.46), V(s * 0.6, 0.1, 1), 0.02); // ends of the plough
     use(m, STEEL, V(0.5, 0.48, 0.46)); tube(m, [V(s * 0.55, -0.12, 1.9), V(s * 0.6, -0.1, 2.34)], 0.045);
@@ -100,11 +100,13 @@ function body(m: Shape) {
   for (let i = 0; i < 6; i++) { const x = (i - 2.5) * 0.205; use(m, PLASTIC); m.box(x, 1.315, 0.2, 0.09, 0.095, 0.05, 0.02); use(m, LAMP); m.box(x, 1.315, 0.252, 0.072, 0.077, 0.008, 0.006); }
   // turret, gun and gear
   use(m, RUSTY, DARK); const old = m.xf; m.xf = (v) => old(V(v[1], 1.13 + v[0], v[2] - 0.3)); m.lathe([[-0.02, 0.36], [0.06, 0.35], [0.075, 0.33], [0.08, 0]], 20, V(-1, 0, 0), 0.7); m.xf = old; use(m, STEEL); bolts(m, Array.from({ length: 10 }, (_, i) => V(Math.cos(i * 0.628) * 0.3, 1.212, -0.3 + Math.sin(i * 0.628) * 0.3)), 0.012);
-  use(m, STEEL, V(0.4, 0.4, 0.42)); tube(m, [V(0, 1.21, -0.35), V(0, 1.45, -0.35)], 0.035); m.box(0, 1.5, -0.36, 0.05, 0.065, 0.2, 0.015); tube(m, [V(0, 1.505, -0.2), V(0, 1.53, 0.7)], 0.02, 10); tube(m, [V(0, 1.5, -0.18), V(0, 1.515, 0.3)], 0.034, 10); tube(m, [V(0, 1.527, 0.68), V(0, 1.53, 0.8)], 0.03, 10); for (const s of SIDES) tube(m, [V(s * 0.03, 1.5, -0.55), V(s * 0.05, 1.53, -0.64)], 0.012, 6); use(m, FLAT, V(0.36, 0.4, 0.27)); m.box(0.12, 1.46, -0.34, 0.07, 0.08, 0.1, 0.012);
+  if (!bare) { use(m, STEEL, V(0.4, 0.4, 0.42)); tube(m, [V(0, 1.21, -0.35), V(0, 1.45, -0.35)], 0.035); m.box(0, 1.5, -0.36, 0.05, 0.065, 0.2, 0.015); tube(m, [V(0, 1.505, -0.2), V(0, 1.53, 0.7)], 0.02, 10); tube(m, [V(0, 1.5, -0.18), V(0, 1.515, 0.3)], 0.034, 10); tube(m, [V(0, 1.527, 0.68), V(0, 1.53, 0.8)], 0.03, 10); for (const s of SIDES) tube(m, [V(s * 0.03, 1.5, -0.55), V(s * 0.05, 1.53, -0.64)], 0.012, 6); use(m, FLAT, V(0.36, 0.4, 0.27)); m.box(0.12, 1.46, -0.34, 0.07, 0.08, 0.1, 0.012); }
   for (const [z, y, r, l, c] of [[-1.2, 0.68, 0.14, 0.62, V(0.43, 0.41, 0.38)], [-1.56, 0.66, 0.13, 0.56, V(0.36, 0.39, 0.27)]] as [number, number, number, number, Vec3][]) { use(m, FLAT, c); m.skin(Array.from({ length: 17 }, (_, i) => { const a = (i / 16) * Math.PI * 2; return [-1, -0.99, -0.94, -0.62, -0.58, 0, 0.58, 0.62, 0.94, 0.99, 1].map((t, k) => { const q = r * [0.05, 0.7, 1, 1, 0.9, 1.03, 0.9, 1, 1, 0.7, 0.05][k]; return V(t * l, y + Math.cos(a) * q, z + Math.sin(a) * q); }); }), (p) => V(p[0] * 0.8, y, z), 0.3); use(m, PLASTIC); for (const x of [-0.6, 0.6]) { const o2 = m.xf; m.xf = (v) => o2(V(v[0] + x * l, v[1] + y, v[2] + z)); m.lathe([[-0.02, r * 0.93], [-0.02, r * 1.02], [0.02, r * 1.02], [0.02, r * 0.93]], 16, V(0, 0, 0), 0.6); m.xf = o2; } }
   use(m, RUSTY, DARK); m.box(0, 0.13, -2.09, 0.4, 0.13, 0.02, 0.01); plate(m, V(0, 0.34, -2.085), -1, "DUST"); use(m, STEEL, V(0.55, 0.53, 0.51)); tube(m, bend([V(-0.7, -0.04, -1.98), V(-0.78, -0.04, -2.16), V(0.78, -0.04, -2.16), V(0.7, -0.04, -1.98)], 0.1), 0.045, 10); exhaust(m, 0.45, -0.33, -1.44);
   // plough
   use(m, RUSTY, PLATE); slab(V(-1, 0.16, 2.28), V(1, 0.16, 2.28), V(1, -0.42, 2.46), V(-1, -0.42, 2.46), V(0, 0.3, 1), 0.02); use(m, STEEL, V(0.9, 0.86, 0.82)); m.box(0, -0.435, 2.475, 1.0, 0.03, 0.012, 0.006); use(m, STEEL, V(0.6, 0.58, 0.56)); tube(m, [V(-1.08, 0.17, 2.27), V(1.08, 0.17, 2.27)], 0.04, 10); use(m, RUSTY, DARK); tube(m, [V(-1.02, -0.12, 2.385), V(1.02, -0.12, 2.385)], 0.024); for (const x of [-0.62, -0.42, -0.22, 0.22, 0.42, 0.62]) m.box(x, -0.16, 2.44, 0.014, 0.32, 0.12, 0.006, [0.014, 0.03, -0.1]);
 }
 
-export default { wheelRadius: 0.53, plainBody, plainWheel, body, wheel } satisfies CarModel;
+/** The gun on its roof is only decoration. In modes with guns the real one takes its place. */
+const bare = { plainBody: () => plainBody(true), body: (m: Shape) => body(m, true) };
+export default { wheelRadius: 0.53, plainBody: () => plainBody(), plainWheel, body: (m: Shape) => body(m), wheel, bare } satisfies CarModel;

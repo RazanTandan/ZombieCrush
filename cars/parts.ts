@@ -12,6 +12,8 @@ export interface CarModel {
   plainBody(): Mesh; plainWheel(): Mesh;
   /** Detailed: parts made of the materials below. PAINT takes the player's colour. The outside of a wheel looks to +x. */
   body(m: Shape): void; wheel(m: Shape): void;
+  /** Only for a car with a gun that is decoration: its body without that gun, for modes where a real one stands there. */
+  bare?: { plainBody(): Mesh; body(m: Shape): void };
   /** Only for a car whose rear wheels look different. It changes nothing but the picture: every car stands and drives on the same four points. */
   rear?: { wheelRadius: number; plainWheel(): Mesh; wheel(m: Shape): void };
 }

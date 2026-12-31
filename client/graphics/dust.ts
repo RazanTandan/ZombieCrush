@@ -139,6 +139,21 @@ export class Dust {
     for (let i = 0; i < 16 * big; i++) this.add(p[0] + jit() * big, p[1] + (0.4 + Math.random()) * big, p[2] + jit() * big, v[0] * 0.6 + jit() * 9, 2 + Math.random() * 5, v[2] * 0.6 + jit() * 9,
       0.5 + Math.random() * 0.5, (0.14 + Math.random() * 0.22) * big * (this.rich ? 0.5 : 1), 0, 0.95, this.rich ? DARK : GOO, 15);
   }
+  /** A gun fires: a flame at the end of the barrel, and a little smoke. v: the speed of the car. */
+  flash(p: Vec3, way: Vec3, v: Vec3) {
+    this.smoke(add(p, [way[0] * 0.12, way[1] * 0.12, way[2] * 0.12]), v, 0.05, 0.42, 0.8, 1, FLAME, 0, FIRE);
+    if (this.rich || Math.random() < 0.3) this.smoke(p, [v[0] * 0.8 + way[0] * 3, v[1] * 0.5 + way[1] * 3, v[2] * 0.8 + way[2] * 3], 0.45, 0.16, 4, 0.16, GREY, 0.7);
+  }
+  /** A bullet hits the ground or something solid at p. */
+  strike(world: World, p: Vec3) {
+    const { col } = soil(world, p[0], p[2], p[1]), n = this.rich ? 3 : 1;
+    for (let i = 0; i < n; i++) this.add(p[0], p[1] + 0.06, p[2], jit() * 0.8, 1 + Math.random() * 1.4, jit() * 0.8, 0.45 + Math.random() * 0.35, 0.22, 3.2, 0.42, mix(col, PALE, 0.25), 0);
+    for (let i = 0; i < n * 2; i++) this.add(p[0], p[1] + 0.05, p[2], jit() * 3, 1.6 + Math.random() * 2.4, jit() * 3, 0.35 + Math.random() * 0.3, 0.05 + Math.random() * 0.06, 0, 0.95, [col[0] * 0.65, col[1] * 0.65, col[2] * 0.65], 14);
+  }
+  /** A bullet hits a zombie at p: a few dark drops that fly on with it. */
+  bleed(p: Vec3, way: Vec3, size: number) {
+    for (let i = 0; i < (this.rich ? 7 : 4); i++) { const k = 1 + Math.random() * 3; this.add(p[0], p[1], p[2], way[0] * k + jit() * 2.2, way[1] * k + 0.4 + Math.random() * 1.4, way[2] * k + jit() * 2.2, 0.35 + Math.random() * 0.3, (0.05 + Math.random() * 0.08) * Math.sqrt(size) * (this.rich ? 1 : 1.6), 0, 0.9, this.rich ? DARK : GOO, 13); }
+  }
   /** A low cloud of dust, where a body or a car hits the ground. Only on Medium and High. */
   puff(p: Vec3, v: Vec3, size: number, n: number) {
     if (this.rich) for (let i = 0; i < n; i++) {

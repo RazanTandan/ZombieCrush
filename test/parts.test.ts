@@ -1,4 +1,4 @@
-// Is every car, every type of zombie, every object and every mode complete, is it in its list, and does no other one use its id? npm test runs this first, so a mistake gets a clear message here instead of a strange error later.
+// Is every car, every type of zombie, every object, every weapon and every mode complete, is it in its list, and does no other one use its id? npm test runs this first, so a mistake gets a clear message here instead of a strange error later.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -11,6 +11,8 @@ import type { ObjectModel } from "../objects/parts";
 import { rng } from "../shared/math";
 import { COLOR_NAMES, MAX_PLAYERS } from "../shared/protocol";
 import { World } from "../shared/world";
+import type { WeaponInfo } from "../weapons/list";
+import type { WeaponModel } from "../weapons/parts";
 import type { ZombieInfo } from "../zombies/list";
 
 /** Shows all mistakes at once, one on each line, and nothing else. */
@@ -23,6 +25,14 @@ class Probe extends Shape {
   vert(...a: Parameters<Shape["vert"]>) { const q = this.xf(a[0]); this.r = Math.max(this.r, Math.hypot(q[1], q[2])); this.used.add(this.mat); this.broken ||= !q.every(Number.isFinite); return super.vert(...a); }
 }
 
+/** How high a simple model is at one place, seen from above. */
+function above({ pos }: Mesh, x: number, z: number) {
+  let top = -9; for (let i = 0; i < pos.length; i += 9) {
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = pos.slice(i, i + 9), all = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz), u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / all, v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / all;
+    if (all && u >= 0 && v >= 0 && u + v <= 1) top = Math.max(top, u * ay + v * by + (1 - u - v) * cy);
+  }
+  return top;
+}
 const state = (m: Mesh) => !m.pos.length ? "draws nothing" : m.pos.every(Number.isFinite) ? "" : "has a corner whose place is not a number";
 
 /** Looks at all folders in dir and returns the info.ts and model.ts of each. */
@@ -54,6 +64,9 @@ test("every car is complete, and no two share an id", async () => {
     for (const [n, s] of [["plainBody", state(plain)], ["plainWheel", state(round)], ["body", body.state], ["wheel", wheel.state]]) if (s) wrong.push(`${at}/model.ts: ${n} ${s}`);
     if (!body.used.has(PAINT) || !plain.col.some((v, i) => i % 4 === 3 && v > 0)) wrong.push(`${at}/model.ts: nobody can see the player's colour. Use PAINT in body, and paint 1 in plainBody.`);
     for (const [n, r] of [["plainWheel", Math.max(...round.pos.map((y, i) => (i % 3 === 1 ? Math.hypot(y, round.pos[i + 1]) : 0)))], ["wheel", wheel.r]] as const) if (Math.abs(r - wheelRadius) > 0.03) wrong.push(`${at}/model.ts: the radius of ${n} is ${r.toFixed(2)}, but wheelRadius is ${wheelRadius}. The car would float or sink into the ground.`);
+    const { roof } = info; if (!Array.isArray(roof) || roof.length !== 3 || !roof.every(Number.isFinite)) wrong.push(`${at}/info.ts has no roof. It is the place where a gun stands: roof: [to the left, up, to the front], in metres from the middle of the car.`);
+    else { const top = above(((model as CarModel).bare ?? (model as CarModel)).plainBody(), roof[0], roof[2]); if (!(Math.abs(top - roof[1]) < 0.12)) wrong.push(`${at}/info.ts: the gun would ${top > roof[1] ? "stand inside" : "float above"} the car. At that place the car is ${top.toFixed(2)} high, but roof says ${roof[1]}.`); }
+    const { bare } = model as CarModel; if (bare) { const fine = new Probe(); bare.body(fine); for (const [n, s] of [["plainBody", state(bare.plainBody())], ["body", fine.state]]) if (s) wrong.push(`${at}/model.ts: ${n} in bare ${s}`); }
     const { rear } = model as CarModel; if (rear) {
       const fine = new Probe(), low = rear.plainWheel(); rear.wheel(fine);
       for (const [n, r] of [["plainWheel", Math.max(...low.pos.map((y, i) => (i % 3 === 1 ? Math.hypot(y, low.pos[i + 1]) : 0)))], ["wheel", fine.r]] as const) if (!(Math.abs(r - rear.wheelRadius) <= 0.03)) wrong.push(`${at}/model.ts: the radius of ${n} in rear is ${r.toFixed(2)}, but its wheelRadius is ${rear.wheelRadius}. The rear wheels would float or sink into the ground.`);
@@ -89,13 +102,35 @@ test("every object is complete, stands somewhere, and no two share an id", async
   }));
 });
 
+test("every weapon is complete, and no two share an id", async () => {
+  const all = await parts("weapons", "WEAPONS");
+  report(all.flatMap(({ at, info, model }: { at: string; info: WeaponInfo; model: WeaponModel }) => {
+    const wrong = (["rate", "damage", "range", "near", "far", "magazine", "reload", "height", "barrel"] as const).filter((n) => !(info[n] > 0)).map((n) => `${at}/info.ts has no ${n}. It has to be a number above 0.`), has = (o: any, names: string[]) => names.every((n) => o?.[n] >= 0);
+    if (!info.name) wrong.push(`${at}/info.ts has no name`); if (!(info.spare >= 0)) wrong.push(`${at}/info.ts has no spare. It is how many more bullets the car carries.`);
+    for (const [n, names, why] of [["spread", ["0", "1"], "two numbers: the least and the most"], ["burst", ["calm", "wild", "rest"], "calm, wild and rest"], ["shake", ["bump", "drift", "most"], "bump, drift and most"]] as const) if (!has(info[n], [...names])) wrong.push(`${at}/info.ts: ${n} needs ${why}`);
+    if (!(info.tilt?.[0] < info.tilt?.[1])) wrong.push(`${at}/info.ts: tilt needs two numbers: how far the gun looks down, for example -38, and how far up`);
+    if (info.burst && !(info.burst.calm < info.burst.wild)) wrong.push(`${at}/info.ts: in burst, calm has to be lower than wild`);
+    if (!(info.near < info.range)) wrong.push(`${at}/info.ts: near has to be lower than range`); if (info.far > 1) wrong.push(`${at}/info.ts: far has to be 1 or less, because it is a part of the damage`);
+    if (info.rate > 20) wrong.push(`${at}/info.ts: rate can't be more than 20, because a car sends its position only 20 times a second`);
+    const none = missing(model, ["plainMount", "mount", "plainGun", "gun"]).map((n) => `${at}/model.ts has no ${n}`); if (none.length) return [...wrong, ...none];
+    const mount = new Probe(), gun = new Probe(), plain = model.plainGun(); model.mount(mount); model.gun(gun);
+    for (const [n, s] of [["plainMount", state(model.plainMount())], ["plainGun", state(plain)], ["mount", mount.state], ["gun", gun.state]]) if (s) wrong.push(`${at}/model.ts: ${n} ${s}`);
+    const end = Math.max(...plain.pos.filter((_, i) => i % 3 === 2)); if (Math.abs(end - info.barrel) > 0.15) wrong.push(`${at}: the barrel of plainGun ends ${end.toFixed(2)} in front of the joint, but barrel in info.ts is ${info.barrel}. The flash would be in the wrong place.`);
+    return wrong;
+  }));
+});
+
 test("every mode is complete and in the list", async () => {
-  const { MODES } = await import("../modes/list"), files = readdirSync("modes").filter((f) => f.endsWith(".ts") && f !== "list.ts").map((f) => f.slice(0, -3)), listed = [...readFileSync("modes/list.ts", "utf8").matchAll(/^import \w+ from "\.\/([^"/]+)"; MODES\.push/gm)].map((m) => m[1]);
+  const { MODES } = await import("../modes/list"), { WEAPONS } = await import("../weapons/list"), files = readdirSync("modes").filter((f) => f.endsWith(".ts") && f !== "list.ts").map((f) => f.slice(0, -3)), listed = [...readFileSync("modes/list.ts", "utf8").matchAll(/^import \w+ from "\.\/([^"/]+)"; MODES\.push/gm)].map((m) => m[1]);
   report([
     ...files.filter((f) => !listed.includes(f)).map((f) => `modes/${f}.ts is not in modes/list.ts. Add this line at the end of the list:  import ${f} from "./${f}"; MODES.push(${f});`),
     ...listed.flatMap((f, i) => (MODES[i]?.id === f ? [] : [`modes/${f}.ts says  id: "${MODES[i]?.id}"  but the file is called ${f}. They have to be the same.`])),
-    ...MODES.flatMap((m) => (["name", "text", "tip"] as const).filter((n) => !m[n]).map((n) => `modes/${m.id}.ts has no ${n}`)),
+    ...MODES.flatMap((m) => (["name", "text", "keys", "tip"] as const).filter((n) => !m[n]).map((n) => `modes/${m.id}.ts has no ${n}`)),
     ...MODES.filter((m) => Array.from({ length: MAX_PLAYERS }, (_, i) => [m.zombies(i + 1, false), m.zombies(i + 1, true)]).flat().some((n) => !(n > 0))).map((m) => `modes/${m.id}.ts: zombies has to give a number above 0 for 1 to ${MAX_PLAYERS} players`),
+    ...MODES.flatMap((m) => (!m.gun ? [] : [
+      ...(WEAPONS.some((w) => w.id === m.gun!.weapon) ? [] : [`modes/${m.id}.ts: there is no weapon "${m.gun.weapon}". Choose one of ${WEAPONS.map((w) => w.id).join(", ")}.`]),
+      ...(m.health ? [] : [`modes/${m.id}.ts has a gun but no health. Bullets need health to take away.`]), ...(m.gun.crates >= 0 && m.gun.back > 0 ? [] : [`modes/${m.id}.ts: gun needs crates and back`]),
+    ])),
   ]);
   if (MODES[0].id !== "normal") report(["modes/list.ts: Normal has to be the first mode, because a new room starts with it"]);
 });

@@ -10,6 +10,8 @@ export interface ModeInfo {
   name: string;
   /** What you do in it, in one short sentence. */
   text: string;
+  /** What the keys do. */
+  keys: string;
   /** How to play it, in one line below the keys. */
   tip: string;
   /** How many zombies there are at most. frenzy: it is the wild last part of a round. */
@@ -18,6 +20,8 @@ export interface ModeInfo {
   attacks?: AttackRules;
   /** Zombies have health and die when it is gone. Without this line one fast hit with a car is enough. How much each type has is in its info.ts. */
   health?: HealthRules;
+  /** Every car has a gun on its roof. The mouse aims it, R reloads, and T brings the car back to the road instead of R. Only in modes with health. */
+  gun?: GunRules;
   /** For hundreds of zombies: the server moves them 10 times a second instead of 20, as often as players hear about them, and sends them as a few bytes instead of text. That takes half the work and a third of the data. */
   huge?: boolean;
 }
@@ -32,6 +36,9 @@ export interface AttackRules {
   /** A new group appears at least near away from every car. In an attack it is at most far away from the one it goes for, and everyone who is closer than that joins in. */
   near: number; far: number;
 }
+
+/** weapon: the id of one from weapons/list.ts. crates: how many ammo crates stand on the island. back: seconds until one that was taken is there again. */
+export interface GunRules { weapon: string; crates: number; back: number }
 
 /** Speeds are in m/s, times in seconds. */
 export interface HealthRules {

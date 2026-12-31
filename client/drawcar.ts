@@ -6,8 +6,9 @@ import { add, lerp, mul, rotate, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import type { Camera } from "./camera";
 import { soil, type Dust } from "./graphics/dust";
-import { model, type Draw, type Renderer } from "./graphics/gl";
+import { model, type Draw, type Geo, type Renderer } from "./graphics/gl";
 import { CAR_MODELS } from "./graphics/models";
+import { PIECES } from "./graphics/pieces";
 import type { Ears } from "./sound/ears";
 
 /** One car at this moment. id: whose, -1 = the one behind the menu. type: the id of the car. roll: how far the wheels have turned. slide: 0 to 1. */
@@ -16,10 +17,13 @@ export interface Shown { id: number; type: string; p: Vec3; q: Quat; v: Vec3; st
 interface Wear { dirt: number; brake: number; hurt: number }
 
 export class CarDrawer {
-  private models; private wear = new Map<number, Wear>();
+  private models; private bare: Record<string, Geo>; private wear = new Map<number, Wear>();
+  /** Every car has a real gun in this mode. Dusti then comes without the one that is only decoration. */
+  armed = false;
 
   constructor(private world: World, private R: Renderer, private dust: Dust, private ears: Ears, private camera: Camera) {
     this.models = Object.fromEntries(CARS.map(({ id }) => { const c = CAR_MODELS[id]; const front = { geo: R.fromMesh(c.plainWheel()), r: c.wheelRadius }; return [id, { body: R.fromMesh(c.plainBody()), front, rear: c.rear ? { geo: R.fromMesh(c.rear.plainWheel()), r: c.rear.wheelRadius } : front }]; }));
+    this.bare = Object.fromEntries(CARS.filter(({ id }) => CAR_MODELS[id].bare).map(({ id }) => [id, R.fromMesh(PIECES[`${id} bare`].plain())]));
   }
 
   /** Everyone starts with a clean car on clean ground. */
@@ -36,8 +40,8 @@ export class CarDrawer {
   /** Adds a car and its wheels to the list of things to draw. */
   draw(list: Draw[], c: Shown, now: number, dt: number, pedal?: boolean) {
     const { world, dust, ears, R } = this, { id, type, p, q, v, steer, roll, slide, paint } = c, look = id < 0 ? { dirt: 0.2, brake: 0, hurt: 0 } : this.wearOf(c, dt, pedal);
-    const { body, front, rear } = this.models[carInfo(type).id], part = { type, dirt: look.dirt, brake: look.brake }, cam = this.camera.pos;
-    list.push({ geo: body, m: model(p, q), paint, car: { ...part, wheel: false, flip: false } });
+    const { body, front, rear } = this.models[carInfo(type).id], bare = this.armed ? this.bare[carInfo(type).id] : undefined, part = { type, dirt: look.dirt, brake: look.brake }, cam = this.camera.pos;
+    list.push({ geo: bare ?? body, m: model(p, q), paint, car: { ...part, wheel: false, flip: false, ...(bare ? { piece: `${carInfo(type).id} bare` } : {}) } });
     const feet: Vec3[] = []; let down = false;
     WHEELS.forEach((_, i) => {
       const { geo, r } = i > 1 ? rear : front, w = castWheel(world, p, q, i), at = add(w.mount, mul(w.up, -(w.t - r)));

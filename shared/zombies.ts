@@ -11,6 +11,7 @@ export const MAX_HOLD = 4;      // total weight that can hang on one car
 export const GRAB_SPEED = 5.5;  // m/s (20 km/h): slower than this and they can grab you
 export const SEE = 150;         // players are only told about zombies this close
 export const RAM_AGAIN = 900;   // in modes with health: ms after a hit with a car until the next one counts. Otherwise driving over somebody once would be ten hits.
+export const CAR_DELAY = 110;   // the same for friends' cars, and for the zombies on them
 export const ZOMBIE_DELAY = 180; // zombies are shown this many ms in the past, so they move smoothly
 
 /** Where zombies hang on, in the car's own axes: [x, z]. */
