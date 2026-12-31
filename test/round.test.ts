@@ -43,6 +43,21 @@ test("start, hunt, drop out, come back, finish, rematch", async () => {
   bots.forEach((b) => b.leave());
 });
 
+test("the host chooses the mode, everyone sees it, and nobody else can change it", async () => {
+  const host = await player("Host").join(), ann = await player("Ann").join(host.code), all = [host, ann], sees = (mode: string, mins: number) => () => all.every((b) => b.round.mode === mode && b.round.mins === mins);
+  assert.ok(sees("normal", 5)(), "a new room starts with Normal, 5 minutes");
+  host.send({ t: "choose", mode: "battlefield", mins: 10 }); await until("everyone sees the choice", sees("battlefield", 10), 500); assert.equal(host.round.phase, "lobby");
+  ann.send({ t: "choose", mode: "normal", mins: 5 }); ann.send({ t: "start", mode: "normal", mins: 5 }); host.send({ t: "choose", mode: "chess", mins: 5 }); host.send({ t: "start", mode: "chess", mins: 5 }); host.send({ t: "choose", mode: 0, mins: 5 }); host.send({ t: "choose", mode: "normal", mins: 7 }); await wait(200);
+  assert.ok(sees("battlefield", 10)() && host.round.phase === "lobby", "not by a guest, and nothing that doesn't exist");
+  const bob = await player("Bob").join(host.code); all.push(bob); assert.ok(sees("battlefield", 10)(), "someone who joins later sees it, too");
+  host.send({ t: "start", mode: "battlefield", mins: 10 }); await until("play", () => all.every((b) => b.round.phase === "play"), 5000); assert.ok(sees("battlefield", 10)());
+  host.send({ t: "choose", mode: "normal", mins: 5 }); await wait(200); assert.ok(sees("battlefield", 10)(), "not in the middle of a round");
+  await until("the end", () => all.every((b) => b.round.phase === "over"), 27000);
+  host.send({ t: "choose", mode: "normal", mins: 5 }); await until("a new choice after the round", sees("normal", 5), 500); assert.equal(ann.round.results.length, 3, "the winner screen stays");
+  host.send({ t: "start", mins: 5 }); await until("a rematch, started by a browser that knows no modes", () => ann.round.phase === "countdown" && ann.round.mode === "normal", 500);
+  all.forEach((b) => b.leave());
+});
+
 test("a fake speed or an old connection wins nothing", async () => {
   const a = await player("A").join(); a.parked = true; a.send({ t: "start", mins: 5 });
   await until("play", () => a.round.phase === "play", 5000);

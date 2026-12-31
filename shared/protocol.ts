@@ -8,9 +8,9 @@ export type ColorName = (typeof COLOR_NAMES)[number];
 export type Wire = number[];
 /** car: the id of a car from cars/list.ts */
 export interface Player { id: number; name: string; color: number; car: string; slot: number; kills: number }
-/** until: server time when this phase ends. frenzy: length of the wild last part, in ms. */
+/** until: server time when this phase ends. mode (an id from modes/list.ts) and mins: what is played now, or what the host has chosen for the next round. frenzy: length of the wild last part, in ms. */
 export interface Round {
-  phase: "lobby" | "countdown" | "play" | "over"; until: number; mins: number; frenzy: number; host: number;
+  phase: "lobby" | "countdown" | "play" | "over"; until: number; mode: string; mins: number; frenzy: number; host: number;
   results?: Pick<Player, "id" | "name" | "color" | "kills">[];
 }
 export const LENGTHS = [5, 10];
@@ -20,7 +20,8 @@ export type ToServer =
   | { t: "join"; code: string; name: string; color: number; car: string; key: string; rejoin?: boolean }
   /** seen: the server time of the zombies on this player's screen */
   | { t: "s"; s: Wire; seen: number; reset?: boolean }
-  | { t: "start"; mins: number }
+  /** the host chooses in the start panel, and everyone sees it. The same again when the round starts. */
+  | { t: "choose" | "start"; mode: string; mins: number }
   | { t: "ping"; at: number };
 export type ToClient =
   | { t: "welcome"; id: number; code: string; players: Player[] }

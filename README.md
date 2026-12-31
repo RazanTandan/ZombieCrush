@@ -1,7 +1,7 @@
 # Zombie Crush
 
 A multiplayer car game for 2 to 6 friends, played in the browser.
-Crush the most zombies before the timer ends. The player who made the room picks 5 or 10 minutes and starts the round.
+Crush the most zombies before the timer ends. The player who made the room picks the mode and 5 or 10 minutes, and starts the round.
 
 ## Play on this computer
 You need [Node.js](https://nodejs.org) 22 or newer. In this folder, run:
@@ -48,6 +48,7 @@ The game picks the best level for your computer by itself. You can choose Low, M
 
 ## Where things are
 - `cars/`, `zombies/` and `objects/`: one folder for each car, each type of zombie and each thing on the island
+- `modes/`: one file for each mode with its rules
 - `zombies/giant/info.ts` and the others: how fast each type is and how many kills it counts as. `server/horde.ts`: what zombies do
 - `shared/world.ts` the island, `shared/car.ts` how the car drives (tuning numbers at the top)
 - `client/` graphics, sounds, controls and screens, `server/` rooms, rounds and position checks

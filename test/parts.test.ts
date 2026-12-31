@@ -1,4 +1,4 @@
-// Is every car, every type of zombie and every object complete, is it in its list, and does no other one use its id? npm test runs this first, so a mistake gets a clear message here instead of a strange error later.
+// Is every car, every type of zombie, every object and every mode complete, is it in its list, and does no other one use its id? npm test runs this first, so a mistake gets a clear message here instead of a strange error later.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -9,7 +9,7 @@ import { VOICES } from "../client/sound/files";
 import type { ObjectInfo } from "../objects/list";
 import type { ObjectModel } from "../objects/parts";
 import { rng } from "../shared/math";
-import { COLOR_NAMES } from "../shared/protocol";
+import { COLOR_NAMES, MAX_PLAYERS } from "../shared/protocol";
 import { World } from "../shared/world";
 import type { ZombieInfo } from "../zombies/list";
 
@@ -86,6 +86,17 @@ test("every object is complete, stands somewhere, and no two share an id", async
     if (!world.props.some((p) => p.type === f)) wrong.push(`${at} stands nowhere on the island. Say where at the end of scatter() in shared/world.ts.`);
     return wrong;
   }));
+});
+
+test("every mode is complete and in the list", async () => {
+  const { MODES } = await import("../modes/list"), files = readdirSync("modes").filter((f) => f.endsWith(".ts") && f !== "list.ts").map((f) => f.slice(0, -3)), listed = [...readFileSync("modes/list.ts", "utf8").matchAll(/^import \w+ from "\.\/([^"/]+)"; MODES\.push/gm)].map((m) => m[1]);
+  report([
+    ...files.filter((f) => !listed.includes(f)).map((f) => `modes/${f}.ts is not in modes/list.ts. Add this line at the end of the list:  import ${f} from "./${f}"; MODES.push(${f});`),
+    ...listed.flatMap((f, i) => (MODES[i]?.id === f ? [] : [`modes/${f}.ts says  id: "${MODES[i]?.id}"  but the file is called ${f}. They have to be the same.`])),
+    ...MODES.flatMap((m) => (["name", "text"] as const).filter((n) => !m[n]).map((n) => `modes/${m.id}.ts has no ${n}`)),
+    ...MODES.filter((m) => Array.from({ length: MAX_PLAYERS }, (_, i) => [m.zombies(i + 1, false), m.zombies(i + 1, true)]).flat().some((n) => !(n > 0))).map((m) => `modes/${m.id}.ts: zombies has to give a number above 0 for 1 to ${MAX_PLAYERS} players`),
+  ]);
+  if (MODES[0].id !== "normal") report(["modes/list.ts: Normal has to be the first mode, because a new room starts with it"]);
 });
 
 test("the server never loads drawing code", async () => {

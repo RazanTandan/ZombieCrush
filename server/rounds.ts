@@ -1,4 +1,5 @@
-// Rounds: the countdown, the timer, how many zombies there are, the kills and the winner. What zombies do is in horde.ts.
+// Rounds: the choice of the host, the countdown, the timer, the kills and the winner. The rules of each mode are in modes/. What zombies do is in horde.ts.
+import { modeInfo, MODES } from "../modes/list";
 import { LENGTHS } from "../shared/protocol";
 import type { Vec3 } from "../shared/math";
 import { hidingSpots, Horde } from "./horde";
@@ -7,11 +8,17 @@ import { all, list, tellRound, world, type Conn, type Room } from "./rooms";
 const COUNTDOWN = 3500, TEST_SECONDS = Number(process.env.ZC_ROUND_SECONDS) || 0, TEST_ZOMBIES = Number(process.env.ZC_ZOMBIES) || 1; // short, crowded rounds for the tests
 const spots = hidingSpots(world);
 
+/** What the next round will be. Only the host decides, and only between rounds. Says no by returning false. */
+export function choose(room: Room, by: Conn, mode: unknown, mins: number) {
+  const { round } = room, known = mode === undefined || MODES.some((m) => m.id === mode); // no mode: a browser with an older version of the game
+  if (by.id !== round.host || !known || !LENGTHS.includes(mins) || (round.phase !== "lobby" && round.phase !== "over")) return false;
+  room.round = { ...round, mode: (mode as string) ?? round.mode, mins }; return true;
+}
 /** The host wants to start, or wants a rematch. */
-export function start(room: Room, by: Conn, mins: number) {
-  if (by.id !== room.round.host || !LENGTHS.includes(mins) || (room.round.phase !== "lobby" && room.round.phase !== "over")) return;
+export function start(room: Room, by: Conn, mode: unknown, mins: number) {
+  if (!choose(room, by, mode, mins)) return;
   const now = Date.now();
-  room.round = { ...room.round, phase: "countdown", until: now + COUNTDOWN, mins, frenzy: 0, results: undefined };
+  room.round = { ...room.round, phase: "countdown", until: now + COUNTDOWN, frenzy: 0, results: undefined };
   room.kept.clear(); room.horde = undefined;
   for (const c of room.conns.values()) { c.kills = 0; c.freeReset = true; }
   all(room, { t: "players", players: list(room) }); tellRound(room);
@@ -31,10 +38,10 @@ export function advance(room: Room, now: number) {
     tellRound(room);
   }
 }
-/** Moves the zombies on by dt seconds. More players get more zombies, and in the wild last part there are half as many again. */
+/** Moves the zombies on by dt seconds. How many there are is up to the mode. */
 export function hunt(room: Room, drivers: Conn[], now: number, dt: number) {
   const { horde, round } = room; if (!horde || !drivers.length) return;
-  const frenzy = round.until - now < round.frenzy, target = (34 + 6 * drivers.length) * (frenzy ? 1.5 : 1) * TEST_ZOMBIES;
+  const frenzy = round.until - now < round.frenzy, target = modeInfo(round.mode).zombies(drivers.length, frenzy) * TEST_ZOMBIES;
   horde.tick(now, dt, drivers, target, frenzy);
   for (const kind of horde.arrived) all(room, { t: "rare", kind: kind.id });
 }

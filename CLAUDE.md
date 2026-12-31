@@ -21,6 +21,37 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 - Runner zombies (red shirt) that dodge. A rare giant worth 20 kills (5 at first, the owner changed it on 31 December 2026; the number is `worth` in `zombies/giant/info.ts`) that needs 60 km/h, or 36 km/h once it is down.
 - Final minute: more zombies, and faster ones.
 
+## Battlefield mode (asked for by the owner on 31 December 2026, being built on the branch `battlefield`)
+A second mode: a gun on every car against a huge horde. Most kills wins. The game from before is **Normal mode and must stay exactly the same**: `test/normal.test.ts` compares two minutes of it with a recording from before. Never change those values unless the owner wants Normal changed.
+
+**How we work on it:** one part at a time. After each part run `npm test` and `npm run check`, show the owner, and wait for the OK. Commit only what the owner has approved. Don't push without asking.
+1. **Built and approved:** modes folder and mode choice
+2. Three times the zombies, plain, with measurements
+3. Health, ramming damage and headshots
+4. Gun: aiming, firing, magazine, reload and ammo crates
+5. Friends' guns, kills, assists and winner screen
+6. Realistic look and zombie reactions
+7. Gun sound
+8. Final balance and speed, and the guides (also how to add a weapon)
+
+**What the owner wants:**
+- **Rules** of each mode in its own file in `modes/`. The code asks the mode for its rules (`modeInfo(round.mode)`) and never which mode it is.
+- **Zombies:** 3 times Normal: up to 210 with 6 players, 315 in the final minute. In groups from several directions, from hiding places, never right beside a player. Quiet moments and big attacks. If Render can't do 315, say which number works, never lower it silently.
+- **Health** is double the base value, which goes into each zombie's `info.ts`: runner 70, walker 100, giant 1500. Headshots do double damage. A leg hit slows a walker or runner for 2 seconds. Damage shows on the body (stagger, limp, dark stains). The giant slows down below half and charges below a quarter. A small health bar only above giants and the zombie I aim at.
+- **Ramming:** a small bump knocks down, 36 km/h does about 100, 70 km/h or more about 200. A giant takes little of it and stops much of the car.
+- **Gun:** `weapons/machinegun/` with `info.ts` and `model.ts`. 10 shots a second, 25 damage, 120 metres, less damage beyond 70. Magazine 100, reload 4 seconds, 400 spare. 5 ammo crates in risky places, back after 45 seconds, on the minimap. Long bursts spread more, bumps and drifting shake the aim a little. Hills, houses, trees and rocks stop bullets. Friends are not hurt.
+- **Keys here only:** mouse aims, left fires, right zooms, R reloads, T is respawn. A click locks the mouse, Esc frees it.
+- **Look:** a real gun on every car (Dusti's too, but in Normal its decorative one stays), tracers, shells, belt, flash, visible reload. Dark splatter only, no gore. Clean screen.
+- **Sound:** a fourth one, GUN, with its own slider: only firing, reloading and an empty click. Free recordings, first on the `?sounds` page, in the game only after the owner's OK.
+- **Fair:** the server decides fire rate, ammo, reload, hits, damage and kills, and judges shots as the player saw them. Most damage gets the kill, other helpers an assist. Shots travel with the position messages.
+
+**Suggested by Claude, the owner has not answered yet (ask before building):** no headshot bonus on the giant, because 60 headshots would kill it with less than one magazine; and your own gun can't hit zombies that hang on your car, only a friend's can.
+
+**Limits found before starting:**
+- Render's free plan gives a tenth of a processor: about 5 ms for each of the 20 ticks a second, for everything. So aim for under 2 ms on the owner's PC. Today's code needs 0.5 ms for 315 zombies there.
+- Render's free plan includes 5 GB of data a month, then it stops the game. At 40 KB a second for each player that is about 35 full 10-minute rounds, so aim for under 20.
+- At most 160 zombies are drawn on Low (`MAX_CROWD` in `client/crowd.ts`) and 170 on Medium and High (`MAX` in `client/graphics/undead.ts`): raise both in part 2.
+
 ## Cars (asked for by the owner)
 - Five to choose from in the menu: Old Buggy, **Sanku ko Gadi** (modelled on a Maxus eTerron 9), **Dusti** (armoured wasteland car) **Toyota Hilux** and **Ghost** (both added on 31 December 2026). The names are the owner's: keep the spelling.
 - They drive and hit exactly the same. The gun on Dusti's roof is only decoration until stage 3.
@@ -128,7 +159,7 @@ The owner listened to the Hilux ("perfect"), and approved the other cars, the zo
 `npx tsx test/sounds.ts [folder] [part of a scene's name]` after `npm run build` plays every scene silently and measures errors, clipping and loudness (10 seconds). With a folder it also writes WAV files. Measured last: no clipping, highest value about 0.3 of 1 in the crowded final minute, own cars -22 to -29 dB on average, zombies close by about -24, the island about -54 to -58.
 
 ## Proposed details (suggested to the owner, not individually confirmed: check before building)
-- Guns only slow zombies down. Only crushing them with the car scores a kill.
+- Guns only slow zombies down. Only crushing them with the car scores a kill. (Not in Battlefield mode: there bullets kill.)
 - Respawn after 5 seconds, away from other players, with a short shield.
 - Side hits do more ramming damage than head-on hits. The gun is weak and overheats.
 - Pickups: rockets, mines and oil slicks, in risky spots.
@@ -136,7 +167,7 @@ The owner listened to the Hilux ("perfect"), and approved the other cars, the zo
 ## Stages
 1. **Built:** island, one drivable car, rooms, multiplayer, minimap. It opens and runs on the owner's PC, but the owner has not said how the driving feels.
 2. **Built:** zombies, kill counting, round timer, winner screen, rematch. The owner has not played it yet.
-3. **Next, after testing with friends on Render:** car combat: damage, wrecks and respawning, mounted gun, pickups. Weapons get a folder `weapons/` like `cars/` (see "How the code works").
+3. **Battlefield mode is being built first** (see above). Then, after testing with friends on Render: car combat: damage, wrecks and respawning, mounted gun, pickups. Weapons get a folder `weapons/` like `cars/` (see "How the code works").
 4. Polish. (The sounds were built earlier, as step 10.)
 
 Put it on Render and test with friends after stage 2, before weapons.
@@ -158,13 +189,15 @@ Split into small parts on 31 December 2026, because the owner wants friends to a
 - Where objects stand is in `scatter()` in `shared/world.ts`. It is one chain of random numbers, so something new goes at the very end, with random numbers of its own. Otherwise the whole island changes.
 - **Weapons (stage 3)** get a folder `weapons/` of the same kind. It doesn't exist yet: no empty folders.
 
+**`modes/`**: one file for each mode with its rules, and `list.ts`, which explains them. The host's choice is in `round.mode` and `round.mins`: `choose()` in `server/rounds.ts` checks it and tells everyone at once.
+
 **`shared/`**, for the browser and the server:
 - `world.ts`: the island, made from a fixed seed, so server and players all get the same map. Ground height for physics and drawing comes from the same grid. Changing it moves roads, props and spawn points for everyone.
 - `car.ts`: car physics at a fixed 120 steps a second. Tuning numbers are at the top (`FEEL`, see "Driving and drifting").
 - `protocol.ts`: every message between browser and server.
 - `zombies.ts`: the rules for hits and grabbing. The numbers of each type are in `zombies/`.
 
-**`server/`**: `index.ts` only connects the parts: what a message does, and what happens 20 times a second (all cars 20 times, nearby zombies 10 times). `web.ts`: the page and the port. `rooms.ts`: joining, dropping out, coming back, the host. `rounds.ts`: countdown, timer, how many zombies, kills, winner. `checks.ts`: is this position possible? `horde.ts`: what zombies do: hiding places, chasing, grabbing, dodging, hits.
+**`server/`**: `index.ts` only connects the parts: what a message does, and what happens 20 times a second (all cars 20 times, nearby zombies 10 times). `web.ts`: the page and the port. `rooms.ts`: joining, dropping out, coming back, the host. `rounds.ts`: the host's choice, countdown, timer, kills, winner. `checks.ts`: is this position possible? `horde.ts`: what zombies do: hiding places, chasing, grabbing, dodging, hits.
 
 **`client/`**: `main.ts` only makes the parts and connects them. `loop.ts`: what happens for every picture. `menu.ts`, `controls.ts`, `camera.ts`, `minimap.ts`, `nametags.ts` and `round.ts` (start panel, timer, scores, winner screen) are what their names say. `mycar.ts`: the player's own car. `drawcar.ts`: puts any car into the picture, with its dirt, brake lights, smoke and sound. `net.ts`: connection and smoothing. `crowd.ts`: zombies on screen: smooth playback, and crushed bodies (`bodies` for Low, `dolls` with a real tumble for Medium and High). `page.ts`: two small helpers.
 

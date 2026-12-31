@@ -2,8 +2,8 @@
 import { WebSocketServer, type WebSocket } from "ws";
 import { SEND_HZ, type ToClient, type Wire } from "../shared/protocol";
 import { move } from "./checks";
-import { drop, join, rooms, send, sweep } from "./rooms";
-import { advance, hunt, score, start } from "./rounds";
+import { drop, join, rooms, send, sweep, tellRound } from "./rooms";
+import { advance, choose, hunt, score, start } from "./rounds";
 import { http, open } from "./web";
 
 // ---------- every player ----------
@@ -24,7 +24,8 @@ wss.on("connection", (ws: WebSocket) => {
     if (!my) { my = join(ws, m); return; }
     const { room, me } = my;
     if (m.t === "s") { const from = move(room, me, m.s, m.reset === true, now); if (from) score(room, me, from, m.seen, now); }
-    else if (m.t === "start") start(room, me, m.mins);
+    else if (m.t === "choose") { if (choose(room, me, m.mode, m.mins)) tellRound(room); }
+    else if (m.t === "start") start(room, me, m.mode, m.mins);
   });
   ws.on("close", () => { clearInterval(beat); if (my) drop(my.room, my.me); });
 });

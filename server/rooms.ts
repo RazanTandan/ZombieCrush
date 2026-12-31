@@ -2,6 +2,7 @@
 import { randomInt } from "node:crypto";
 import type { WebSocket } from "ws";
 import { carInfo } from "../cars/list";
+import { MODES } from "../modes/list";
 import { COLORS, LENGTHS, MAX_PLAYERS, NAME_MAX, type Player, type Round, type ToClient, type Wire } from "../shared/protocol";
 import { World } from "../shared/world";
 import type { CarView, Horde } from "./horde";
@@ -30,7 +31,7 @@ function newCode() {
   return c;
 }
 function newRoom(code: string) {
-  const room: Room = { code, conns: new Map(), emptySince: 0, round: { phase: "lobby", until: 0, mins: LENGTHS[0], frenzy: 0, host: 0 }, kept: new Map(), tick: 0, last: Date.now() };
+  const room: Room = { code, conns: new Map(), emptySince: 0, round: { phase: "lobby", until: 0, mode: MODES[0].id, mins: LENGTHS[0], frenzy: 0, host: 0 }, kept: new Map(), tick: 0, last: Date.now() };
   rooms.set(code, room); return room;
 }
 /** Closes a room when nobody has been in it for two minutes. */

@@ -1,5 +1,6 @@
 // Connection to the server, plus smooth playback of the other players' cars.
 import { add, lerp, mul, nlerp, type Quat, type Vec3 } from "../shared/math";
+import { MODES } from "../modes/list";
 import { fastest } from "../shared/car";
 import { unpack, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
 import { Crowd } from "./crowd";
@@ -53,7 +54,7 @@ function tabKey() {
 }
 
 export class Net {
-  crowd = new Crowd(); round: Round = { phase: "lobby", until: 0, mins: 5, frenzy: 0, host: 0 }; private key = tabKey();
+  crowd = new Crowd(); round: Round = { phase: "lobby", until: 0, mode: MODES[0].id, mins: 5, frenzy: 0, host: 0 }; private key = tabKey();
   onRound = (_was: Round["phase"]) => {}; onHit = (_: { z: number; kind: string; by: number; kills: number }) => {}; onRare = (_kind: string) => {};
   ws?: WebSocket; id = 0; code = ""; players: Player[] = []; remotes = new Map<number, Remote>();
   ping = 0; private offset: number | null = null; private who = { name: "", color: 0, car: "" }; private tries = 0;

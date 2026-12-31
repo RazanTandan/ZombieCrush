@@ -28,7 +28,7 @@ To see a change: press Ctrl+C in the terminal, run `npm run play` again, and rel
 
 Two commands check your work:
 
-- `npm test` checks that every car, zombie and object is complete. Then it tests the game and plays a short round. It takes about a minute.
+- `npm test` checks that every car, zombie and object is complete. Then it tests the game and plays a short round. It takes about a minute. `test/normal.test.ts` plays Normal mode and compares it with a recording: if it fails, your change does more than you wanted.
 - `npm run check` finds typing mistakes, such as a wrong name.
 
 ## 2. What each folder does
@@ -38,6 +38,7 @@ Two commands check your work:
 | `cars/` | One folder for each car. `list.ts` is the list of all cars. `parts.ts` has the drawing tools they share. |
 | `zombies/` | One folder for each type of zombie, and their `list.ts`. |
 | `objects/` | One folder for each thing that stands on the island: trees, rocks, houses and wrecks. Also a `list.ts` and a `parts.ts`. |
+| `modes/` | One file for each mode of the game with its rules, and their `list.ts`. Ask the owner before you change one: Normal has to stay as it is. |
 | `client/` | What runs in the browser: menu, controls, camera, minimap, name tags, your own car. `main.ts` only connects them. |
 | `client/graphics/` | Everything that draws: ground, sky, sea, light, cars, zombies, dust. |
 | `client/sound/` | Everything you hear. |

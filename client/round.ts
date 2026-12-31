@@ -1,29 +1,33 @@
 // Everything about the round on screen: start panel, timer, scores and the winner screen.
-import { COLORS, LENGTHS } from "../shared/protocol";
+import { modeInfo, MODES } from "../modes/list";
+import { COLORS, LENGTHS, type Round } from "../shared/protocol";
 import type { Net } from "./net";
 import { $ } from "./page";
 
 const el = (tag: string, cls = "", text = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 
 export class RoundUi {
-  private mins = LENGTHS[0]; private shownFrenzy = false; private lastCount = 0; private noteTimer = 0;
+  private shownFrenzy = false; private lastCount = 0; private noteTimer = 0;
   constructor(private net: Net) {
-    for (const m of LENGTHS) {
-      const b = el("button", "btn", `${m} minutes`) as HTMLButtonElement; b.type = "button";
-      b.onclick = () => { this.mins = m; this.paintLengths(); b.blur(); };
-      $("lengths").append(b);
-    }
-    $("go").onclick = () => { net.send({ t: "start", mins: this.mins }); $("go").blur(); };
-    this.paintLengths();
+    const button = (box: string, text: string, picked: Partial<Round>) => {
+      const b = el("button", "btn", text) as HTMLButtonElement; b.type = "button";
+      b.onclick = () => { const { mode, mins } = net.round = { ...net.round, ...picked }; net.send({ t: "choose", mode, mins }); this.panel(); b.blur(); }; // shown at once here, and a moment later to everyone
+      $(box).append(b);
+    };
+    for (const m of MODES) button("modes", m.name, { mode: m.id });
+    for (const m of LENGTHS) button("lengths", `${m} minutes`, { mins: m });
+    $("go").onclick = () => { const { mode, mins } = net.round; net.send({ t: "start", mode, mins }); $("go").blur(); };
   }
-  private paintLengths() { [...$("lengths").children].forEach((b, i) => b.setAttribute("aria-pressed", String(LENGTHS[i] === this.mins))); }
+
+  /** What the host has chosen, such as "Normal, 5 minutes". */
+  private plan() { const { mode, mins } = this.net.round; return `${modeInfo(mode).name}, ${mins} minutes`; }
 
   /** Players with the most kills. Nobody leads at zero. */
   leaders() { const top = Math.max(0, ...this.net.players.map((p) => p.kills)); return new Set(top ? this.net.players.filter((p) => p.kills === top).map((p) => p.id) : []); }
 
   players() {
     const { net } = this, lead = this.leaders(), showKills = net.round.phase === "play" || net.round.phase === "over";
-    $("roomcode").textContent = net.code;
+    $("roomcode").textContent = net.code; $("mode").textContent = this.plan();
     $("players").replaceChildren(...[...net.players].sort((a, b) => b.kills - a.kills).map((p) => {
       const li = el("li"), dot = el("i"); dot.style.background = COLORS[p.color];
       li.append(dot, el("span", "", p.name + (p.id === net.id ? " (you)" : "")));
@@ -52,7 +56,10 @@ export class RoundUi {
       li.append(el("em", "", String(1 + res.filter((q) => q.kills > p.kills).length)), dot, el("span", "", p.name + (p.id === net.id ? " (you)" : "")), el("b", "", String(p.kills)));
       return li;
     }));
-    $("hostrow").hidden = !host; $("go").textContent = over ? "Rematch" : "Start round";
+    [...$("modes").children].forEach((b, i) => b.setAttribute("aria-pressed", String(MODES[i].id === modeInfo(r.mode).id)));
+    [...$("lengths").children].forEach((b, i) => b.setAttribute("aria-pressed", String(LENGTHS[i] === r.mins)));
+    $("modetext").textContent = `${host ? "" : `${this.plan()}. `}${modeInfo(r.mode).text}`; // the host sees the choice on the buttons
+    $("modes").hidden = $("hostrow").hidden = !host; $("go").textContent = over ? "Rematch" : "Start round";
     $("wait").hidden = host;
     $("wait").textContent = `Waiting for ${net.players.find((p) => p.id === r.host)?.name ?? "the host"} to start${over ? " a rematch" : ""}.`;
   }
