@@ -17,7 +17,7 @@ export interface CarInfo {
 }
 /** An engine that burns fuel. It only decides how the car sounds and smokes. */
 export interface Engine {
-  /** Which engine it sounds like. "hilux" is a recording (sounds/hilux.mp3). "buggy", an old petrol engine, and "truck", a heavy diesel, are made in code until they get theirs. */
+  /** Which engine it sounds like. "buggy": a small, rough petrol engine. "truck": a heavy diesel. "hilux": a pickup diesel. The recordings are in sounds/. */
   sound: "hilux" | "buggy" | "truck";
   /** A diesel smokes a little more. */
   diesel?: boolean;

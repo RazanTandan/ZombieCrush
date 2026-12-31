@@ -1,16 +1,18 @@
 // The mixer: plays the sounds, puts them left, right, near and far, and keeps everything below the point where speakers distort.
 import { clamp, type Vec3 } from "../../shared/math";
 import { EnginePlayer, type Turn } from "./engine";
-import { load, type Clip, type Group } from "./files";
-import type { SoundName } from "./recipes";
+import { load, type Clip, type Group, type VoiceName } from "./files";
+import type { SoundName as Made } from "./recipes";
 import { LEVEL, RATE } from "./tone";
 
 declare const MAKER: string; // the program of maker.ts, filled in by the build
 export const BUSES = ["car", "zombie", "island"] as const;
 export type Bus = (typeof BUSES)[number];
+export type SoundName = Made | VoiceName;
 export const MOST = 32; // sounds at once
+export const CROWD = 6; // zombie voices at once
 /** The volume sliders. at: where they stand at first, 0 to 1. gain: how much of the group gets through there. bend: how fast that changes when the slider moves. */
-export const START: Record<Bus, { at: number; gain: number; bend: number }> = { car: { at: 0.6, gain: 0.71, bend: 2 }, zombie: { at: 0.5, gain: 0.0165, bend: 2.5 }, island: { at: 0.4, gain: 0.16, bend: 1.6 } };
+export const START: Record<Bus, { at: number; gain: number; bend: number }> = { car: { at: 0.6, gain: 0.71, bend: 2 }, zombie: { at: 0.5, gain: 0.3, bend: 2 }, island: { at: 0.4, gain: 0.16, bend: 1.6 } };
 /** How much of a group gets through with its slider at v. */
 export const share = (b: Bus, v: number) => START[b].gain * (v / START[b].at) ** START[b].bend;
 const FAINT = 0.0018; // quieter than this nobody hears it next to an engine
@@ -47,7 +49,7 @@ export class Sound {
 
   /** Loads and makes all sounds in the background. Nothing can be heard yet. */
   make() {
-    const files = load((g, clips) => this.files.set(g, clips));
+    const files = load((g, clips) => { if (clips[0].hz) this.files.set(g, clips); else for (const { name, at, long, buffer } of clips) this.add(name, this.bank.get(name)?.length ?? 0, buffer.getChannelData(0).slice(Math.round(at * RATE), Math.round((at + long) * RATE))); });
     try {
       const url = URL.createObjectURL(new Blob([MAKER], { type: "text/javascript" })), w = new Worker(url);
       w.onmessage = ({ data }) => { if (data) return this.add(data.name, data.version, data.w); w.terminate(); URL.revokeObjectURL(url); files.then(() => { this.made = true; this.onMade(); }); };
@@ -108,8 +110,9 @@ export class Sound {
     const buffer = list[o.version ?? this.shuffle.pick(name, list.length)]; if (!buffer) return;
     const where = o.at && arrive(this.ear, o.at, o.near ?? 8, o.far ?? 150), heard = power(o.loud) * (where?.loud ?? 1); if (heard * share(o.bus, 1) < FAINT) return; // not to be heard, even with the slider all the way up
     for (const v of this.voices) if (ctx.currentTime >= v.end) this.voices.delete(v);
-    if (this.voices.size >= MOST) { // too many: the quietest has to go
-      let least: Voice | undefined, rank = heard * (o.keep || key ? 8 : 1); for (const v of this.voices) { const r = v.heard * (v.keep || v.key ? 8 : 1); if (r < rank) { rank = r; least = v; } }
+    const all = [...this.voices], horde = all.filter((v) => v.bus === "zombie"), rivals = all.length >= MOST ? all : o.bus === "zombie" && horde.length >= CROWD ? horde : undefined;
+    if (rivals) { // too many: the quietest has to go
+      let least: Voice | undefined, rank = heard * (o.keep || key ? 8 : 1); for (const v of rivals) { const r = v.heard * (v.keep || v.key ? 8 : 1); if (r < rank) { rank = r; least = v; } }
       if (!least) return; this.stop(least, 0.01);
     }
     const src = ctx.createBufferSource(), gain = ctx.createGain(), t = ctx.currentTime + (o.wait ?? 0), rate = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (o.vary ?? (key ? 0 : 0.05)));

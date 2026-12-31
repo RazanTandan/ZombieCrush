@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { PAINT, type CarModel } from "../cars/parts";
 import { Mesh } from "../client/graphics/mesh";
 import { Shape } from "../client/graphics/shape";
-import { RECIPES } from "../client/sound/recipes";
+import { VOICES } from "../client/sound/files";
 import type { ObjectInfo } from "../objects/list";
 import type { ObjectModel } from "../objects/parts";
 import { rng } from "../shared/math";
@@ -63,7 +63,7 @@ test("every type of zombie is complete, and no two share an id", async () => {
   report(all.flatMap(({ f, at, info, model }: { f: string; at: string; info: ZombieInfo; model: any }) => {
     const wrong = (["r", "scale", "speed", "crush", "knock", "worth", "weight", "grip"] as const).filter((n) => !(info[n] > 0)).map((n) => `${at}/info.ts has no ${n}. It has to be a number above 0.`);
     for (const n of ["shirts", "plainShirts", "tall", "broad"]) if (!model[n]?.length) wrong.push(`${at}/model.ts has no ${n}`);
-    for (const n of ["wander", "chase", "death"] as const) if (!RECIPES[info.voice?.[n]?.[0]]) wrong.push(`${at}/info.ts: voice has no ${n} with the name of a sound from client/sound/recipes.ts`);
+    for (const n of ["call", "death"] as const) if (!VOICES.includes(info.voice?.[n]?.[0])) wrong.push(`${at}/info.ts: voice has no ${n} with a name from VOICES in client/sound/files.ts`);
     if (f !== first && !info.share && !info.rare) wrong.push(`${at}/info.ts: this type never appears. Give it a share or rare.`);
     if (f === first && (info.share || info.rare)) wrong.push(`${at}/info.ts: the first type in zombies/list.ts is all the rest, so it can't have share or rare`);
     if (info.knock > info.crush) wrong.push(`${at}/info.ts: knock has to be lower than crush`);

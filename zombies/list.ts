@@ -1,7 +1,7 @@
 // All types of zombies.
 // To add one: copy a folder next to this file, change it, and add one line at the end of the list below. CONTRIBUTING.md explains every step.
 // The server reads this file too, so there is no drawing code here. That is in the model.ts of each type. What zombies do is in server/horde.ts.
-import type { SoundName } from "../client/sound/recipes";
+import type { VoiceName } from "../client/sound/files";
 
 /** What every info.ts must contain: the facts about one type. The server decides with these numbers, and the browser shows a hit with the same ones. */
 export interface ZombieInfo {
@@ -37,11 +37,11 @@ export interface ZombieInfo {
   /** How hard it is to shake off. */
   grip: number;
 
-  /** What it sounds like: far away, close to a car, crushed. */
-  voice: { wander: Voice; chase: Voice; death: Voice };
+  /** What it sounds like: while it lives, and when it is crushed. */
+  voice: { call: Voice; death: Voice };
 }
-/** A sound from client/sound/recipes.ts, how much louder it is in decibels (below 0 is quieter), and how much higher (below 1 is lower). */
-export type Voice = [sound: SoundName, louder?: number, higher?: number];
+/** A voice from VOICES in client/sound/files.ts, how much louder it is in decibels (below 0 is quieter), and how much higher (below 1 is lower). */
+export type Voice = [sound: VoiceName, louder?: number, higher?: number];
 
 /** One line for every type. */
 export const ZOMBIES: ZombieInfo[] = [];

@@ -17,10 +17,3 @@ export class Drive {
     this.fire = lerp(this.fire, want, 1 - Math.exp(-m.quick * (this.cut ? 1.6 : 1) * dt)); this.load = lerp(this.load, pull, 1 - Math.exp(-13 * dt)); return changed;
   }
 }
-
-/** Which of the recorded engine speeds to mix, and how fast to play them: [which, loudness, playing speed]. */
-export function blend(made: number[], fire: number): [number, number, number][] {
-  let i = 0; while (i < made.length - 2 && fire > made[i + 1]) i++;
-  const k = clamp(Math.log(fire / made[i]) / Math.log(made[i + 1] / made[i]), 0, 1), at = (j: number, loud: number): [number, number, number] => [j, loud, fire / made[j]];
-  return k <= 0 ? [at(i, 1)] : k >= 1 ? [at(i + 1, 1)] : [at(i, Math.cos(k * 1.5708)), at(i + 1, Math.sin(k * 1.5708))];
-}

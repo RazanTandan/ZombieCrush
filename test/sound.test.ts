@@ -2,15 +2,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHASE, DOWN, WANDER } from "../shared/zombies";
-import { zombieInfo, type ZombieInfo } from "../zombies/list";
+import { zombieInfo, ZOMBIES, type ZombieInfo } from "../zombies/list";
 import { CARS } from "../cars/list";
 import type { Seen } from "../client/crowd";
 import { readFileSync, statSync } from "node:fs";
 import { layers } from "../client/sound/engine";
 import { Ears, vague } from "../client/sound/ears";
 import LIST from "../sounds/list.json";
-import { blend, Drive } from "../client/sound/gears";
-import { FIRE } from "../client/sound/rates";
+import { Drive } from "../client/sound/gears";
+import { VOICES } from "../client/sound/files";
 import { make, NAMES, RECIPES, type Recipe } from "../client/sound/recipes";
 import { arrive, BUSES, share, Shuffle, START, type Play } from "../client/sound/mixer";
 import { LEVEL, loudness } from "../client/sound/tone";
@@ -38,7 +38,6 @@ test("the engine goes through all gears and does not jump back and forth at a st
     for (let v = 1; v < 33; v += 0.7) for (const gas of [0.2, 1]) { let n = 0; for (let i = 0; i < 300; i++) if (d.step(m, v, gas, false, 1 / 60) && i > 120) n++; assert.equal(n, 0, `at ${v.toFixed(1)} m/s`); }
     for (let i = 0; i < 300; i++) d.step(m, 0, 0, false, 1 / 60); assert.equal(d.gear, 0); assert.ok(Math.abs(d.fire - m.idle) < 1);
   }
-  for (const f of [20, 27, 40, 70, 100, 180]) { const b = blend(FIRE.buggy, f); assert.ok(Math.abs(b.reduce((s, x) => s + x[1] ** 2, 0) - 1) < 1e-6); for (const [i, , rate] of b) assert.ok(Math.abs(rate * FIRE.buggy[i] - f) < 1e-6); }
 });
 test("sounds come from the right side, get quieter and duller far away, and end", () => {
   const ear = { p: [0, 0, 0] as [number, number, number], ahead: [0, 1] as [number, number], right: [-1, 0] as [number, number] }, at = (x: number, z: number) => arrive(ear, [x, 0, z], 8, 150);
@@ -58,9 +57,9 @@ const zombie = (id: number, kind: ZombieInfo, st: number, x: number, z: number):
 const count = (names: string[], n: string) => names.filter((x) => x === n).length;
 
 test("growls only from known zombies, never from the exact place, and listening longer does not help", () => {
-  const t = listen(); t.go(30); assert.ok(!t.names().some((n) => ["growl", "hiss", "rumble"].includes(n))); t.calls.length = 0; // no zombies, no growls
-  const z = [zombie(3, WALKER, WANDER, 60, 80), zombie(4, RUNNER, WANDER, -50, 20)]; t.go(240, z); const growls = (count(t.names(), "growl") + count(t.names(), "hiss")) / 4; assert.ok(growls > 6 && growls < 16, `${growls} growls a minute`); // long enough for both of them to growl
-  for (const n of ["growl", "hiss"]) { const places = new Set(t.calls.filter((c) => c.name === n).map((c) => `${c.o.at![0].toFixed(3)} ${c.o.at![2].toFixed(3)}`)); assert.equal(places.size, 1); }
+  const t = listen(); t.go(30); assert.ok(!t.names().some((n) => (VOICES as readonly string[]).includes(n))); t.calls.length = 0; // no zombies, no growls
+  const z = [zombie(3, WALKER, WANDER, 60, 80), zombie(4, RUNNER, WANDER, -50, 20)]; t.go(240, z); const growls = (count(t.names(), "groan") + count(t.names(), "screech")) / 4; assert.ok(growls > 6 && growls < 16, `${growls} growls a minute`); // long enough for both of them to growl
+  for (const n of ["groan", "screech"]) { const places = new Set(t.calls.filter((c) => c.name === n).map((c) => `${c.o.at![0].toFixed(3)} ${c.o.at![2].toFixed(3)}`)); assert.equal(places.size, 1); }
   for (let id = 0; id < 200; id++) for (const d of [30, 70, 140]) { const [x, y] = vague(id, d, 0, [0, 0, 0], 0.4), off = Math.hypot(x - d, y); assert.ok(off > d * 0.1 && off <= 25, `${off} metres`); }
 });
 test("birds sing in the trees and are quiet with a zombie around", () => {
@@ -86,10 +85,20 @@ test("every sound in the list lies inside its file, and all files together stay 
 });
 test("every sound file is named in CREDITS.md", () => { const text = readFileSync("CREDITS.md", "utf8"); for (const g of Object.keys(LIST)) assert.ok(text.includes(`sounds/${g}.mp3`), `CREDITS.md does not say where sounds/${g}.mp3 comes from`); });
 test("an engine blends its loops without gaps or jumps, from idling to full speed", () => {
-  for (const { engine: m } of CARS) if (m && m.sound in LIST) {
-    const { sounds } = LIST[m.sound as keyof typeof LIST]; let before: number[] | undefined;
+  for (const { engine: m } of CARS) if (m) {
+    const { sounds } = LIST[m.sound]; let before: number[] | undefined;
     for (const gas of [0, 0.5, 1]) { before = undefined; for (let f: number = m.idle * 0.9; f < m.max * 1.1; f *= 1.01) { const now = layers(sounds, f, gas), sum = now.reduce((s, v) => s + v * v, 0); assert.ok(sum > 0.99 && sum < 1.6, `${sum} at ${f}`); before?.forEach((v, i) => assert.ok(Math.abs(v - now[i]) < 0.08)); before = now; } }
     const speeds = [...new Set(sounds.map((s) => s.hz))].sort((a, b) => a - b); speeds.slice(1).forEach((h, i) => assert.ok(h / speeds[i] < 1.7, "too far apart: it would sound like a tape that runs faster")); assert.ok(m.max / speeds.at(-1)! < 1.2);
     for (const h of speeds.slice(1)) for (const n of ["on", "off"]) assert.ok(sounds.some((s) => s.hz === h && s.name === n), `${n} at ${h} is missing`);
   }
+});
+test("every zombie voice has five versions or more, and dying takes less than a second", () => {
+  const all: { name: string; long: number }[] = LIST.zombies.sounds; assert.deepEqual([...new Set(all.map((s) => s.name))].sort(), [...VOICES].sort());
+  for (const n of VOICES) assert.ok(all.filter((s) => s.name === n).length >= 5, n); for (const z of ZOMBIES) for (const s of all) if (s.name === z.voice.death[0]) assert.ok(s.long < 1, `${s.name}: ${s.long} s`);
+});
+test("a zombie that nobody is near is not heard, and the electric car is silent when it stands", () => {
+  const t = listen(); t.go(60, [zombie(1, WALKER, WANDER, 130, 0), zombie(2, RUNNER, WANDER, 0, 120)]); assert.ok(!t.names().some((n) => (VOICES as readonly string[]).includes(n)));
+  const used: string[] = [], ears = new Ears({ play: () => true, hold: () => {}, engine: (_: string, g: string) => used.push(g), frame: () => {} } as any, { ground: () => ({ h: 0 }), height: new Float32Array(257 * 257).fill(5), props: [] } as any); ears.me = 1;
+  const drive = (type: string, v: number) => { used.length = 0; for (let i = 0; i < 60; i++) { ears.car({ id: 1, type, p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, v], slide: 0, push: 0, down: true }); ears.frame([0, 2, -6], [0, 2, 10], 1 / 60); } return [...new Set(used)]; };
+  assert.deepEqual(drive("sanku", 0), []); assert.deepEqual(drive("sanku", 15), ["electric"]); assert.deepEqual(drive("buggy", 0), ["buggy"]); assert.deepEqual(drive("dusti", 15), ["truck"]); assert.deepEqual(drive("hilux", 15), ["hilux"]);
 });

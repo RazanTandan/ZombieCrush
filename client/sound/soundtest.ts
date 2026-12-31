@@ -2,12 +2,12 @@
 // The same scenes can be played silently and very fast, to look for errors and clipping (test/sounds.ts).
 import { CARS, carInfo, type CarInfo } from "../../cars/list";
 import { fromYaw, type Vec3 } from "../../shared/math";
-import LIST from "../../sounds/list.json";
 import type { World } from "../../shared/world";
 import { CHASE, HOLD, WANDER } from "../../shared/zombies";
 import { zombieInfo, type ZombieInfo } from "../../zombies/list";
 import type { Seen } from "../crowd";
 import { Ears } from "./ears";
+import type { VoiceName } from "./files";
 import { MOST, type Sound } from "./mixer";
 import { loudness, path } from "./tone";
 
@@ -62,11 +62,11 @@ export function soundTest(sound: Sound, world: World) {
   const button = (text: string, to: HTMLElement, go: () => void) => { const b = el("button", text, to) as HTMLButtonElement; b.className = "btn"; b.type = "button"; b.style.cssText = "padding:8px 14px;font-size:15px;margin:0 6px 6px 0"; b.onclick = go; return b; };
   const slider = (text: string, max: number, to: HTMLElement) => { const l = el("label", text, to), s = document.createElement("input"); s.type = "range"; s.min = "0"; s.max = String(max); s.step = "0.5"; s.value = "0"; s.style.cssText = "display:block;width:100%;padding:0;border:0;background:none;height:26px;accent-color:#e0b27a"; l.style.cssText = "max-width:560px;margin:10px 0"; l.append(s); return s; };
   let ears = new Ears(sound, world), scene: Scene | undefined, from = 0, last = 0, car = "", held = false, v = 0;
-  el("h1", "Sounds"); const now = el("p", "Loading the sounds…"); now.style.cssText = "margin:12px 0;color:#ffc27a;position:sticky;top:-28px;background:#1c1511;padding:8px 0"; sound.onMade = () => { now.textContent = "Ready"; }; if (sound.made) sound.onMade();
+  el("h1", "Sounds"); const now = el("p", "Loading the sounds…"); now.style.cssText = "margin:12px 0;color:#ffc27a;position:sticky;top:-28px;background:#1c1511;padding:8px 0"; sound.onMade = () => { now.textContent = "Ready"; fill(); };
   page.append(document.getElementById("mix")!); document.getElementById("mix")!.style.cssText = "max-width:560px;margin-bottom:22px";
 
   // An engine to play with
-  el("h2", "Try an engine"); el("p", "Choose a car, then move the sliders, or hold the pedal (or the space bar) and let go again."); const row = el("div"), buttons = CARS.map((c) => { const b = button(c.name + (c.engine && c.engine.sound in LIST ? "" : " (old sound)"), row, () => { sound.start(); scene = undefined; car = car === c.id ? "" : c.id; v = 0; speed.value = gas.value = "0"; ears = new Ears(sound, world); show(); }); return [c.id, b] as const; });
+  el("h2", "Try an engine"); el("p", "Choose a car, then move the sliders, or hold the pedal (or the space bar) and let go again."); const row = el("div"), buttons = CARS.map((c) => { const b = button(c.name, row, () => { sound.start(); scene = undefined; car = car === c.id ? "" : c.id; v = 0; speed.value = gas.value = "0"; ears = new Ears(sound, world); show(); }); return [c.id, b] as const; });
   const show = () => { for (const [id, b] of buttons) b.setAttribute("aria-pressed", String(id === car)); for (const [id, b] of buttons) b.style.outline = id === car ? "3px solid #ffc27a" : ""; };
   const speed = slider("Speed (0 to 120 km/h)", 120, page), gas = slider("Gas (left: foot off the pedal, right: full gas)", 100, page), pedal = button("Hold the gas pedal", page, () => {}), what = el("p", ""); speed.oninput = () => { v = +speed.value / 3.6; };
   const press = (down: boolean) => { held = down; gas.value = down ? "100" : "0"; }; pedal.onpointerdown = () => press(true); addEventListener("pointerup", () => { if (held) press(false); });
@@ -77,12 +77,16 @@ export function soundTest(sound: Sound, world: World) {
     own(ears, car, v, +gas.value / 100); ears.frame(EYE, PLACE, dt); const m = ears.motor(1), e = carInfo(car).engine; what.textContent = `${Math.round(v * 3.6)} km/h` + (e && m ? `, gear ${m.gear + 1}, about ${(Math.round((m.fire * 30) / 50) * 50).toLocaleString("en")} turns a minute` : "");
   };
 
+  // Every voice by itself, so the owner can say which one has to go
+  el("h2", "Zombie voices, one by one").style.marginTop = "26px"; el("p", "As loud as a zombie close to you. Tell me the number of any you don't like."); const TITLES: [VoiceName, string][] = [["groan", "Walker"], ["walker", "Walker dies"], ["screech", "Runner"], ["runner", "Runner dies"], ["roar", "Giant"], ["giant", "Giant dies"]];
+  const shelf = el("div"), fill = () => { shelf.textContent = ""; for (const [name, title] of TITLES) { const p = el("p", "", shelf); el("b", title + ": ", p); for (let i = 0; i < sound.versions(name); i++) button(String(i + 1), p, () => { sound.start(); sound.play(name, { bus: "zombie", loud: -15, vary: 0, version: i, keep: true }); }); } };
+
   // Scenes
   const SCENES = scenes(); el("h2", "Short scenes").style.marginTop = "26px"; for (const s of SCENES) { const p = el("p"); button("Play", p, () => { sound.start(); car = ""; show(); ears = new Ears(sound, world); scene = s; from = last = performance.now(); now.textContent = `Playing: ${s.name}`; }); el("b", s.name + ": ", p); el("span", s.hint, p); }
   const loop = (t: number) => {
     requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (car) return tryOut(dt);
     if (scene) { const s = (t - from) / 1000; if (s < scene.seconds) return scene.step(s, dt, { ears, world }); scene = undefined; now.textContent = "Ready"; } sound.frame({ p: PLACE, right: [-1, 0], ahead: [0, 1] });
   };
-  requestAnimationFrame(loop);
+  requestAnimationFrame(loop); if (sound.made) sound.onMade();
   (window as any).__sounds = { made: () => sound.made, most: MOST, scenes: SCENES.map((s) => s.name), check: async (i: number, wav = false) => { const { pcm, ...r } = await check(sound, world, SCENES[i]); if (!wav) return r; const d = new Int16Array(pcm[0].length * 2); pcm[0].forEach((x, j) => { d[j * 2] = x * 32767; d[j * 2 + 1] = pcm[1][j] * 32767; }); let s = ""; const b = new Uint8Array(d.buffer); for (let j = 0; j < b.length; j += 8192) s += String.fromCharCode(...b.subarray(j, j + 8192)); return { ...r, wav: btoa(s) }; } };
 }

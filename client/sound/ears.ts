@@ -4,8 +4,7 @@ import { objectInfo } from "../../objects/list";
 import { forwardSpeed, TOP_SPEED } from "../../shared/car";
 import { clamp, lerp, type Quat, type Vec3 } from "../../shared/math";
 import { HALF, N, type World } from "../../shared/world";
-import { blend, Drive } from "./gears";
-import { FIRE } from "./rates";
+import { Drive } from "./gears";
 import type { Ear, Play, Sound } from "./mixer";
 import { DOWN, WANDER } from "../../shared/zombies";
 import type { Voice, ZombieInfo } from "../../zombies/list";
@@ -54,18 +53,18 @@ export class Ears {
   /** A zombie is crushed. own: by the player. */
   crushed(p: Vec3, { big, voice }: ZombieInfo, own: boolean) {
     this.deaths = this.deaths.filter((t) => t > this.time - 0.5); if (!big && this.deaths.length >= DEATHS) return; this.deaths.push(this.time);
-    this.say(voice.death, { at: [p[0], p[1] + 1, p[2]], near: own ? 14 : 9, far: big ? 230 : 130, loud: (big ? -10 : -15) - (own ? 0 : 8), vary: 0.08, keep: big });
+    this.say(voice.death, { at: [p[0], p[1] + 1, p[2]], near: own ? 14 : 9, far: big ? 200 : 100, loud: (big ? -15 : -16) - (own ? 0 : 8), vary: 0.08, keep: big });
   }
   /** All zombies this player knows about: now and then one of them is heard. */
   private horde(zombies: Seen[], dt: number) {
     const [ex, , ez] = this.ear.p, far = (z: Seen) => Math.hypot(z.x - ex, z.z - ez), some = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
     const at = (z: Seen, share: number): Vec3 => { const [x, y] = vague(z.id, z.x, z.z, this.ear.p, share); return [x, this.world.ground(x, y).h + 1.5, y]; };
-    const giants = zombies.filter((z) => z.kind.big && z.st !== DOWN), quiet = zombies.filter((z) => !z.kind.big && z.st === WANDER), close = zombies.filter((z) => !z.kind.big && z.st !== WANDER && z.st !== DOWN && far(z) < 45);
+    const giants = zombies.filter((z) => z.kind.big && z.st !== DOWN), quiet = zombies.filter((z) => !z.kind.big && z.st === WANDER && far(z) < 105), close = zombies.filter((z) => !z.kind.big && z.st !== WANDER && z.st !== DOWN && far(z) < 45);
     if ((this.growlAt -= dt) <= 0) { // the nearer of two is chosen
-      this.growlAt = (3.5 + 8 / (quiet.length + 2)) * (0.7 + Math.random() * 0.7); if (quiet.length) { const a = some(quiet), b = some(quiet), z = far(a) < far(b) ? a : b; this.say(z.kind.voice.wander, { at: at(z, 0.4), near: 24, far: 175, loud: -12, vary: 0.1 }); }
+      this.growlAt = (3.5 + 8 / (quiet.length + 2)) * (0.7 + Math.random() * 0.7); if (quiet.length) { const a = some(quiet), b = some(quiet), z = far(a) < far(b) ? a : b; this.say(z.kind.voice.call, { at: at(z, 0.4), near: 22, far: 110, loud: -18, vary: 0.08 }); }
     }
-    if ((this.snarlAt -= dt) <= 0) { this.snarlAt = close.length ? (1.8 + 4 / (close.length + 1)) * (0.7 + Math.random() * 0.6) : 0.2; if (close.length) { const z = some(close); this.say(z.kind.voice.chase, { at: at(z, 0.12), near: 12, far: 70, loud: -16, vary: 0.1 }); } }
-    if ((this.giantAt -= dt) <= 0) { this.giantAt = 0.5; const z = some(giants); if (z) { const wild = z.st !== WANDER; this.say(wild ? z.kind.voice.chase : z.kind.voice.wander, { at: at(z, wild ? 0.12 : 0.4), near: wild ? 26 : 34, far: 200, loud: wild ? -13 : -10, vary: 0.06, keep: true }); this.giantAt = (wild ? 3.5 : 7) + Math.random() * 4; } }
+    if ((this.snarlAt -= dt) <= 0) { this.snarlAt = close.length ? (1.8 + 4 / (close.length + 1)) * (0.7 + Math.random() * 0.6) : 0.2; if (close.length) { const z = some(close); this.say(z.kind.voice.call, { at: at(z, 0.12), near: 13, far: 70, loud: -17, vary: 0.08 }); } }
+    if ((this.giantAt -= dt) <= 0) { this.giantAt = 0.5; const z = some(giants); if (z) { const wild = z.st !== WANDER; this.say(z.kind.voice.call, { at: at(z, wild ? 0.12 : 0.4), near: 28, far: 170, loud: wild ? -18 : -20, vary: 0.06, keep: true }); this.giantAt = (wild ? 5 : 8) + Math.random() * 4; } }
   }
 
   // ---------- cars ----------
@@ -94,13 +93,8 @@ export class Ears {
     // A friend who comes closer sounds a little higher, and lower when driving away.
     const at = own ? undefined : c.p, dx = c.p[0] - this.ear.p[0], dz = c.p[2] - this.ear.p[2], away = own ? 0 : (c.v[0] * dx + c.v[2] * dz) / (Math.hypot(dx, dz) || 1), pass = 340 / (340 + clamp(away, -40, 40));
     const place = { bus: "car" as const, at, near: 7, far: 150 }, id = `${c.id} `, revs = m ? d.fire / m.max : 0;
-    if (m?.sound === "hilux") S.engine(id, m.sound, { ...place, fire: d.fire * pass, gas: d.load, loud: (own ? -10 : -17) + revs * 5 + d.load * 4, cut: 5000 + 5000 * revs + 5000 * d.load });
-    else if (m) {
-      const loud = (own ? -37 : -30) + revs * 4.5 + d.load * 4.5, dull = 700 + 2600 * revs + 5200 * d.load, name = m.sound === "truck" ? "diesel" : "buggy";
-      for (const [i, share, rate] of blend(FIRE[name], d.fire)) if (share > 0.02) S.hold(id + i, `${name}${i}` as "buggy0", { ...place, loud: loud + 20 * Math.log10(share), rate: rate * pass, cut: dull });
-    } else {
-      S.hold(id + "whine", "electric", { ...place, loud: (own ? -50 : -44) + 15 * Math.sqrt(k) + d.load * 5 * ramp(0, 6, speed), rate: (0.3 + 2.3 * k) * pass, cut: 1400 + 5200 * k });
-      if (own || speed < 14) S.hold(id + "fan", "fan", { ...place, loud: (own ? -41 : -38) + d.load * 3, rate: 0.9 + d.load * 0.25 + k * 0.3 });
-    }
+    if (m) S.engine(id, m.sound, { ...place, fire: d.fire * pass, gas: d.load, loud: (own ? -10 : -17) + revs * 5 + d.load * 4, cut: 5000 + 5000 * revs + 5000 * d.load });
+    // An electric motor: its whine climbs with the speed, and it is silent when the car stands.
+    else if (speed > 0.3) S.engine(id, "electric", { ...place, fire: (150 + 42 * speed) * pass, gas: d.load, loud: (own ? -17 : -24) + 13 * Math.sqrt(k) + d.load * 5, cut: 1800 + 6000 * k });
   }
 }

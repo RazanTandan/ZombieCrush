@@ -3,6 +3,9 @@ import LIST from "../../sounds/list.json";
 import { RATE } from "./tone";
 
 export type Group = keyof typeof LIST;
+/** The voices of the zombies in sounds/zombies.mp3. Every one has several versions. */
+export const VOICES = ["groan", "screech", "roar", "walker", "runner", "giant"] as const;
+export type VoiceName = (typeof VOICES)[number];
 /** One sound: a piece of a file. at and long are in seconds. hz: explosions a second, for engines. */
 export interface Clip { name: string; at: number; long: number; hz?: number; buffer: AudioBuffer }
 /** done is called for every file that arrived. A file that doesn't come is left out: the game runs without it. */
