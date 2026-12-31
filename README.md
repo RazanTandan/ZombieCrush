@@ -17,7 +17,7 @@ W A S D or arrows: drive. Space: handbrake. C: look back. R: back to the road. M
 To drift: go faster than about 35 km/h, steer and tap Space, then keep W pressed. Steer the other way to swing into the opposite drift. Let go of W and the steering to end it.
 
 ## Sound
-It starts when you create or join a room. Three sliders set how loud the cars, the zombies and the island are: in the menu, and during the game behind the "Sound" button at the top left. Headphones are best: you hear which side a zombie is on. When the birds are quiet, one may be near. The recordings are free to use; `CREDITS.md` says who made them.
+It starts when you create or join a room. Three sliders set how loud the cars, the zombies and the island are: in the menu behind the gear at the top right, and during the game behind the "Sound" button at the top left. Headphones are best: you hear which side a zombie is on. When the birds are quiet, one may be near. The recordings are free to use; `CREDITS.md` says who made them.
 
 ## Cars
 Pick Old Buggy, Sanku ko Gadi, Dusti or Toyota Hilux in the menu. They look different but drive the same. Everyone in a room gets their own colour.
@@ -25,7 +25,7 @@ Pick Old Buggy, Sanku ko Gadi, Dusti or Toyota Hilux in the menu. They look diff
 The Toyota Hilux is based on the 3D model ["TOYOTA HILUX 2026"](https://sketchfab.com/3d-models/toyota-hilux-2026-61916ef235504a2c8945ed1c2bf8c12b) by GARAGISTA on Sketchfab, licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: rebuilt by hand in code, much simpler, and shorter.
 
 ## Graphics
-The game picks the best level for your computer by itself. You can choose Low, Medium or High in the menu instead. If the game stutters, pick Low. Laptops with two graphics chips: in Windows Settings > System > Display > Graphics, set your browser to High performance.
+The game picks the best level for your computer by itself. You can choose Low, Medium or High in the menu instead, behind the gear at the top right. If the game stutters, pick Low. Laptops with two graphics chips: in Windows Settings > System > Display > Graphics, set your browser to High performance.
 
 ## Rules
 - Hit a zombie at 36 km/h or more to crush it. Slower hits only knock it over.

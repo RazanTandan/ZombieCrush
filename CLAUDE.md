@@ -40,6 +40,9 @@ This file carries over the decisions from the planning chat on claude.ai (30 Dec
 - 0 to 100 km/h still takes 3.4 seconds. The owner had accepted a slower start, and chose to keep the camera as it is.
 - `slide` in the messages now comes from the rear wheels only. Friends' brake lights are guessed from the push along the nose of the car, without hills and turning (`push()` in `client/graphics/dust.ts`).
 
+## Front page (asked for by the owner on 31 December 2026: minimal)
+Only name, car (one at a time, with arrows), colour, Create and Join are on the page. Everything that is rarely changed (graphics, effects, sound) is behind the gear at the top right: put new settings there. Only one button is red: Join once there is a whole code, otherwise Create.
+
 ## Graphics (being made more realistic, one step at a time)
 Rules from the owner for every step:
 - Change only how the game looks. Driving, zombies, scoring, networking, controls and the camera stay the same. Don't edit `server/` or `shared/`. (The numbers of cars, zombies and objects have moved to their `info.ts` since then: leave those alone too.)
@@ -106,8 +109,8 @@ The owner listened to the Hilux ("perfect"), and approved the other cars, the zo
 **Rules that must stay:**
 - Recordings are allowed for sounds only, from free sources with a clear licence (Freesound CC0, Pixabay, OpenGameArt CC0 or CC-BY, Engine Sound Synth MIT). Never from YouTube or other games. If a site blocks or needs a login, give the owner the link. Author, link and licence go into `CREDITS.md`. All so far are CC0, so the menu needs no credit.
 - The big originals are in `sounds-raw/`, on the owner's PC only (in `.gitignore`: don't delete them). `node scripts/sounds.mjs [name]` makes the small files in `sounds/` from them: mono MP3, 1.7 MB together, limit 4.5 MB in the tests. It needs ffmpeg.
-- The sound starts after Create or Join. A hidden tab is silent. M mutes. Sliders: Car, Zombie, Island, remembered in `zc-volume` (only what the player has changed). The start values are `START` in `client/sound/mixer.ts`.
-- The own car is clear, zombies are a little quieter, friends' cars about 7 to 12 dB quieter, the island soft.
+- The sound starts after Create or Join. A hidden tab is silent. M mutes. Sliders: Car, Zombie, Island, remembered in `zc-volume` (only what the player has changed). The start values are `START` in `client/sound/mixer.ts`: Car 62%, Zombie 37%, Island 15%, chosen by the owner on 31 December 2026.
+- The own car is clear, zombies are quieter, friends' cars about 11 to 14 dB quieter, the island very soft.
 - At most 6 zombie voices at once and 4 deaths in half a second, with pauses. Never the same voice twice in a row. Dying takes less than a second. Growls only come from zombies this browser already knows, and not from the exact place: `vague()` in `client/sound/ears.ts` puts them up to 25 metres beside it, always the same way for the same zombie.
 - Birds are quiet with a known zombie within 45 metres.
 - The Sanku is electric: no gears, quieter than the others, silent when it stands.
@@ -120,7 +123,7 @@ The owner listened to the Hilux ("perfect"), and approved the other cars, the zo
 
 **The other parts.** `client/sound/files.ts` loads the files while the menu is open; the game runs without one that is missing. `sounds/list.json` says where every sound begins. Its `v` changes with the file, so browsers keep a file for a year and still get new ones. `server/web.ts` sends them. The island is made in code: `client/sound/recipes.ts` with `client/sound/tone.ts`, in a second thread (`client/sound/maker.ts`); never rename one of those sounds, because its random numbers come from its name. `client/sound/mixer.ts` is the mixer (left, right, near, far, limiter). `client/sound/ears.ts` looks at the game and decides what is played, also for friends' cars, without new messages.
 
-`npx tsx test/sounds.ts [folder] [part of a scene's name]` after `npm run build` plays every scene silently and measures errors, clipping and loudness (10 seconds). With a folder it also writes WAV files. Measured last: no clipping, highest value about 0.3 of 1 in the crowded final minute, own cars -22 to -29 dB on average, zombies close by about -25, the island about -40 to -44.
+`npx tsx test/sounds.ts [folder] [part of a scene's name]` after `npm run build` plays every scene silently and measures errors, clipping and loudness (10 seconds). With a folder it also writes WAV files. Measured last: no clipping, highest value about 0.3 of 1 in the crowded final minute, own cars -22 to -29 dB on average, zombies close by about -24, the island about -54 to -58.
 
 ## Proposed details (suggested to the owner, not individually confirmed: check before building)
 - Guns only slow zombies down. Only crushing them with the car scores a kill.

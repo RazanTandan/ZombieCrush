@@ -12,7 +12,7 @@ export type SoundName = Made | VoiceName;
 export const MOST = 32; // sounds at once
 export const CROWD = 6; // zombie voices at once
 /** The volume sliders. at: where they stand at first, 0 to 1. gain: how much of the group gets through there. bend: how fast that changes when the slider moves. */
-export const START: Record<Bus, { at: number; gain: number; bend: number }> = { car: { at: 0.6, gain: 0.71, bend: 2 }, zombie: { at: 0.5, gain: 0.3, bend: 2 }, island: { at: 0.4, gain: 0.16, bend: 1.6 } };
+export const START: Record<Bus, { at: number; gain: number; bend: number }> = { car: { at: 0.62, gain: 0.7581, bend: 2 }, zombie: { at: 0.37, gain: 0.1643, bend: 2 }, island: { at: 0.15, gain: 0.0333, bend: 1.6 } }; // chosen by the owner. To move a start without changing how loud the slider is elsewhere: new gain = gain * (new at / at) ** bend
 /** How much of a group gets through with its slider at v. */
 export const share = (b: Bus, v: number) => START[b].gain * (v / START[b].at) ** START[b].bend;
 const FAINT = 0.0018; // quieter than this nobody hears it next to an engine

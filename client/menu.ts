@@ -1,4 +1,4 @@
-// The menu: name, car, colour, graphics, effects, sound, and the buttons for rooms. What the player chooses here is remembered for the next visit.
+// The menu: name, car, colour and the buttons for rooms. Graphics, effects and sound are behind the gear in the corner. What the player chooses here is remembered for the next visit.
 // The buttons are made here. Where they stand and how they look is in index.html.
 import { carInfo, CARS } from "../cars/list";
 import { clamp } from "../shared/math";
@@ -23,25 +23,36 @@ export class Menu {
   constructor(private net: Net, private sound: Sound, private quality: Quality, private ui: RoundUi) {
     $<HTMLInputElement>("name").value = store.get("zc-name") ?? "";
     const kept = store.get("zc-car") ?? "", old: Record<string, string> = { 0: "buggy", 1: "sanku", 2: "dusti" }; this.car = carInfo(old[kept] ?? kept).id; // until the end of 2026 a number was kept
-    this.cars(); this.graphics(); this.effects(); this.mixer();
+    this.cars(); this.settings(); this.graphics(); this.effects(); this.mixer();
     quality.onChange = () => this.paint(); quality.begin(); this.paint();
     this.rooms();
   }
 
   // ---------- the choices ----------
   private cars() {
-    CARS.forEach((c) => {
+    // One car at a time, with an arrow on each side: the car itself stands right next to it, and any number of cars fits.
+    const name = document.createElement("span"); name.id = "carname"; name.setAttribute("aria-live", "polite");
+    const arrow = (way: 1 | -1) => {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "btn"; b.textContent = c.name;
-      b.onclick = () => { this.car = c.id; if (!this.painted) this.color = COLOR_NAMES.indexOf(c.color); this.paint(); };
-      $("cars").append(b);
-    });
+      b.type = "button"; b.setAttribute("aria-label", way < 0 ? "Previous car" : "Next car");
+      b.innerHTML = `<svg width="12" height="18" viewBox="0 0 12 18" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="${way < 0 ? "M10 2 3 9l7 7" : "M2 2l7 7-7 7"}"/></svg>`;
+      b.onclick = () => { const c = CARS[(CARS.findIndex((x) => x.id === this.car) + way + CARS.length) % CARS.length]; this.car = c.id; if (!this.painted) this.color = COLOR_NAMES.indexOf(c.color); this.paint(); };
+      return b;
+    };
+    $("cars").append(arrow(-1), name, arrow(1));
     COLORS.forEach((c, i) => {
       const b = document.createElement("button");
       b.type = "button"; b.style.background = c; b.setAttribute("aria-label", COLOR_NAMES[i]);
       b.onclick = () => { this.color = i; this.painted = true; this.paint(); };
       $("colors").append(b);
     });
+  }
+  /** The gear opens and closes the settings. A click next to them or Escape closes them, too. */
+  private settings() {
+    const gear = $("gear"), box = $("settings"), show = (open: boolean) => { box.hidden = !open; gear.setAttribute("aria-expanded", String(open)); };
+    gear.onclick = () => show(!!box.hidden);
+    addEventListener("pointerdown", (e) => { if (!box.contains(e.target as Node) && !gear.contains(e.target as Node)) show(false); });
+    addEventListener("keydown", (e) => { if (e.code === "Escape" && !box.hidden) { show(false); gear.focus(); } });
   }
   private graphics() {
     for (const l of LEVEL_NAMES) {
@@ -65,7 +76,7 @@ export class Menu {
     for (const b of $("effects").children as Iterable<HTMLButtonElement>) { const key = b.dataset.key as "blur" | "shake"; b.setAttribute("aria-pressed", String(this.wants[key])); b.title = key === "blur" ? "Only on Medium and High" : ""; }
     $("gfxlab").textContent = this.quality.auto ? "Graphics (auto)" : "Graphics";
     [...$("graphics").children].forEach((b, i) => b.setAttribute("aria-pressed", String(LEVEL_NAMES[i] === this.quality.level)));
-    [...$("cars").children].forEach((b, i) => b.setAttribute("aria-pressed", String(CARS[i].id === this.car)));
+    $("carname").textContent = carInfo(this.car).name;
     [...$("colors").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === this.color)));
   }
 
@@ -90,8 +101,10 @@ export class Menu {
   // ---------- rooms ----------
   private rooms() {
     const code = $<HTMLInputElement>("code"), invited = new URLSearchParams(location.search).get("room")?.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
-    if (invited) { code.value = invited; $("join").classList.add("primary"); $("create").classList.remove("primary"); }
-    code.oninput = () => { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4); };
+    // Only one button is red: Join as soon as there is a whole code, otherwise Create.
+    const light = () => { const whole = code.value.length === 4; $("join").classList.toggle("primary", whole); $("create").classList.toggle("primary", !whole); };
+    if (invited) code.value = invited; light();
+    code.oninput = () => { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4); light(); };
     $("create").onclick = () => this.begin();
     $("form").onsubmit = (e) => { e.preventDefault(); this.begin(code.value ? code.value : undefined); };
     $("join").onclick = (e) => { e.preventDefault(); this.begin(code.value); };
