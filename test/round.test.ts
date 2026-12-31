@@ -27,6 +27,7 @@ test("start, hunt, drop out, come back, finish, rematch", async () => {
   const one = bots.find((b) => b.kills > 0)!, watch = bots.find((b) => b !== one)!, boss = () => bots.find((b) => b.id === watch.round.host)!, kills = one.kills; one.leave(); await wait(200);
   assert.equal(watch.players.length, 3); await one.join(watch.code); assert.ok(one.kills >= kills, "kills kept after coming back");
   boss().send({ t: "start", mins: 5 }); await wait(100); assert.equal(watch.round.phase, "play", "no restart in the middle");
+  bots.forEach((b) => { b.bait = true; }); // now they all stop next to zombies: with only one of them, sometimes nobody was grabbed
 
   await until("the end", () => bots.every((b) => b.round.phase === "over"), 27000);
   const res = watch.round.results; console.log(res.map((r: any) => `${r.name} ${r.kills}`).join(", "), { mostHeld: Math.max(...bots.map((b) => b.held)), fixes: bots.reduce((n, b) => n + b.fixes, 0), kBps: +(watch.bytes / 1024 / 28).toFixed(1) });

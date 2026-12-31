@@ -24,6 +24,7 @@ test("a full Battlefield round: aiming, shooting, reloading, kills by gun and by
   await until("the server tells how many bullets are left", () => dan.gunFixes > 0, 1500); assert.ok(dan.gun!.loaded + dan.gun!.spare <= had, "no new bullets for coming back"); assert.equal(dan.crates.length, rules.crates, "whoever comes later sees the crates, too");
 
   await until("the end", () => bots.every((b) => b.round.phase === "over"), SECONDS * 1000);
+  const data = ann.bytes / 1024 / SECONDS; console.log({ KBaSecond: +data.toFixed(1) }); assert.ok(data > 1 && data < 15, "more data than this and the month's share at Render ends early");
   const res = ann.round.results, shot = ann.hits.filter((h) => h.way !== undefined).length;
   console.log(res.map((r: any) => `${r.name} ${r.kills}`).join(", "), { fired: bots.map((b) => b.fired), reloads: bots.map((b) => b.reloads), byGun: shot, byCar: ann.hits.length - shot, corrections: bots.map((b) => b.fixes), otherBullets: bots.map((b) => b.gunFixes) });
   const assists = (b: Bot) => res.find((r: any) => r.id === b.id).assists; console.log({ assists: bots.map(assists) }); assert.ok(bots.some((b) => assists(b) > 0), "helping counts"); for (const b of bots) assert.equal(b.assists, assists(b), "everyone knows about their assists at once");

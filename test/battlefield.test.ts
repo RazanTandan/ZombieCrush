@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import battlefield from "../modes/battlefield";
 import { hidingSpots, Horde, type CarView } from "../server/horde";
 import { fromYaw, rng, type Vec3 } from "../shared/math";
-import { packCrowd, unpackCrowd } from "../shared/protocol";
+import { pack, packSnap, unpackSnap, type Snap } from "../shared/protocol";
 import { World } from "../shared/world";
 import { CHASE, DOWN, HOLD, mood, ram } from "../shared/zombies";
 import { zombieInfo, type ZombieInfo } from "../zombies/list";
@@ -55,11 +55,25 @@ test("a crowd around a car doesn't melt together", () => {
   console.log({ around: L.length, inside }); assert.ok(L.length > 60); assert.ok(inside < L.length * 0.03);
 });
 
-test("the message with the zombies arrives as it was sent, and is small", () => {
-  const cars = parked(25).map((c) => ({ ...c, safeUntil: 0 })), h = play(2, cars, () => {}), list = h.wire(cars[0].p), held = h.list.filter((z) => z.st === HOLD).length;
-  const bytes = packCrowd(1.7e12, list), back = unpackCrowd(bytes.slice().buffer as ArrayBuffer); assert.ok(held > 0 && list.length / 7 > 50);
-  assert.deepEqual(back, { at: 1.7e12, list }); assert.deepEqual(unpackCrowd(packCrowd(5, []).slice().buffer as ArrayBuffer), { at: 5, list: [] });
-  console.log({ zombies: list.length / 7, bytes: bytes.length, asText: JSON.stringify(list).length }); assert.ok(bytes.length < JSON.stringify(list).length * 0.5);
+/** A message after its trip as bytes. */
+const trip = (m: Snap) => unpackSnap(packSnap(m).slice().buffer as ArrayBuffer), text = (m: Snap) => JSON.parse(JSON.stringify(m)) as Snap;
+
+test("the message with cars and zombies arrives as it was sent, and is small", () => {
+  const parks = parked(25).map((c) => ({ ...c, safeUntil: 0 })), h = play(2, parks, () => {}), held = h.list.filter((z) => z.st === HOLD).length, z = h.wire(parks[0].p), R = rng(3), any = (most: number) => (R() - 0.5) * 2 * most;
+  const cars: Snap["cars"] = parks.map((c, i) => { const s = pack([any(300), any(99), any(300)], fromYaw(any(3)), [any(74), any(20), any(74)], any(0.62), R()); return i % 2 ? [i + 1, s] : [40000 + i, s, [Math.round(any(3141)), Math.round(any(1500)), 60000 + i, i % 4 ? 1 : 0]]; });
+  const m: Snap = { t: "snap", at: 1.7e12, cars, z }, size = packSnap(m).length, before = JSON.stringify(m).length; assert.ok(held > 0 && z.length / 7 > 50);
+  assert.deepEqual(trip(m), text(m)); console.log({ zombies: z.length / 7, bytes: size, asText: before }); assert.ok(size < before * 0.35);
+  for (const few of [{ ...m, z: [] }, { t: "snap" as const, at: 5, cars: [] }, { ...m, z: undefined }]) assert.deepEqual(trip(few), text(few));
+  const [a, b] = [z.slice(0, 7), z.slice(7, 14)]; for (const id of [2, 127, 128, 255, 256, 9000, 32000]) { const two = { ...m, z: [1, ...a.slice(1), 1 + id, ...b.slice(1)] }; assert.deepEqual(trip(two), text(two), "zombies in between are dead or far away: " + id); }
+});
+
+test("a browser that sends nonsense can't break the message for the others", () => {
+  const s = pack([1, 2, 3], fromYaw(1), [4, 5, 6], 0, 0), wild = [...s.slice(0, 10), 1e9, -1e9], m = trip({ t: "snap", at: 1, cars: [[1, wild, [100, -50, 7, 0]], [2, s]], z: [] });
+  assert.deepEqual(m.cars[0][2], [100, -50, 7, 0]); assert.deepEqual(m.cars[1], [2, s]); assert.ok(Math.abs(m.cars[0][1][10]) < 2 && m.cars[0][1][11] === 0);
+});
+
+test("the zombies are always sent in the order of their ids, as the message needs it", () => {
+  let last = 0, looks = 0; play(2, parked(25), (h) => { last = 0; for (const z of h.list) { assert.ok(z.id > last); last = z.id; looks++; } }); assert.ok(last > 250 && looks > 1e4);
 });
 
 test("the giant comes here too, and the full horde is quick to run", () => {
@@ -133,8 +147,8 @@ test("a giant gets slower below half of its health, and angry and fast below a q
 });
 
 test("players see how much health is left, and only hurt zombies need more data", () => {
-  const { h, z } = alone(WALKER), look = () => h.wire(P), at = () => unpackCrowd(packCrowd(1, look()).slice().buffer as ArrayBuffer).list, size = packCrowd(1, look()).length;
+  const { h, z } = alone(WALKER), look = () => h.wire(P), m = (): Snap => ({ t: "snap", at: 1, cars: [], z: look() }), at = () => trip(m()).z!, size = packSnap(m()).length;
   assert.equal(look()[4] >> 6, 0); h.wound(z, 60, "leg", 1000); const w = at(); assert.deepEqual(w, look());
-  assert.ok(Math.abs(1 - (w[4] >> 7) / 255 - 0.7) < 0.005); assert.equal(w[4] & 64, 64); assert.equal(w[4] & 63, look()[4] & 63); assert.equal(packCrowd(1, look()).length, size + 1);
+  assert.ok(Math.abs(1 - (w[4] >> 7) / 255 - 0.7) < 0.005); assert.equal(w[4] & 64, 64); assert.equal(w[4] & 63, look()[4] & 63); assert.equal(packSnap(m()).length, size + 1);
   z.health = 0.01; z.st = HOLD; z.car = 7; z.spot = 2; const almost = at(); assert.deepEqual(almost, look()); assert.equal(almost[4] >> 7, 254, "alive is never shown as nothing"); assert.deepEqual(almost.slice(5), [7, 2]);
 });

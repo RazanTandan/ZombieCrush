@@ -1,7 +1,10 @@
 # Zombie Crush
 
 A multiplayer car game for 2 to 6 friends, played in the browser.
-Crush the most zombies before the timer ends. The player who made the room picks the mode and 5 or 10 minutes, and starts the round.
+Get the most zombies before the timer ends. The player who made the room picks the mode and 5 or 10 minutes, and starts the round.
+
+- **Normal:** no weapons. Hunt the zombies and crush them with your car.
+- **Battlefield:** a gun on every car, and three times as many zombies that attack from all sides.
 
 ## Play on this computer
 You need [Node.js](https://nodejs.org) 22 or newer. In this folder, run:
@@ -14,6 +17,7 @@ Keep both windows visible: browsers pause a game that is hidden.
 
 ## Controls
 W A S D or arrows: drive. Space: handbrake. C: look back. R: back to the road. M: sound on or off.
+In Battlefield also: the mouse aims, left button fires, right button zooms, R reloads, and T brings you back to the road. Click once into the game to aim, press Esc to get the mouse back.
 To drift: go faster than about 35 km/h, steer and tap Space, then keep W pressed. Steer the other way to swing into the opposite drift. Let go of W and the steering to end it.
 
 ## Sound
@@ -27,11 +31,20 @@ The Toyota Hilux is based on the 3D model ["TOYOTA HILUX 2026"](https://sketchfa
 ## Graphics
 The game picks the best level for your computer by itself. You can choose Low, Medium or High in the menu instead, behind the gear at the top right. If the game stutters, pick Low. Laptops with two graphics chips: in Windows Settings > System > Display > Graphics, set your browser to High performance.
 
-## Rules
+## Rules of Normal
 - Hit a zombie at 36 km/h or more to crush it. Slower hits only knock it over.
 - Zombies hide in woods, in the village and behind hills. Slow or stopped cars get grabbed: drive fast or swerve to shake them off.
 - Red shirts are runners: fast, and they dodge. A giant is worth 20 kills but needs 60 km/h.
 - In the final minute there are more zombies, and they are faster.
+
+## Rules of Battlefield
+- Zombies have health. A walker needs 8 bullets, or 4 in the head. A runner needs 6 or 3. A giant needs more than a whole magazine and is worth 20 kills.
+- Your car hurts them too: at 36 km/h a walker needs two hits, at 70 km/h one.
+- The kill goes to the player who did the most damage. Everybody else who helped gets an assist.
+- You have 100 bullets in the gun and 400 more. Five ammo crates stand in dangerous places, the yellow boxes on the map. A crate you take is back after 45 seconds.
+- You can't shoot zombies that hang on your own car. Swerve, drive fast, or let a friend shoot them.
+- Friends can't be hurt by bullets. Hills, houses, trees and rocks stop them.
+- Quiet moments and big attacks take turns. The final minute is one big attack.
 
 ## Option 1: put it online with Render
 1. Put this folder in a GitHub repository.
@@ -44,10 +57,10 @@ The game picks the best level for your computer by itself. You can choose Low, M
 3. Send your friends the trycloudflare.com link it prints. It changes every time you start it.
 
 ## Add something yourself
-[CONTRIBUTING.md](CONTRIBUTING.md) shows step by step how to add a car, a type of zombie or something that stands on the island, and how to send it.
+[CONTRIBUTING.md](CONTRIBUTING.md) shows step by step how to add a car, a type of zombie, a weapon or something that stands on the island, and how to send it.
 
 ## Where things are
-- `cars/`, `zombies/` and `objects/`: one folder for each car, each type of zombie and each thing on the island
+- `cars/`, `zombies/`, `objects/` and `weapons/`: one folder for each car, each type of zombie, each thing on the island and each weapon
 - `modes/`: one file for each mode with its rules
 - `zombies/giant/info.ts` and the others: how fast each type is and how many kills it counts as. `server/horde.ts`: what zombies do
 - `shared/world.ts` the island, `shared/car.ts` how the car drives (tuning numbers at the top)

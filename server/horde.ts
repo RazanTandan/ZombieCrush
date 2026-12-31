@@ -43,7 +43,7 @@ export function hidingSpots(world: World): [number, number][] {
   return out;
 }
 
-const MANY = 5000, first = new Int32Array(200 * 200), next = new Int32Array(MANY), cell = new Int32Array(MANY), near: number[] = []; // for separate()
+const MANY = 5000, first = new Int32Array(200 * 200), next = new Int32Array(MANY), cell = new Int32Array(MANY), near = new Int32Array(MANY); // for separate()
 const STUN = 300; // ms: how long a hit makes a zombie stagger, in modes with health
 const ROOMY = 0.4, SLOW = 5; // in modes with attacks: how far two zombies move apart in one go, in metres, and how much slower one gets that was pushed
 
@@ -237,12 +237,11 @@ export class Horde {
   /** Nobody stands inside somebody else. Only those in the same or a neighbouring square of 3 metres are compared, always in the order of the list. */
   private separate(most: number) {
     const L = this.list, W = 200, at = (v: number) => clamp(Math.floor(v / 3) + 100, 1, W - 2); first.fill(-1);
-    for (let i = L.length - 1; i >= 0; i--) { const k = at(L[i].z) * W + at(L[i].x); cell[i] = k; next[i] = first[k]; first[k] = i; }
+    for (let i = L.length - 1; i >= 0; i--) if (L[i].st < DOWN) { const k = at(L[i].z) * W + at(L[i].x); cell[i] = k; next[i] = first[k]; first[k] = i; }
     for (let i = 0; i < L.length; i++) {
-      const a = L[i]; if (a.st >= DOWN) continue; near.length = 0;
-      for (let v = -W; v <= W; v += W) for (let u = -1; u <= 1; u++) for (let j = first[cell[i] + v + u]; j >= 0; j = next[j]) if (j > i && L[j].st < DOWN) near.push(j);
-      if (near.length > 1) near.sort((x, y) => x - y);
-      for (const j of near) this.push(a, L[j], most);
+      const a = L[i], c = cell[i]; if (a.st >= DOWN) continue; let n = 0; first[c] = next[i]; // it leaves its square, so only later ones are found
+      for (let v = -W; v <= W; v += W) for (let u = -1; u <= 1; u++) for (let j = first[c + v + u]; j >= 0; j = next[j]) { let k = n++; for (; k && near[k - 1] > j; k--) near[k] = near[k - 1]; near[k] = j; }
+      for (let k = 0; k < n; k++) this.push(a, L[near[k]], most);
     }
   }
   private push(a: Zombie, b: Zombie, most: number) {

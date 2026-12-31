@@ -5,7 +5,7 @@ import { newCar, stepCar, STEP, forwardSpeed } from "../shared/car";
 import { meets, ON_CAR, stop, type Target } from "../shared/bullets";
 import { Gun, joint } from "../shared/gun";
 import { norm, rotate, sub, type Vec3 } from "../shared/math";
-import { pack, unpackCrowd, type Wire } from "../shared/protocol";
+import { pack, SEND_HZ, unpackSnap, type Wire } from "../shared/protocol";
 import { weaponInfo } from "../weapons/list";
 import { World } from "../shared/world";
 import { DOWN, HOLD } from "../shared/zombies";
@@ -18,6 +18,8 @@ export class Bot {
   /** Its gun, the ammo crates, how many bullets it has fired, how often it has changed the magazine, and how often the server knew better. */
   /** heard: how many shots of each friend it has seen, by their id. */
   heard = new Map<number, number>();
+  /** How late the server's messages were made, in ms, by the server's own clock. */
+  late: number[] = []; private snapAt = 0;
   gun?: Gun; crates: [number, number, 0 | 1][] = []; fired = 0; reloads = 0; gunFixes = 0;
   car = newCar(world.spawn(0).p, 0); private offset = 0; private timer: any; private reset = true; private goal: [number, number] = [0, 0]; private stuck = 0; private space = 0; private closed = false;
   private old = new Map<number, [number, number]>(); private crowdAt = 0; private crowdGap = 100; private steps: [number, boolean, boolean][] = []; private burst = false;
@@ -26,10 +28,7 @@ export class Bot {
   async join(code?: string) {
     this.closed = false; this.ws = new WebSocket(this.url); this.ws.binaryType = "arraybuffer";
     this.ws.onmessage = (e) => {
-      if (typeof e.data === "string") { this.bytes += e.data.length; return this.receive(JSON.parse(e.data)); }
-      this.bytes += e.data.byteLength; if (this.closed) return;
-      const { at, list } = unpackCrowd(e.data); this.old.clear(); for (let i = 0; i < this.zombies.length; i += 7) this.old.set(this.zombies[i], [this.zombies[i + 2], this.zombies[i + 3]]);
-      this.crowdGap = Math.max(50, at - this.crowdAt); this.crowdAt = at; this.zombies = list;
+      const text = typeof e.data === "string"; this.bytes += text ? e.data.length : e.data.byteLength; this.receive(text ? JSON.parse(e.data) : unpackSnap(e.data));
     };
     await new Promise((r, no) => { this.ws.onopen = r; this.ws.onerror = no; });
     this.send(code ? { t: "join", code, name: this.name, color: 0, key: this.key } : { t: "create", name: this.name, color: 0, key: this.key });
@@ -53,7 +52,10 @@ export class Bot {
     else if (m.t === "gun") { this.gunFixes++; this.gun?.set(m); for (const [t, fire, reload] of this.steps) if (t > m.at) this.gun?.step(t, fire, reload); }
     else if (m.t === "hit") { this.hits.push(m); const p = this.players.find((x) => x.id === m.by); if (p) p.kills = m.kills; for (const [id, n] of m.help ?? []) { const h = this.players.find((x) => x.id === id); if (h) h.assists = n; } }
     else if (m.t === "fix") { this.fixes++; this.place([m.s[0], m.s[1], m.s[2]], 0); }
-    else if (m.t === "snap") { this.offset = m.at - performance.now(); if (m.z) this.zombies = m.z; for (const [id, , gun] of m.cars) if (gun) this.heard.set(id, gun[2]); }
+    else if (m.t === "snap") {
+      this.offset = m.at - performance.now(); if (this.snapAt) this.late.push(Math.max(0, m.at - this.snapAt - 1000 / SEND_HZ)); this.snapAt = m.at; for (const [id, , gun] of m.cars) if (gun) this.heard.set(id, gun[2]);
+      if (m.z) { this.old.clear(); for (let i = 0; i < this.zombies.length; i += 7) this.old.set(this.zombies[i], [this.zombies[i + 2], this.zombies[i + 3]]); this.crowdGap = Math.max(50, m.at - this.crowdAt); this.crowdAt = m.at; this.zombies = m.z; }
+    }
   }
   /** Aims at the nearest zombie it can see, in the body, and fires in bursts. The answer is what a browser sends with its position. */
   private shoot(s: Wire, seen: number): number[] | undefined {
@@ -90,7 +92,7 @@ export class Bot {
     // Sharp turns are driven as a drift: a tap on Space, then gas until the car almost points at the target, then off the gas to straighten.
     this.space = go && !back && Math.abs(err) > 1 && v > 10 && c.drift === 0 && c.grounded === 4 && this.space < -0.5 ? 0.2 : this.space - 0.05;
     const gas = c.drift > 0 && Math.abs(err) < 0.35 ? 0 : 1;
-    for (let i = 0; i < 0.05 / STEP; i++) stepCar(c, go ? { throttle: back ? -1 : gas, steer: Math.max(-1, Math.min(1, err * 2.5)) * (back ? -1 : 1), handbrake: this.space > 0, load } : { throttle: 0, steer: 0, handbrake: true, load }, world);
+    for (let i = 0; i < 0.05 / STEP; i++) stepCar(c, go ? { throttle: back ? -1 : gas, steer: Math.max(-1, Math.min(1, err * 2.5)) * (back ? -1 : 1), handbrake: this.space > 0, load } : { throttle: v > 1.5 ? -1 : 0, steer: 0, handbrake: v <= 1.5, load }, world); // Space alone would let it roll past the zombies
     if (c.flipped > 1.6 || c.p[1] < -1.6 || this.stuck > 5) { const r = world.nearestRoad(c.p[0], c.p[2]); this.place([r.x, world.ground(r.x, r.z).h + 1.2, r.z], Math.atan2(r.dx, r.dz)); }
     const s = pack(c.p, c.q, c.v, c.steer, c.slide), seen = performance.now() + this.offset, gun = this.shoot(s, seen);
     this.send({ t: "s", s, seen, ...(gun ? { gun } : {}), ...(this.reset ? { reset: true } : {}) }); this.reset = false;

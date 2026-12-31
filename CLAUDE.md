@@ -32,7 +32,7 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 5. **Built and approved:** friends' guns, kills, assists and winner screen
 6. **Built and approved:** realistic look and zombie reactions
 7. **Built and approved:** gun sound (see "How the gun sounds" under "Sounds")
-8. Final balance and speed, and the guides (also how to add a weapon). Also: `test/round.test.ts` failed once on "zombies grab a player who stops next to them" and then passed 10 out of 10: only one of the simulated players stops, so sometimes nobody is grabbed in 25 seconds. Make that test sure.
+8. **Built and approved:** final balance and speed, and the guides (see "Balance and speed" below)
 
 **What the owner wants:**
 - **Rules** of each mode in its own file in `modes/`. The code asks the mode for its rules (`modeInfo(round.mode)`) and never which mode it is.
@@ -48,13 +48,13 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 **Decided by the owner on 31 December 2026:** your own gun can't hit zombies that hang on your car, only a friend's can. So you still have to swerve, and friends have a reason to help.
 
 **Limits found before starting:**
-- Render's free plan gives a tenth of a processor: about 5 ms for each of the 20 ticks a second, for everything. So aim for under 2 ms on the owner's PC. Today's code needs 0.5 ms for 315 zombies there.
-- Render's free plan includes 5 GB of data a month, then it stops the game. At 40 KB a second for each player that is about 35 full 10-minute rounds, so aim for under 20.
+- Render's free plan gives a tenth of a processor: about 5 ms for each of the 20 ticks a second, for everything. So aim for under 2 ms on the owner's PC.
+- Render's free plan includes 5 GB of data a month, then it stops the game. The owner wants to save data. Since part 8 that is enough for about 170 full 10-minute rounds with 6 players.
 - At most 400 zombies are drawn (`MAX_CROWD` in `client/crowd.ts` for Low, `MAX` in `client/graphics/undead.ts` for Medium and High). More would be invisible, but could still grab.
 
 **How the big horde works (part 2).** The numbers are in `modes/battlefield.ts`, `modes/list.ts` explains them.
 - `server/attacks.ts`: quiet moments (18 to 26 seconds, about half the zombies) and attacks (30 to 38 seconds, all of them). The final minute is one long attack. In an attack everyone within 115 metres of a car goes for it, and new groups of 4 to 9 appear 65 to 115 metres away, on the side where the fewest are, behind a hill if possible. Zombies that nobody knows about make room for them.
-- `huge` in the mode: the server moves the zombies 10 times a second instead of 20, and sends them as bytes (`packCrowd` in `shared/protocol.ts`, 8 for each zombie, 22 as text). Normal still gets text, 20 steps a second and its old way of adding zombies.
+- `huge` in the mode: the server moves the zombies 10 times a second instead of 20, and sends cars and zombies together as bytes (`packSnap` in `shared/protocol.ts`): 30 for each car with a gun instead of about 110 as text, 6 for each zombie instead of 22, and nobody gets their own car. The browser turns them back into the same message (`unpackSnap`), so nothing else has to know about it. The zombies must stay in the order of their ids. Normal still gets text, 20 steps a second and its old way of adding zombies.
 - `separate()` in `server/horde.ts` uses a grid, in every mode, with exactly the same result as before. With attacks, zombies also slow down when somebody is in the way: without that they melted into each other around a car that stands still.
 
 **How health works (part 3).** All numbers for everyone are in `health` in `modes/battlefield.ts`, those of one type in its `info.ts` (`health`, and `tough` for the giant). A mode without `health` has none: one fast hit kills, as in Normal.
@@ -98,7 +98,23 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 - **Measured (31 December 2026)** with 316 zombies and all six guns firing on the RTX 4050, before and after part 6: High 176 and 176 pictures a second, Medium 116 and 99, Low 679 and 610. After that the jerk and the flying things were made cheaper; only High was measured again (105 and 106: by then the whole PC ran slower). The speed of this processor changes a lot in power saver mode, up to double, so always measure old and new right after each other, and don't use the PC meanwhile. Not measured: the built-in chip and a weak laptop. The server didn't change.
 - Normal looks the same: `test/shots.ts` with the old and the new version differs less than two runs of the old one.
 
-**Measured for the gun (31 December 2026).** Picture with 316 zombies at 1920x1080 on the RTX 4050, old and new version one after the other, firing all the time on High: High 214 pictures a second before, 211 after. Low 737 before, 730 after. The PC was slower that day than for the table below, so compare only these numbers with each other. One shot costs the server 0.05 ms, six players who fire all the time 0.14 ms per tick. With a tenth of a processor in Linux, everyone standing still in the wild part: 1.6 to 3.4 ms per tick on average in different runs, 6 to 7% of the 10% used, and about 1 tick in 100 comes 40 to 150 ms late. Without shooting it was hardly better (2.9 ms), so that is the horde and not the gun. At most 31 KB a second for each player, 25 on average: less than before, because zombies die. A better look at the late ticks belongs to part 8.
+**Balance and speed (part 8, 31 December 2026).** No rule and no number of the game was changed.
+- **Balance:** simulated players in full 5-minute rounds. Gun and driving: 110 to 250 kills, 170 on average with six players, and the best one also drove over many. Only ramming: 30 to 40. Standing still and shooting: 60 to 85, and out of bullets half of the time. So moving, shooting and getting crates pays off, and nothing else does. They needed 8.5 bullets for a kill (they never aim at the head), and up to 4 crates each. In rounds of 90 seconds zombies hung on their cars as often as in Normal, about a quarter of the time. Only one giant was killed, because they always shoot at the nearest zombie. **Real people have not judged it yet.**
+- **Faster server:** `separate()` needs a quarter of the time and gives exactly the same result, also in Normal. The places of the ammo crates are found when the server starts: before, the first round stood still for 0.1 to 0.2 seconds.
+- **The worst case** (all six stand still, Linux on the owner's PC, wild part of a 40-second round, old and new at the same time):
+
+| | Before part 8 | After, 10% of a processor | After, only 7% |
+|---|---|---|---|
+| ms per tick, average | 2.6 | 1.7 to 1.9 | 2.7 |
+| Ticks late, slowest 1 in 100, ms | 50 | 50 | 97 |
+| Of a processor, used | 7.3% | 6.3% | 5.8% |
+| KB a second for each player, average | 24.2 | 13.8 | 12.7 |
+
+- With only 5% it no longer works (ticks 0.45 seconds late). So 315 zombies are fine if Render's processor is at most about 30% slower than the owner's in power saver mode. **Not measured on Render yet.** Once this version runs there and nobody plays: `AT=https://zombie-crush.onrender.com npx tsx test/load.ts battlefield` (5 minutes, about 20 MB of the month's data). If "% of ticks late enough to see" is above about 1, tell the owner which number of zombies works.
+- **A real 5-minute round** with six who drive: 7.5 KB a second for each player, 15 in the final minute, 22 at most: 2.7 MB each. Normal needs 12 and 15, because it still gets text.
+- **Pictures** with 316 zombies and all six guns firing, 1920x1080: RTX 4050 High 218 a second and Low 736. Built-in Radeon 760M Low 523 and Medium 76. The same chip with a processor made 4 times slower (`WEAK=4`), Low: 132. That is only a guess at a weak laptop: none was measured.
+
+**Measured for the gun (31 December 2026).** Picture with 316 zombies at 1920x1080 on the RTX 4050, old and new version one after the other, firing all the time on High: High 214 pictures a second before, 211 after. Low 737 before, 730 after. The PC was slower that day than for the table below, so compare only these numbers with each other. One shot costs the server 0.05 ms, six players who fire all the time 0.14 ms per tick. With a tenth of a processor in Linux, everyone standing still in the wild part: 1.6 to 3.4 ms per tick on average in different runs, 6 to 7% of the 10% used, and about 1 tick in 100 comes 40 to 150 ms late. Without shooting it was hardly better (2.9 ms), so that is the horde and not the gun. At most 31 KB a second for each player, 25 on average: less than before, because zombies die.
 
 **Measured on 31 December 2026 (part 2).** Server: 6 simulated players standing next to each other, so the whole horde comes to all of them (the worst case), in Linux on the owner's PC with a tenth of a processor, wild part of the round:
 
@@ -110,7 +126,7 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 | KB a second for each player, average | 14.5 | 29.7 |
 | KB a second for each player, most | 15.6 | 33.2 |
 
-Before the wild part Battlefield needs about 12 KB a second. With only 5% of a processor it still runs, but some ticks come 50 to 100 ms late. **Not measured on Render itself yet:** its processor may be slower than the owner's. The guns will need some of what is left.
+These are the numbers from before the guns. For the newest ones see "Balance and speed".
 
 Picture, 1920x1080, 6 cars, High / Medium / Low (`HORDE=316` with `test/timings.ts`):
 
@@ -158,7 +174,7 @@ The menu has Low, Medium and High (`LEVELS` in `client/graphics/gl.ts`, saved pe
 On a computer that can't draw HDR, the game stays on Low.
 **Automatic choice** (`client/graphics/tune.ts`, tested in `test/tune.test.ts`): the menu starts on Low, reads how long the graphics chip needs, and climbs to Medium and High while a crowded final minute would still fit in 12 ms. It never climbs during a round, and goes one level down after about 10 slow seconds. The label then says "Graphics (auto)". A choice by the player always wins. The owner's graphics card gets High, the built-in chip Medium. The shaders of Medium and High are prepared in the background (`prepare()` in `client/graphics/gl.ts`): the page stands still for 0.5 instead of 3.7 seconds.
 `npx tsx test/shots.ts <folder> <label> low,medium,high fast|slow` takes the pictures and times, after `npm run build`. "slow" is the laptop's built-in graphics chip. Measure there only while nobody plays on this PC: a game in another window uses the same chip and makes the times 4 times too high. It needs about 40 seconds per level there: a time limit that stops it early looks like a Chrome crash ("PAGE ERROR {}").
-`npx tsx test/timings.ts <label> low,medium,high fast|slow` measures every part of the picture in the crowded final minute (6 cars, 105 zombies and a giant, 1920x1080). `HORDE=316` takes as many zombies as Battlefield has and half of them hurt, `FIRE=1` with it fires all six guns all the time, `PROFILE=1` shows which functions of our own code need the time, `ONLY_PARTS=1` makes it shorter, `SLIDE=1` lets all cars slide in a ring (the most smoke). Never run two measurements at once.
+`npx tsx test/timings.ts <label> low,medium,high fast|slow` measures every part of the picture in the crowded final minute (6 cars, 105 zombies and a giant, 1920x1080). `HORDE=316` takes as many zombies as Battlefield has and half of them hurt, `FIRE=1` with it fires all six guns all the time, `WEAK=4` makes the processor look 4 times slower, `PROFILE=1` shows which functions of our own code need the time, `ONLY_PARTS=1` makes it shorter, `SLIDE=1` lets all cars slide in a ring (the most smoke). Never run two measurements at once.
 **Which chip the browser uses matters most.** On the owner's PC, Chrome used the built-in Radeon 760M and not the RTX 4050. To change it: Windows Settings > System > Display > Graphics > Chrome > High performance, then restart Chrome.
 
 The steps, in the owner's words, each committed separately. The first eight were built on 30 December 2026, steps 9 and 10 on 31 December. The owner approved step 1, asked for 6 to 8 after seeing the game live, and has not said anything else about the others:
@@ -288,7 +304,7 @@ Split into small parts on 31 December 2026, because the owner wants friends to a
 
 **`client/sound/`**: see "Sounds" above.
 
-**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts, and in Battlefield aims, shoots, reloads and gets crates. `battle.test.ts` plays a full round of Battlefield with four of them. `gun.test.ts` tests the gun and tries to cheat. `friends.test.ts` tests who gets the kill, assists, and what is seen of friends' guns. `look.test.ts` tests how zombies jerk and fall, what bullets throw up, and the reloading. `load.ts` measures the server and the data in a real round with 6 simulated players: `npx tsx test/load.ts battlefield 45`, `STILL=1` is the worst case, `QUIET=1` without shooting. `meter.mjs` belongs to it. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
+**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts, and in Battlefield aims, shoots, reloads and gets crates. `battle.test.ts` plays a full round of Battlefield with four of them. `gun.test.ts` tests the gun and tries to cheat. `friends.test.ts` tests who gets the kill, assists, and what is seen of friends' guns. `look.test.ts` tests how zombies jerk and fall, what bullets throw up, and the reloading. `load.ts` measures the server and the data in a real round with 6 simulated players: `npx tsx test/load.ts battlefield 45`, `STILL=1` is the worst case, `QUIET=1` without shooting, `AT=` an address measures a server that is already running, from outside. `meter.mjs` belongs to it. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
 
 ## Decisions to know about
 - **Each browser simulates its own car** and the server checks that it is plausible. This keeps steering instant and the free server light. Zombies and scores are decided by the server, so nobody can fake kills. Damage should be too.

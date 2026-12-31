@@ -1,6 +1,6 @@
 // Connection to the server.
 import { modeInfo, MODES } from "../modes/list";
-import { unpackCrowd, type GunState, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
+import { unpackSnap, type GunState, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
 import { Crowd } from "./crowd";
 import { Remote } from "./remote";
 
@@ -31,9 +31,7 @@ export class Net {
     this.ws = ws; ws.binaryType = "arraybuffer";
     ws.onopen = () => this.send(code ? { t: "join", code, name, color, car, rejoin, key: this.key } : { t: "create", name, color, car, key: this.key });
     ws.onmessage = (e) => {
-      if (ws !== this.ws) return;
-      if (typeof e.data === "string") return this.receive(JSON.parse(e.data));
-      const { at, list } = unpackCrowd(e.data); this.crowd.push(at, list);
+      if (ws === this.ws) this.receive(typeof e.data === "string" ? JSON.parse(e.data) : unpackSnap(e.data));
     };
     ws.onclose = () => {
       if (ws !== this.ws) return;

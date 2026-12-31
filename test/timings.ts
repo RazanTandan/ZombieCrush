@@ -6,6 +6,7 @@
 // PROFILE=1 shows only where our own code on the processor spends its time: milliseconds for each picture, by function.
 // SLIDE=1 lets all 6 cars slide sideways in a ring the whole time: the most smoke there can be.
 // FIRE=1 with HORDE=316: all six guns fire all the time.
+// WEAK=4 makes the processor look 4 times slower to the game. Only that: the graphics chip stays as fast as it is, so with "slow" and Low this is a guess at a weak laptop, not a measurement of one.
 // The graphics chip's own clock is read for every part of the picture. "slow" uses the laptop's built-in graphics chip.
 import { mkdirSync } from "node:fs";
 import { CARS } from "../cars/list";
@@ -58,6 +59,7 @@ for (const level of levels.split(",")) {
     await page.open(server.url, level); if (level === levels.split(",")[0]) console.log(await page.chip()); await page.join();
     const lead = setInterval(() => server.send({ t: "fix", s: SLIDE ? slid((Date.now() - t0) / 1000, 0) : at((Date.now() - t0) / 1000) }), 50);
     await page.run(`for (const code of ["KeyW", "KeyA"]) dispatchEvent(new KeyboardEvent("keydown", { code }))`);
+    if (process.env.WEAK) await page.cmd("Emulation.setCPUThrottlingRate", { rate: Number(process.env.WEAK) });
     if (process.env.FIRE) { // the first click locks the mouse, the second one fires. A full gun again every 3 seconds.
       await page.cmd("Emulation.setFocusEmulationEnabled", { enabled: true }); await page.cmd("Page.bringToFront"); const click = `document.getElementById("view").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))`;
       await page.run(click); await wait(400); await page.run(click); setInterval(() => server.send({ t: "gun", at: 0, loaded: 100, spare: 400, ready: 0, full: 0, heat: 1, shots: Date.now() % 1000 }), 3000).unref();

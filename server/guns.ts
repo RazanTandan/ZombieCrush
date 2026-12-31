@@ -1,7 +1,7 @@
 // The guns of the players: every shot, what it hits, and the ammo crates. The browser only says where the player aims, and that the button is held down.
 // Everything else is decided here: how fast the gun fires, the magazine, reloading, what a bullet hits, the damage and the kill.
 import { carInfo } from "../cars/list";
-import { modeInfo } from "../modes/list";
+import { modeInfo, MODES } from "../modes/list";
 import { stop } from "../shared/bullets";
 import { damageAt, flight, Gun, joint, shaking, spread } from "../shared/gun";
 import type { GunView, Wire } from "../shared/protocol";
@@ -10,12 +10,13 @@ import { crateAt, cratePlaces } from "./crates";
 import { all, send, world, type Conn, type Room } from "./rooms";
 import { kill, moment, spots } from "./rounds";
 
-const places = new Map<number, [number, number][]>(); // the crates stand in the same places in every round
+/** Where the crates of each mode stand, the same in every round. Worked out when the server starts: on a slow one the first round would stand still for a moment. */
+const places = new Map(MODES.flatMap(({ id, gun }) => (gun ? [[id, cratePlaces(world, spots, gun.crates)] as const] : [])));
 /** Puts out the crates of a new round, and gives everyone a full gun. */
 export function arm(room: Room) {
-  const { gun } = modeInfo(room.round.mode); for (const c of room.conns.values()) c.gun = c.aim = undefined;
-  if (!gun) return; const n = gun.crates; if (!places.has(n)) places.set(n, cratePlaces(world, spots, n));
-  room.crates = places.get(n)!.map(([x, z]) => ({ x, z, back: 0 })); all(room, crates(room));
+  for (const c of room.conns.values()) c.gun = c.aim = undefined;
+  const found = places.get(room.round.mode); if (!found) return;
+  room.crates = found.map(([x, z]) => ({ x, z, back: 0 })); all(room, crates(room));
 }
 export const crates = (room: Room) => ({ t: "crates" as const, list: room.crates.map(({ x, z, back }): [number, number, 0 | 1] => [x, z, back ? 0 : 1]) });
 /** Crates that were taken come back. */
