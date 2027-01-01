@@ -7,6 +7,7 @@ import { Gun, joint } from "../shared/gun";
 import { norm, rotate, sub, type Vec3 } from "../shared/math";
 import { pack, SEND_HZ, unpackSnap, VERSION, type Wire } from "../shared/protocol";
 import { weaponInfo } from "../weapons/list";
+import { Weak } from "../shared/weak";
 import { World } from "../shared/world";
 import { DOWN, HOLD } from "../shared/zombies";
 import { ZOMBIES } from "../zombies/list";
@@ -16,7 +17,7 @@ const world = new World(), spots = hidingSpots(world);
 export class Bot {
   ws!: WebSocket; id = 0; code = ""; players: any[] = []; round: any; hits: any[] = []; fixes = 0; held = 0; bytes = 0; parked = false; bait = false; quiet = false; zombies: number[] = [];
   /** How much health its car has (0 is a wreck, 1 is a new one), how often it was destroyed, and how long each car lasted, in seconds. */
-  left = 1; wrecks = 0; lives: number[] = []; private bornAt = 0; private newGun = false;
+  left = 1; side = 0; weak = new Weak(); wrecks = 0; lives: number[] = []; private bornAt = 0; private newGun = false;
   /** Its gun, the ammo crates, how many bullets it has fired, how often it has changed the magazine, how often the server told it what is in the gun, and how many of these were a crate or a new car. */
   /** heard: how many shots of each friend it has seen, by their id. */
   heard = new Map<number, number>();
@@ -52,13 +53,13 @@ export class Bot {
     else if (m.t === "round") { if (m.round.phase === "countdown" && this.round?.phase !== "countdown") this.toStart(); if (m.round.phase === "play" && this.round?.phase !== "play") { const { gun } = modeInfo(m.round.mode); this.gun = gun && new Gun(weaponInfo(gun.weapon)); this.steps = []; if (this.round) { this.wrecks = 0; this.lives = []; this.bornAt = performance.now(); } } this.round = m.round; }
     else if (m.t === "crates") this.crates = m.list;
     else if (m.t === "wreck") { const p = this.players.find((x) => x.id === m.id); if (p) p.deaths = m.deaths; if (m.id === this.id) { this.wrecks++; this.lives.push((performance.now() - this.bornAt) / 1000); } }
-    else if (m.t === "born") { this.place(m.p, m.yaw); this.steps = []; this.newGun = true; this.bornAt = performance.now(); }
+    else if (m.t === "born") { this.place(m.p, m.yaw); this.weak = new Weak(); this.steps = []; this.newGun = true; this.bornAt = performance.now(); }
     else if (m.t === "shove") this.car.v = [this.car.v[0] + m.v[0], this.car.v[1] + 1, this.car.v[2] + m.v[1]];
     else if (m.t === "gun") { this.gunFixes++; if (this.newGun || m.spare === this.gun?.info.spare) this.gunNews++; this.newGun = false; this.gun?.set(m); for (const [t, fire, reload] of this.steps) if (t > m.at) this.gun?.step(t, fire, reload); }
     else if (m.t === "hit") { this.hits.push(m); const p = this.players.find((x) => x.id === m.by); if (p) p.kills = m.kills; for (const [id, n] of m.help ?? []) { const h = this.players.find((x) => x.id === id); if (h) h.assists = n; } }
     else if (m.t === "fix") { this.fixes++; this.place([m.s[0], m.s[1], m.s[2]], 0); }
     else if (m.t === "snap") {
-      this.left = (m.mine ?? 255) / 255;
+      this.left = (m.mine ?? 255) / 255; this.side = m.side ?? 0;
       this.offset = m.at - performance.now(); if (this.snapAt) this.late.push(Math.max(0, m.at - this.snapAt - 1000 / SEND_HZ)); this.snapAt = m.at; for (const [id, , gun] of m.cars) if (gun) this.heard.set(id, gun[2]);
       if (m.z) { this.old.clear(); for (let i = 0; i < this.zombies.length; i += 7) this.old.set(this.zombies[i], [this.zombies[i + 2], this.zombies[i + 3]]); this.crowdGap = Math.max(50, m.at - this.crowdAt); this.crowdAt = m.at; this.zombies = m.z; }
     }
@@ -97,8 +98,8 @@ export class Bot {
     const back = this.stuck > 1 && this.stuck < 2.2;
     // Sharp turns are driven as a drift: a tap on Space, then gas until the car almost points at the target, then off the gas to straighten.
     this.space = go && !back && Math.abs(err) > 1 && v > 10 && c.drift === 0 && c.grounded === 4 && this.space < -0.5 ? 0.2 : this.space - 0.05;
-    const gas = c.drift > 0 && Math.abs(err) < 0.35 ? 0 : 1;
-    for (let i = 0; i < 0.05 / STEP; i++) stepCar(c, go ? { throttle: back ? -1 : gas, steer: Math.max(-1, Math.min(1, err * 2.5)) * (back ? -1 : 1), handbrake: this.space > 0, load } : { throttle: v > 1.5 ? -1 : 0, steer: 0, handbrake: v <= 1.5, load }, world); // Space alone would let it roll past the zombies
+    const gas = c.drift > 0 && Math.abs(err) < 0.35 ? 0 : 1, { weak } = this; weak.step(modeInfo(this.round?.mode).car, this.left, this.side, 0.05);
+    for (let i = 0; i < 0.05 / STEP; i++) stepCar(c, go ? { throttle: back ? -1 : gas, steer: Math.max(-1, Math.min(1, err * 2.5)) * (back ? -1 : 1), handbrake: this.space > 0, load, power: weak.power, pull: weak.pull } : { throttle: v > 1.5 ? -1 : 0, steer: 0, handbrake: v <= 1.5, load }, world); // Space alone would let it roll past the zombies
     if (this.left && (c.flipped > 1.6 || c.p[1] < -1.6 || this.stuck > 5)) { const r = world.nearestRoad(c.p[0], c.p[2]); this.place([r.x, world.ground(r.x, r.z).h + 1.2, r.z], Math.atan2(r.dx, r.dz)); }
     const s = pack(c.p, c.q, c.v, c.steer, c.slide), seen = performance.now() + this.offset, gun = this.shoot(s, seen);
     this.send({ t: "s", s, seen, ...(gun ? { gun } : {}), ...(this.reset ? { reset: true } : {}) }); this.reset = false;

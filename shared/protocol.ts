@@ -48,8 +48,9 @@ export type ToClient =
   /** a rare one has appeared */
   | { t: "rare"; kind: string }
   /** z: nearby zombies, 7 numbers each (see Horde.wire). Only in every second message. This one travels as bytes, see packSnap, and without the player's own car.
-   *  mine, and the last one for each car: how much health it has, from 0 for a wreck to 255. Only in modes in which cars have health, and only during a round. */
-  | { t: "snap"; at: number; cars: [number, Wire, GunView?, number?][]; z?: number[]; mine?: number }
+   *  mine, and the last one for each car: how much health it has, from 0 for a wreck to 255. Only in modes in which cars have health, and only during a round.
+   *  side: which side of the player's own car was hit most, 1 left and -1 right. Not there if none was. */
+  | { t: "snap"; at: number; cars: [number, Wire, GunView?, number?][]; z?: number[]; mine?: number; side?: number }
   | { t: "fix"; s: Wire }
   | { t: "pong"; at: number }
   | { t: "error"; msg: string };
@@ -57,9 +58,9 @@ export type ToClient =
 /** All cars, and with every second message the zombies: where they are at one moment. */
 export type Snap = Extract<ToClient, { t: "snap" }>;
 /** The same as bytes, a third of the text: 24 for each car, 6 more for its gun and 1 for its health. Usually 6 for each zombie, 1 more if it has lost health and 3 more if it hangs on a car. The zombies must be in the order of their ids. */
-export function packSnap({ at, cars, z, mine }: Snap): Uint8Array {
+export function packSnap({ at, cars, z, mine, side }: Snap): Uint8Array {
   const n = z?.length ?? 0, d = new DataView(new ArrayBuffer(14 + cars.length * 31 + (n / 7) * 11)), small = (v: number, k: number, most: number) => Math.max(-most, Math.min(most, Math.round(v * k)));
-  let o = 9; d.setFloat64(0, at); d.setUint8(8, cars.length + (mine === undefined ? 0 : 64) + (z ? 128 : 0)); if (mine !== undefined) d.setUint8(o++, mine);
+  let o = 9; d.setFloat64(0, at); d.setUint8(8, cars.length + (mine === undefined ? 0 : 64 + (side ? (side > 0 ? 16 : 32) : 0)) + (z ? 128 : 0)); if (mine !== undefined) d.setUint8(o++, mine);
   for (const [id, w, gun, health] of cars) {
     d.setUint16(o, id); o += 2; for (let i = 0; i < 10; i++, o += 2) d.setInt16(o, small(w[i], SCALE[i], 32767));
     d.setInt8(o, small(w[10], SCALE[10], 127)); d.setUint8(o + 1, Math.max(0, small(w[11], SCALE[11], 63)) + (gun ? 64 : 0) + (gun?.[3] ? 128 : 0)); o += 2;
@@ -80,8 +81,8 @@ export function packSnap({ at, cars, z, mine }: Snap): Uint8Array {
   return new Uint8Array(d.buffer, 0, o);
 }
 export function unpackSnap(b: ArrayBuffer): Snap {
-  const d = new DataView(b), what = d.getUint8(8), cars: Snap["cars"] = [], at = d.getFloat64(0), hurt = !!(what & 64); let o = 9; const mine = hurt ? { mine: d.getUint8(o++) } : {};
-  for (let i = 0; i < (what & 63); i++) {
+  const d = new DataView(b), what = d.getUint8(8), cars: Snap["cars"] = [], at = d.getFloat64(0), hurt = !!(what & 64); let o = 9; const mine = hurt ? { mine: d.getUint8(o++), ...(what & 48 ? { side: what & 16 ? 1 : -1 } : {}) } : {};
+  for (let i = 0; i < (what & 15); i++) {
     const id = d.getUint16(o), w: Wire = []; o += 2; for (let k = 0; k < 10; k++, o += 2) w.push(d.getInt16(o) / SCALE[k]);
     const rest = d.getUint8(o + 1); w.push(d.getInt8(o) / SCALE[10], (rest & 63) / SCALE[11]); o += 2;
     const c: Snap["cars"][number] = [id, w]; if (rest & 64) { c[2] = [d.getInt16(o), d.getInt16(o + 2), d.getUint16(o + 4), rest > 127 ? 1 : 0]; o += 6; }

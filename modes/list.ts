@@ -52,6 +52,8 @@ export interface CarRules {
   health: number;
   /** The most that all zombies with `hurts` together do to one car in a second, however many there are. Those with a punch come on top. */
   most: number;
+  /** A damaged car drives worse. One step for each line, from the first to the worst: `below` this part of its health (0.6 is 60%), `power` is what is left of the engine, and `pull` how far the car steers by itself to the side that was hit most (0.04 is 4% of a full turn of the wheel). */
+  weak: { below: number; power: number; pull: number }[];
   /** After `wait` without damage it repairs itself: this much health a second, but only up to this part of it (0.5 is half). */
   repair: { wait: number; speed: number; to: number };
   /** How much health an ammo crate gives back. */

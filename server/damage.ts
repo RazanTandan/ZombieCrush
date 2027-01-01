@@ -1,18 +1,21 @@
 // What happens to the cars in modes in which they have health: damage, repair, wrecks and new cars. The numbers are in modes/ and zombies/, what the zombies do is in horde.ts.
 // The browser only shows it. Nobody can heal by pressing T, or by leaving and coming back: only time, a crate or a new car does that.
 import { modeInfo } from "../modes/list";
-import type { Vec3 } from "../shared/math";
+import { HX } from "../shared/car";
+import { clamp, unrotate, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import type { Blow } from "./horde";
 import { all, send, world, type Conn, type Room } from "./rooms";
 
-/** left: how much health a car has. hitAt: when it last lost some. back: when its player gets a new one, or 0 while it drives. to: where the new one stands. The browser has been told, but has not put it there yet. */
-export interface Body { left: number; hitAt: number; back: number; to?: { p: Vec3; yaw: number } }
+/** left: how much health a car has. hitAt: when it last lost some. back: when its player gets a new one, or 0 while it drives. to: where the new one stands. The browser has been told, but has not put it there yet.
+ *  sides: how much more the left side has lost than the right one. side: the one that was hit most, 1 left and -1 right, or 0. A badly damaged car pulls to it. */
+export interface Body { left: number; hitAt: number; back: number; to?: { p: Vec3; yaw: number }; sides: number; side: number }
 
 const TEST_DAMAGE = Number(process.env.ZC_DAMAGE) || 1; // cars break faster, for the tests
 /** The rules for cars, but only while a round is played. */
 const rules = (room: Room) => (room.round.phase === "play" ? modeInfo(room.round.mode).car : undefined);
-const fresh = (health: number): Body => ({ left: health, hitAt: -1e12, back: 0 });
+const fresh = (health: number): Body => ({ left: health, hitAt: -1e12, back: 0, sides: 0, side: 0 });
+const SWAP = 30; // the other side must have lost this much more before the car pulls to that one, so that it doesn't change all the time
 /** This car is destroyed: it can't shoot, hit, take or lose anything. */
 export const wrecked = (c: Conn) => !!c.body?.back;
 
@@ -27,6 +30,7 @@ export function suffer(room: Room, blows: Blow[], now: number) {
   for (const { car, damage, x, z, shove } of blows) {
     const c = room.conns.get(car); if (!c || wrecked(c)) continue;
     const b = (c.body ??= fresh(R.health)); b.left -= damage * TEST_DAMAGE; b.hitAt = now;
+    b.sides += damage * clamp(unrotate(c.q, [x - c.p[0], 0, z - c.p[2]])[0] / HX, -1, 1); if (Math.abs(b.sides) > (b.side ? SWAP : 0)) b.side = Math.sign(b.sides);
     if (shove) { const dx = c.p[0] - x, dz = c.p[2] - z, l = Math.hypot(dx, dz) || 1; send(c.ws, { t: "shove", v: [+((dx / l) * shove).toFixed(2), +((dz / l) * shove).toFixed(2)] }); }
     if (b.left > 0) continue;
     b.left = 0; b.back = now + R.back.wait * 1000; c.deaths++; room.horde?.forget(c.id, now);

@@ -45,6 +45,7 @@ The game picks the best level for your computer by itself. You can choose Low, M
 - You can't shoot zombies that hang on your own car. Swerve, drive fast, or let a friend shoot them.
 - Friends can't be hurt by bullets. Hills, houses, trees and rocks stop them.
 - Your car has health: the bar below the bullets. Zombies that hang on it or stand next to it take it away, and a stopped car in a crowd lasts about 25 seconds. A giant lifts its arm before it punches: drive away in time.
+- A damaged car gets weaker: a little less engine below 60%, and below 30% clearly less and it pulls to the side that was hit most. You can still drift and get away with it.
 - After 10 seconds without damage the car repairs itself, but only up to half. An ammo crate also gives back 300 of its 1000 health.
 - When your car is destroyed, you get a new one on a road after 5 seconds. You lose only time, never kills. For 4 seconds nothing can hurt the new one.
 - Quiet moments and big attacks take turns. The final minute is one big attack.

@@ -5,6 +5,7 @@ import { lerp, nlerp, rotate, type Quat, type Vec3 } from "../shared/math";
 import { pack, SEND_HZ, unpack, type Wire } from "../shared/protocol";
 import type { World } from "../shared/world";
 import { modeInfo } from "../modes/list";
+import { Weak } from "../shared/weak";
 import { DOWN, HOLD, impact, ram, RAM_AGAIN, touches, ZOMBIE_DELAY } from "../shared/zombies";
 import type { Camera } from "./camera";
 import type { Seen } from "./crowd";
@@ -24,6 +25,7 @@ export class MyCar {
   /** When the zombies let go after the player asked to get back to the road, or 0. */
   escapeAt = 0;
   private prevP: Vec3; private prevQ: Quat; private acc = 0; // one step of the physics ago, and the time that is left for the next step
+  private weak = new Weak(); // how much worse a damaged car drives
   private jumped = false; private sendAt = 0; private lastReset = -9999; private falling = 0;
 
   constructor(private world: World, private net: Net, private camera: Camera, private dust: Dust, private ears: Ears) {
@@ -40,7 +42,7 @@ export class MyCar {
     this.car = newCar(p, yaw); this.prevP = [...p]; this.prevQ = this.car.q; this.camera.jump(yaw); this.jumped = true; this.falling = 0;
   }
   /** To its place on the start line. */
-  toStart() { const s = this.world.spawn(this.net.players.find((p) => p.id === this.net.id)?.slot ?? 0); this.place(s.p, s.yaw); }
+  toStart() { this.weak = new Weak(); const s = this.world.spawn(this.net.players.find((p) => p.id === this.net.id)?.slot ?? 0); this.place(s.p, s.yaw); }
   /** Back to the nearest road. */
   private respawn() {
     if (performance.now() - this.lastReset < 2000) return;
@@ -49,7 +51,7 @@ export class MyCar {
     this.place([r.x, world.ground(r.x, r.z).h + 1.2, r.z], Math.atan2(r.dx * s, r.dz * s));
   }
   /** A new car, where the server wants it. */
-  born(p: Vec3, yaw: number) { this.place(p, yaw); this.escapeAt = 0; }
+  born(p: Vec3, yaw: number) { this.place(p, yaw); this.escapeAt = 0; this.weak = new Weak(); }
   /** Something heavy ran into my car. */
   shove([x, z]: [number, number]) { const { car } = this; car.v = [car.v[0] + x, car.v[1] + 1, car.v[2] + z]; }
   /** R, or T in modes with a gun: at once when free, but slow while zombies hold the car, so it is no easy way out. */
@@ -66,7 +68,8 @@ export class MyCar {
   // ---------- driving ----------
   /** Drives on for dt seconds. load: the weight of the zombies on the car. others: friends' cars. */
   drive(now: number, dt: number, pedals: Input, load: number, others: Other[], zombies: Seen[]) {
-    const { ears, dead } = this, { phase } = this.net.round, v = forwardSpeed(this.car), inp: Input = phase === "countdown" ? { throttle: 0, steer: 0, handbrake: true } : dead ? { throttle: Math.abs(v) > 1.5 ? -Math.sign(v) : 0, steer: 0, handbrake: Math.abs(v) <= 1.5 } : { ...pedals, load };
+    const { ears, dead, weak, net } = this, { phase, mode } = net.round; weak.step(modeInfo(mode).car, net.left, net.side, dt);
+    const v = forwardSpeed(this.car), inp: Input = phase === "countdown" ? { throttle: 0, steer: 0, handbrake: true } : dead ? { throttle: Math.abs(v) > 1.5 ? -Math.sign(v) : 0, steer: 0, handbrake: Math.abs(v) <= 1.5 } : { ...pedals, load, power: weak.power, pull: weak.pull };
     this.acc += dt;
     while (this.acc >= STEP) {
       const { car } = this; this.prevP = [...car.p]; this.prevQ = car.q;

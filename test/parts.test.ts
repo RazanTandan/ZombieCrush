@@ -141,6 +141,7 @@ test("every mode is complete and in the list", async () => {
     ...MODES.flatMap(({ id, car, health }) => (!car ? [] : [
       ...(health ? [] : [`modes/${id}.ts has car but no health. Cars can only be destroyed in modes in which zombies have health, too.`]),
       ...(car.health > 0 && car.most > 0 && car.crate >= 0 ? [] : [`modes/${id}.ts: car needs health, most and crate`]), ...(car.repair?.wait >= 0 && car.repair.speed >= 0 && car.repair.to >= 0 && car.repair.to <= 1 ? [] : [`modes/${id}.ts: in car, repair needs wait, speed, and to between 0 and 1`]),
+      ...(Array.isArray(car.weak) && car.weak.every((w, i) => w.below > 0 && w.below < (car.weak[i - 1]?.below ?? 1.001) && w.power >= 0.5 && w.power <= 1 && w.pull >= 0 && w.pull <= 0.1) ? [] : [`modes/${id}.ts: in car, every step of weak needs below (smaller than the step before), power from 0.5 to 1 (with less nobody gets away from the zombies) and pull from 0 to 0.1`]),
       ...(car.back?.wait > 0 && car.back.safe >= 0 ? [] : [`modes/${id}.ts: in car, back needs wait and safe`]),
     ])),
     ...MODES.filter((m) => Array.from({ length: MAX_PLAYERS }, (_, i) => [m.zombies(i + 1, false), m.zombies(i + 1, true)]).flat().some((n) => !(n > 0))).map((m) => `modes/${m.id}.ts: zombies has to give a number above 0 for 1 to ${MAX_PLAYERS} players`),

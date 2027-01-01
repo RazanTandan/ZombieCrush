@@ -60,8 +60,8 @@ export const FEEL = {
   spinGrip: 2.5,        // how much more grip they have when the car is fully sideways
 };
 
-/** throttle -1..1, steer + is left, load: weight of the zombies hanging on (0..4) */
-export interface Input { throttle: number; steer: number; handbrake: boolean; load?: number }
+/** throttle -1..1, steer + is left, load: weight of the zombies hanging on (0..4). Only for a damaged car (shared/weak.ts): power is what is left of the engine (1 is all of it, and with a full load of zombies it is never less than that of a whole car), pull how far it steers by itself, + to the left (1 is a full turn of the wheel). */
+export interface Input { throttle: number; steer: number; handbrake: boolean; load?: number; power?: number; pull?: number }
 export interface Car {
   p: Vec3; q: Quat; v: Vec3; w: Vec3;
   steer: number; roll: number; // roll: how far the wheels have turned
@@ -127,8 +127,8 @@ export function stepCar(car: Car, inp: Input, world: World, others: Other[] = []
   if (pull && sp > FEEL.startSpeed) car.drift = Math.min(1, car.drift + dt / FEEL.looseIn);
   else if (!(car.gas > 0.1 && vf > FEEL.endSpeed && (sliding || steer))) car.drift = Math.max(0, car.drift - dt / FEEL.fadeOut);
 
-  // Steering. In a drift the front wheels look where the car is going, plus what is needed for the angle the driver asks for.
-  const normal = steer * 0.58 / (1 + (sp / 15) ** 1.5), lock = FEEL.lock * DEG;
+  // Steering. In a drift the front wheels look where the car is going, plus what is needed for the angle the driver asks for. The pull of a damaged car is no steering of the driver: it never starts, holds or ends a drift.
+  const normal = clamp(steer + (inp.pull ?? 0), -1, 1) * 0.58 / (1 + (sp / 15) ** 1.5), lock = FEEL.lock * DEG;
   let target = normal, rate = 3.2, spinning = 1; // spinning: how much the gas may loosen the rear wheels
   const help = Math.max(car.drift, vf > 6 && !inp.handbrake ? ramp(8, 16, out) : 0); // also after a drift, or when a crash or a bump has turned the car
   if (help > 0 && vf > 1) {
@@ -151,7 +151,8 @@ export function stepCar(car: Car, inp: Input, world: World, others: Other[] = []
   const off: Vec3 = car.still ? sub(p, car.still) : [0, 0, 0];
 
   const downhill = Math.max(0, -Math.sign(vf) * fwd[1]) * G;
-  const power = (FEEL.engine / 2) * (1 - 0.15 * load), rearGrip = lerp(lerp(FEEL.gripRear, FEEL.gripDrift, car.drift), FEEL.gripSpace, car.loose) * (1 + FEEL.spinGrip * ramp(FEEL.spinFrom, 90, out) * car.drift);
+  const weaker = (1 - (inp.power ?? 1)) * clamp(1 - load / 4, 0, 1); // the more zombies hang on, the less the damage counts: everyone can still get away
+  const power = (FEEL.engine / 2) * (1 - 0.15 * load) * (1 - weaker), rearGrip = lerp(lerp(FEEL.gripRear, FEEL.gripDrift, car.drift), FEEL.gripSpace, car.loose) * (1 + FEEL.spinGrip * ramp(FEEL.spinFrom, 90, out) * car.drift);
 
   for (let i = 0; i < 4; i++) {
     const c = castWheel(world, p, q, i);

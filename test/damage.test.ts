@@ -37,7 +37,7 @@ function round(mode = "battlefield") {
 const near = (v: number, want: number, off: number, what = "") => assert.ok(Math.abs(v - want) <= off, `${what} ${v.toFixed(1)}, not ${want}`);
 
 test("the numbers are the ones the owner asked for", () => {
-  assert.deepEqual(rules, { health: 1000, most: 40, repair: { wait: 10, speed: 10, to: 0.5 }, crate: 300, back: { wait: 5, safe: 4 } });
+  assert.deepEqual(rules, { health: 1000, most: 40, weak: [{ below: 0.6, power: 0.9, pull: 0 }, { below: 0.3, power: 0.75, pull: 0.04 }], repair: { wait: 10, speed: 10, to: 0.5 }, crate: 300, back: { wait: 5, safe: 4 } });
   assert.deepEqual([WALKER.hurts, RUNNER.hurts, GIANT.hurts], [10, 8, undefined]); assert.deepEqual(GIANT.punch, { damage: 120, lift: 0.8, every: 2.5, charge: 150, shove: 6, rammed: 60 });
   assert.equal((normal as any).car, undefined);
 });
@@ -117,6 +117,16 @@ test("the new car stands on a road, away from zombies and other players", () => 
   t = (performance.now() - t) / 200; console.log({ zombies: h.list.length, closestZombie: Math.round(Math.min(...far)), closestPlayer: Math.round(Math.min(...apart)), ms: +t.toFixed(2) }); assert.ok(Math.min(...far) > 25 && Math.min(...apart) > 25);
 });
 
+// ---------- which side ----------
+test("the server knows which side was hit most, wherever the car points", () => {
+  for (const yaw of [0, 2, -1.3]) for (const way of [1, -1]) { const g = round(); g.me.q = fromYaw(yaw); g.add(WALKER, Math.cos(yaw) * 1.9 * way, -Math.sin(yaw) * 1.9 * way); g.go(3); assert.ok(g.left() < 1000); assert.equal(g.me.body.side, way, `yaw ${yaw}`); }
+});
+test("the side only changes when the other one was hit clearly more, and a new car has none", () => {
+  const g = round(), hit = (dx: number, damage: number) => suffer(g.r, [{ car: 1, damage, x: P[0] + dx, z: P[2] }], g.now), side = () => g.me.body.side; assert.equal(side(), 0);
+  hit(2, 50); assert.equal(side(), 1); hit(-2, 70); assert.equal(side(), 1, "20 more on the right is not enough"); hit(-2, 20); assert.equal(side(), -1); hit(2, 60); assert.equal(side(), -1); hit(2, 20); assert.equal(side(), 1);
+  destroy(g); g.go(5.1); const [b] = g.of("born"); g.say(b.p, true); assert.equal(g.left(), 1000); assert.equal(side(), 0);
+});
+
 // ---------- no way to cheat ----------
 test("T doesn't heal and is no death, and zombies can hurt the car right after it", () => {
   const g = round(); g.me.body.left = 400; g.me.body.hitAt = 0; g.now = 3000; g.say([P[0], P[1], P[2] + 20], true); assert.equal(g.left(), 400); assert.equal(g.me.deaths, 0); const z = g.horde.add(WALKER, g.me.p[0] + 1.9, g.me.p[2]); z.until = 1e9; g.go(1); assert.ok(g.left() < 400, "the moment in which nobody can grab it is no protection");
@@ -124,7 +134,7 @@ test("T doesn't heal and is no death, and zombies can hurt the car right after i
 test("leaving and coming back keeps health, deaths and the time until the new car", async () => {
   const { drop, join, rooms } = await import("../server/rooms"), g = round(), said: any[] = [], ws: any = { OPEN: 1, readyState: 1, send: (m: string) => said.push(JSON.parse(m)), terminate() {} }; for (let i = 0; i < 3; i++) join(ws, { t: "create", v: VERSION }); rooms.set("TEST", Object.assign(g.r, { code: "TEST" }));
   const back = (): any => { said.length = 0; return join(ws, { t: "join", v: VERSION, code: "TEST", name: "P1", key: "key-of-player-1" })!.me; };
-  g.me.body.left = 370; g.me.deaths = 2; g.me.kills = 5; drop(g.r, g.me); let me = back(); assert.deepEqual([me.body.left, me.deaths, me.kills], [370, 2, 5]); assert.ok(!said.some((m) => m.t === "wreck")); assert.ok(!me.shield, "and no protection for it");
+  Object.assign(g.me.body, { left: 370, side: -1, sides: -50 }); g.me.deaths = 2; g.me.kills = 5; drop(g.r, g.me); let me = back(); assert.deepEqual([me.body.left, me.body.side, me.deaths, me.kills], [370, -1, 2, 5]); assert.ok(!said.some((m) => m.t === "wreck")); assert.ok(!me.shield, "and no protection for it");
   suffer(g.r, [{ car: me.id, damage: 999, x: 0, z: 0 }], 0); drop(g.r, me); me = back(); assert.ok(wrecked(me)); assert.equal(me.deaths, 3); assert.deepEqual(said.find((m) => m.t === "wreck"), { t: "wreck", id: me.id, deaths: 3, back: 5000 });
   mend(g.r, 4900, 0.05); assert.ok(!said.some((m) => m.t === "born")); mend(g.r, 5000, 0.05); assert.ok(said.some((m) => m.t === "born")); drop(g.r, me); me = back(); mend(g.r, 5050, 0.05); assert.equal(said.filter((m) => m.t === "born").length, 1, "asked again after leaving"); assert.equal(me.deaths, 3); rooms.delete("TEST");
 });
@@ -137,6 +147,7 @@ test("the winner screen gets the deaths, the most kills still win, and the next 
 test("health is one more byte for each car, and nothing at all in Normal", () => {
   const s = pack([1, 2, 3], fromYaw(1), [4, 5, 6], 0, 0), base: Snap = { t: "snap", at: 5, cars: [[1, s, [1, 2, 3, 0]], [2, s, [4, 5, 6, 1]], [3, s]], z: [] }, trip = (m: Snap) => unpackSnap(packSnap(m).slice().buffer as ArrayBuffer), size = (m: Snap) => packSnap(m).length;
   const hurt: Snap = { ...base, mine: 77, cars: [[1, s, [1, 2, 3, 0], 0], [2, s, [4, 5, 6, 1], 255], [3, s, undefined, 128]] }; assert.deepEqual(trip(hurt), hurt); assert.deepEqual(trip({ ...hurt, z: undefined }).cars, hurt.cars); assert.equal(size(hurt), size(base) + 4); assert.deepEqual(trip(base), base);
+  for (const side of [1, -1]) { const m = { ...hurt, side }; assert.deepEqual(trip(m), m); assert.equal(size(m), size(hurt), "the side costs nothing"); } assert.deepEqual(trip({ ...hurt, side: 0 }), hurt);
   const g = round("normal"); assert.equal(health(g.r, g.me), undefined); assert.equal(g.me.body, undefined);
 });
 test("nothing hurts a car in Normal: zombies grab it, a giant too, and that is all", () => {

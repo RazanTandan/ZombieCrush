@@ -47,7 +47,7 @@ setInterval(() => {
     for (const c of room.conns.values()) {
       if (c.ws.readyState !== c.ws.OPEN || c.ws.bufferedAmount > 20000) continue;
       const z = room.tick % 2 || !c.state ? undefined : room.horde?.wire(c.p) ?? [];
-      c.ws.send(packSnap({ t: "snap", at, cars: cars.filter(([id]) => id !== c.id), z, mine: health(room, c) })); // everyone knows their own car
+      c.ws.send(packSnap({ t: "snap", at, cars: cars.filter(([id]) => id !== c.id), z, mine: health(room, c), side: c.body?.side })); // everyone knows their own car
     }
   }
 }, 1000 / SEND_HZ);

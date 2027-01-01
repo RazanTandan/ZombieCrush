@@ -24,6 +24,8 @@ export class Net {
   onWreck = (_: Extract<ToClient, { t: "wreck" }>) => {}; onBorn = (_p: Vec3, _yaw: number) => {}; onShove = (_: [number, number]) => {};
   /** How much health my car has, from 0 for a wreck to 1, from the newest message. Nothing in modes without it, and between rounds. */
   left: number | null = null;
+  /** Which side of my car was hit most: 1 left, -1 right, 0 none. */
+  side = 0;
   onJoin = () => {}; onError = (_: string) => {}; onPlayers = () => {}; onLink = (_: boolean) => {}; onFix = (_: Wire) => {};
 
   constructor() { setInterval(() => this.send({ t: "ping", at: performance.now() }), 2000); }
@@ -62,7 +64,7 @@ export class Net {
       if (first) this.onJoin();
     } else if (m.t === "players") this.setPlayers(m.players);
     else if (m.t === "snap") {
-      this.sync(m.at); this.left = m.mine === undefined ? null : m.mine / 255;
+      this.sync(m.at); this.left = m.mine === undefined ? null : m.mine / 255; this.side = m.side ?? 0;
       if (m.z) this.crowd.push(m.at, m.z);
       for (const [id, s, gun, health] of m.cars) if (id !== this.id) {
         if (!this.remotes.has(id)) this.remotes.set(id, new Remote());

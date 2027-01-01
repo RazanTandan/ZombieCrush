@@ -120,7 +120,7 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 ### Car health (asked for by the owner on 1 January 2027, branch `car-health`)
 Only in Battlefield: the rules are `car` in `modes/battlefield.ts`, and how much each zombie does is `hurts` or `punch` in its `info.ts`. A mode without `car` has none of it. Same way of working as before: one part, show it, wait for the OK.
 1. **Built and approved (1 January 2027):** health, damage, repair, wrecks, new cars, deaths, simple bars
-2. Weaker driving when damaged
+2. **Built and approved (1 January 2027):** weaker driving when damaged
 3. Damage on the car, zombies pounding on it, smoke, fire, wrecks that stay for 20 seconds
 4. Balance: bots play 5 full rounds. Aim: 1 to 3 deaths for each player in 5 minutes, 2 to 3 minutes for a car that moves and fights well
 
@@ -136,6 +136,14 @@ Only in Battlefield: the rules are `car` in `modes/battlefield.ts`, and how much
 - On the screen: `client/carhealth.ts` (bar, red edges, countdown), the thin bar in `client/nametags.ts`, the columns in `client/round.ts`. Nobody crashes into a wreck.
 - `ZC_DAMAGE=15` makes cars break 15 times as fast, for tests only. `test/damage.test.ts` tests the rules, `test/wreck.test.ts` one wreck on the real server.
 - **Measured (1 January 2027)**, old and new version together or right after each other: server in the worst case with a tenth of a processor 1.47 and 1.45 ms per tick in the wild part, 14.0 and 13.8 KB a second for each player. Pictures with 316 zombies and six guns firing, RTX 4050: High 210 and 214, Low 522 and 671 (Low varies a lot).
+
+**How weaker driving works (part 2).** The numbers are `weak` in `modes/battlefield.ts`: 90% of the engine below 60% health, 75% and a pull of 0.04 (4% of a full turn of the wheel) below 30%.
+- `shared/weak.ts` turns health into `power` and `pull`, slowly: 10% less engine takes a second. `stepCar` gets both with the pedals. Without them, and in Normal, the car drives exactly as before (`test/weak.test.ts`).
+- **The more zombies hang on, the less the damage counts**, and with four of them not at all: a badly damaged car gets rid of them exactly as fast as a whole one. Without that it needed 3.7 instead of 2.4 seconds to get fast enough on flat ground, and hardly moved uphill. That was Claude's idea, and the owner was told.
+- The pull only turns the front wheels a little and never counts as steering, so it starts, holds and ends no drift, and is gone in one. All drift tests in `test/drift.test.ts` run with a whole car and with a badly damaged one that pulls to the left and to the right.
+- **The side:** the server adds up how much each side lost (`sides` in `server/damage.ts`). The car only changes to the other side once that one has lost 30 more. It is kept when somebody leaves, and gone with a new car. It travels in two free bits of the position message, so it costs no data. For that the number of cars in it can be 15 at most.
+- Every browser works out its own weakness, like all driving, so somebody who changes the code of the page could switch it off. Health, side and deaths can't be faked.
+- **Measured:** 0 to 100 km/h in 3.4, 3.8 and 4.5 seconds, top speed 117, 117 and 116 km/h. The pull moves the car about 2.5 metres to the side in 2 seconds at 54 km/h if nobody steers, and a short tap now and then is enough against it. In the real page 54, 48 and 39 km/h after 1.5 seconds of full gas.
 
 **Measured for the gun (31 December 2026).** Picture with 316 zombies at 1920x1080 on the RTX 4050, old and new version one after the other, firing all the time on High: High 214 pictures a second before, 211 after. Low 737 before, 730 after. The PC was slower that day than for the table below, so compare only these numbers with each other. One shot costs the server 0.05 ms, six players who fire all the time 0.14 ms per tick. With a tenth of a processor in Linux, everyone standing still in the wild part: 1.6 to 3.4 ms per tick on average in different runs, 6 to 7% of the 10% used, and about 1 tick in 100 comes 40 to 150 ms late. Without shooting it was hardly better (2.9 ms), so that is the horde and not the gun. At most 31 KB a second for each player, 25 on average: less than before, because zombies die.
 
@@ -313,6 +321,7 @@ Split into small parts on 31 December 2026, because the owner wants friends to a
 - `car.ts`: car physics at a fixed 120 steps a second. Tuning numbers are at the top (`FEEL`, see "Driving and drifting").
 - `protocol.ts`: every message between browser and server.
 - `zombies.ts`: the rules for hits and grabbing. The numbers of each type are in `zombies/`.
+- `weak.ts`: how much worse a damaged car drives.
 - `gun.ts`: fire rate, magazine, reloading and spread. `bullets.ts`: what stops a bullet, and which part of a zombie it hits.
 
 **`server/`**: `index.ts` only connects the parts: what a message does, and what happens 20 times a second (all cars 20 times, nearby zombies 10 times). `web.ts`: the page and the port. `rooms.ts`: joining, dropping out, coming back, the host. `rounds.ts`: the host's choice, countdown, timer, kills, winner. `checks.ts`: is this position possible? `horde.ts`: what zombies do: hiding places, chasing, grabbing, dodging, hits. `attacks.ts`: when they attack together, whom, and from where. `guns.ts`: every shot. `crates.ts`: where the ammo crates stand. `damage.ts`: the health of the cars, wrecks and new cars.
@@ -326,7 +335,7 @@ Split into small parts on 31 December 2026, because the owner wants friends to a
 
 **`client/sound/`**: see "Sounds" above.
 
-**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts, and in Battlefield aims, shoots, reloads and gets crates. `battle.test.ts` plays a full round of Battlefield with four of them. `gun.test.ts` tests the gun and tries to cheat. `damage.test.ts` tests the health of the cars, `wreck.test.ts` a wreck and the new car on the built server. `friends.test.ts` tests who gets the kill, assists, and what is seen of friends' guns. `look.test.ts` tests how zombies jerk and fall, what bullets throw up, and the reloading. `load.ts` measures the server and the data in a real round with 6 simulated players: `npx tsx test/load.ts battlefield 45`, `STILL=1` is the worst case, `QUIET=1` without shooting, `AT=` an address measures a server that is already running, from outside. `meter.mjs` belongs to it. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
+**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts, and in Battlefield aims, shoots, reloads and gets crates. `battle.test.ts` plays a full round of Battlefield with four of them. `gun.test.ts` tests the gun and tries to cheat. `damage.test.ts` tests the health of the cars, `weak.test.ts` how a damaged one drives, `wreck.test.ts` a wreck and the new car on the built server. `friends.test.ts` tests who gets the kill, assists, and what is seen of friends' guns. `look.test.ts` tests how zombies jerk and fall, what bullets throw up, and the reloading. `load.ts` measures the server and the data in a real round with 6 simulated players: `npx tsx test/load.ts battlefield 45`, `STILL=1` is the worst case, `QUIET=1` without shooting, `AT=` an address measures a server that is already running, from outside. `meter.mjs` belongs to it. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
 
 ## Decisions to know about
 - **Each browser simulates its own car** and the server checks that it is plausible. This keeps steering instant and the free server light. Zombies and scores are decided by the server, so nobody can fake kills. Damage should be too.
