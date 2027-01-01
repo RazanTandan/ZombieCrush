@@ -29,9 +29,12 @@ export class RoundUi {
   players() {
     const { net } = this, lead = this.leaders(), showKills = net.round.phase === "play" || net.round.phase === "over";
     $("roomcode").textContent = net.code; $("mode").textContent = this.plan(); $("keys").textContent = modeInfo(net.round.mode).keys; $("tip").textContent = modeInfo(net.round.mode).tip;
-    $("players").replaceChildren(...[...net.players].sort((a, b) => b.kills - a.kills).map((p) => {
+    const all = showKills && !!modeInfo(net.round.mode).car, head = el("li", "head"); head.append(el("span"), el("small", "", "Kills"), el("small", "", "Assists"), el("small", "", "Deaths")); $("players").classList.toggle("all", all); // where cars can be destroyed: one column for each number
+    $("players").replaceChildren(...(all ? [head] : []), ...[...net.players].sort((a, b) => b.kills - a.kills).map((p) => {
       const li = el("li"), dot = el("i"); dot.style.background = COLORS[p.color];
-      li.append(dot, el("span", "", p.name + (p.id === net.id ? " (you)" : "")));
+      const name = el("span", "", p.name + (p.id === net.id ? " (you)" : ""));
+      if (all) { if (lead.has(p.id)) name.append(el("span", "crown", "♛")); name.prepend(dot); li.append(name, el("b", "", String(p.kills)), el("small", "", String(p.assists)), el("small", "", String(p.deaths))); return li; }
+      li.append(dot, name);
       if (showKills) li.append(el("b", "", String(p.kills)));
       if (lead.has(p.id)) li.append(el("span", "crown", "♛"));
       return li;
@@ -47,7 +50,7 @@ export class RoundUi {
     $("panel").hidden = !(r.phase === "lobby" || over); $("panel").classList.toggle("over", over);
     $("clock").hidden = r.phase !== "play"; $("score").hidden = r.phase !== "play";
     if ($("panel").hidden) return;
-    const { words, assists } = modeInfo(r.mode), best = res[0]?.kills ?? 0, won = res.filter((p) => p.kills === best);
+    const { words, assists, car } = modeInfo(r.mode), best = res[0]?.kills ?? 0, won = res.filter((p) => p.kills === best);
     const names = won.map((p) => (p.id === net.id ? "you" : p.name)).join(won.length > 2 ? ", " : " and ");
     $("ptitle").textContent = !over ? "Warm up" : !best ? "Nobody wins" : won.length > 1 ? "It's a tie" : won[0].id === net.id ? "You win" : `${won[0].name} wins`;
     $("ptext").textContent = !over ? "Drive around while your friends join. The zombies come when the round starts."
@@ -55,7 +58,7 @@ export class RoundUi {
     $("ranking").hidden = !over;
     $("ranking").replaceChildren(...res.map((p) => {
       const li = el("li"), dot = el("i"); dot.style.background = COLORS[p.color];
-      li.append(el("em", "", String(1 + res.filter((q) => q.kills > p.kills).length)), dot, el("span", "", p.name + (p.id === net.id ? " (you)" : "")), ...(assists ? [el("small", "", many(p.assists, "assist"))] : []), el("b", "", String(p.kills)));
+      li.append(el("em", "", String(1 + res.filter((q) => q.kills > p.kills).length)), dot, el("span", "", p.name + (p.id === net.id ? " (you)" : "")), ...(assists ? [el("small", "", many(p.assists, "assist") + (car ? `, ${many(p.deaths, "death")}` : ""))] : []), el("b", "", String(p.kills)));
       return li;
     }));
     [...$("modes").children].forEach((b, i) => b.setAttribute("aria-pressed", String(MODES[i].id === modeInfo(r.mode).id)));

@@ -30,8 +30,9 @@ test("a full Battlefield round: aiming, shooting, reloading, kills by gun and by
   const assists = (b: Bot) => res.find((r: any) => r.id === b.id).assists; console.log({ assists: bots.map(assists) }); assert.ok(bots.some((b) => assists(b) > 0), "helping counts"); for (const b of bots) assert.equal(b.assists, assists(b), "everyone knows about their assists at once");
   assert.equal(ann.hits.reduce((n, h) => n + (h.help?.length ?? 0), 0), res.reduce((n: number, r: any) => n + r.assists, 0), "assists match the hits");
   for (const b of [bob, cat]) assert.ok(Math.abs(ann.heard.get(b.id)! - b.fired) <= 3, "friends see every shot"); // the news is always one or two shots behind, so the last ones before the end never come
+  console.log({ wrecks: bots.map((b) => b.wrecks), lasted: bots.map((b) => b.lives.map((s) => Math.round(s)).join(" ") || "all the time") }); for (const b of bots.slice(0, 3)) assert.equal(res.find((r: any) => r.id === b.id).deaths, b.wrecks, "every wreck counts once");
   assert.ok(shot >= 10, "guns kill"); assert.ok(bots.some((b) => b.reloads > 0), "someone had to reload");
   assert.equal(ann.hits.reduce((n, h) => n + zombieInfo(h.kind).worth, 0), res.reduce((n: number, r: any) => n + r.kills, 0), "scores match the hits");
   assert.equal(bots.reduce((n, b) => n + b.fixes, 0), 0, "honest driving is never corrected");
-  assert.equal(ann.gunFixes + bob.gunFixes + cat.gunFixes, bots.slice(0, 3).filter((b) => b.gun!.spare + b.gun!.loaded + b.fired > weapon.magazine + weapon.spare).length, "the server and the player always count the same bullets. It only speaks up for a crate");
+  for (const b of [ann, bob, cat]) assert.equal(b.gunFixes, b.gunNews, "the server and the player always count the same bullets. It only speaks up for a crate or a new car");
 });

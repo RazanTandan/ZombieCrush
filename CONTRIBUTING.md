@@ -44,7 +44,7 @@ Two commands check your work:
 | `client/` | What runs in the browser: menu, controls, camera, minimap, name tags, your own car. `main.ts` only connects them. |
 | `client/graphics/` | Everything that draws: ground, sky, sea, light, cars, zombies, dust. |
 | `client/sound/` | Everything you hear. |
-| `server/` | What runs on the server: the web page, rooms, rounds, what zombies do (`horde.ts`) and when they attack together (`attacks.ts`), guns and ammo crates (`guns.ts`, `crates.ts`), and checks that nobody cheats. |
+| `server/` | What runs on the server: the web page, rooms, rounds, what zombies do (`horde.ts`) and when they attack together (`attacks.ts`), guns and ammo crates (`guns.ts`, `crates.ts`), the health of the cars (`damage.ts`), and checks that nobody cheats. |
 | `shared/` | What the browser and the server both need: the island, how cars drive, how guns fire (`gun.ts`), what bullets hit (`bullets.ts`), and the messages between them. |
 | `test/`, `scripts/` | The tests, and the program that builds the game. |
 
@@ -173,7 +173,7 @@ export default {
   name: "Brute",
   share: 0.08,
   r: 0.6, scale: 1.35, speed: 3.6,
-  crush: 14, knock: 5, health: 180, worth: 3, weight: 2, grip: 1.4,
+  crush: 14, knock: 5, health: 180, hurts: 15, worth: 3, weight: 2, grip: 1.4,
   voice: { call: ["groan", 0, 0.8], death: ["walker", 0, 0.8] },
 } satisfies ZombieInfo;
 ```
@@ -182,11 +182,12 @@ export default {
 - `r` is half its width in metres, `scale` its size (1 is a grown-up), and `speed` how fast it chases a car.
 - `crush` is the speed a car needs to crush it. `knock` is the speed that only knocks it over.
 - `health` is only for Battlefield mode, where one hit is not enough. A walker has 100. Battlefield doubles it, and a car does 100 damage at 36 km/h and 200 at 70 km/h. A bullet does 25, and 50 in the head.
+- `hurts` is also only for Battlefield: how much health it takes from a car each second. A car has 1000, a walker takes 10. All zombies together never take more than 40 a second.
 - `worth` is how many kills it counts as. `weight` is how much it drags on a car, and `grip` how hard it is to shake off.
 - Speeds are in metres per second. Multiply by 3.6 to get km/h: 10 is 36 km/h, 14 is 50 km/h.
 - `voice` uses voices we already have: `call` while it lives (`groan`, `screech` or `roar`), and `death` when it is crushed (`walker`, `runner` or `giant`). The first number makes a sound louder or quieter (0 changes nothing). The second makes it higher or lower (1 changes nothing, 0.8 is deeper).
 
-`zombies/list.ts` explains every line and has a few more, such as `dodges` (it jumps out of the way) `rare` (it comes alone, like the giant) and `tough` (cars hardly hurt it).
+`zombies/list.ts` explains every line and has a few more, such as `dodges` (it jumps out of the way) `rare` (it comes alone, like the giant), `tough` (cars hardly hurt it) and `punch` (instead of `hurts`: it lifts its arm and hits hard, like the giant).
 
 **Step 3.** Make the file `zombies/brute/model.ts`:
 

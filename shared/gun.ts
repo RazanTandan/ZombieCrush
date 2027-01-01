@@ -27,6 +27,9 @@ export class Gun implements GunState {
   /** A crate fills up the spare bullets. False if there is nothing to fill. */
   refill() { if (this.spare >= this.info.spare) return false; this.spare = this.info.spare; return true; }
 
+  /** A new car comes with a full magazine. The spare bullets stay as they are. */
+  fill() { this.loaded = this.info.magazine; this.full = this.heat = 0; }
+
   state(): GunState { const { at, loaded, spare, ready, full, heat, shots } = this; return { at, loaded, spare, ready, full, heat, shots }; }
   set(s: GunState) { Object.assign(this, s); }
 }

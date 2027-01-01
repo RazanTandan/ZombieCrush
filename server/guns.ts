@@ -7,6 +7,7 @@ import { damageAt, flight, Gun, joint, shaking, spread } from "../shared/gun";
 import type { GunView, Wire } from "../shared/protocol";
 import { weaponInfo } from "../weapons/list";
 import { crateAt, cratePlaces } from "./crates";
+import { patch, wrecked } from "./damage";
 import { all, send, world, type Conn, type Room } from "./rooms";
 import { kill, moment, spots } from "./rounds";
 
@@ -35,7 +36,7 @@ export function shown(room: Room, { gun, aim }: Conn): GunView | undefined {
  * m: [which way the player aims, how high, fires, wants to reload, and how many bullets the player's screen shows: loaded and spare].
  */
 export function shoot(room: Room, c: Conn, was: Wire | undefined, m: unknown, seen: unknown, now: number) {
-  const rules = modeInfo(room.round.mode).gun; if (!rules || room.round.phase !== "play" || !room.horde) return;
+  const rules = modeInfo(room.round.mode).gun; if (!rules || room.round.phase !== "play" || !room.horde || wrecked(c)) return;
   if (!Array.isArray(m) || m.length !== 6 || !m.every((v) => typeof v === "number" && Number.isFinite(v))) return;
   const info = weaponInfo(rules.weapon), gun = (c.gun ??= new Gun(info)), [yaw, pitch, fire, reload, loaded, spare] = m as number[], at = moment(seen, now), box = crateAt(room.crates, c.p, now);
   const up = Math.max(-1.5, Math.min(1.5, pitch)); c.aim = [Math.atan2(Math.sin(yaw), Math.cos(yaw)), up];
@@ -44,7 +45,7 @@ export function shoot(room: Room, c: Conn, was: Wire | undefined, m: unknown, se
     const hit = room.horde.target(o, d, stop(world, o, d, info.range), at, c.id);
     if (hit) { hit.z.prey ||= c.id; if (room.horde.wound(hit.z, damageAt(info, hit.t), hit.part, now, c.id)) { const { id, kind, hurt } = hit.z; room.horde.remove(hit.z); kill(room, c, { z: id, kind, worth: kind.worth, hurt }, Math.round(c.aim[0] * 100) / 100); } } // whoever is shot at comes to the shooter
   }
-  const wrong = gun.loaded !== loaded || gun.spare !== spare, full = !!box && gun.refill(); // the screen shows something else, for example after coming back into the round
-  if (full) { box.back = now + rules.back * 1000; all(room, crates(room)); }
+  const wrong = gun.loaded !== loaded || gun.spare !== spare, full = !!box && gun.refill(), better = !!box && patch(room, c); // wrong: the screen shows something else, for example after coming back into the round
+  if (box && (full || better)) { box.back = now + rules.back * 1000; all(room, crates(room)); }
   if (wrong || full) send(c.ws, { t: "gun", ...gun.state(), at: Number(seen) || 0 });
 }

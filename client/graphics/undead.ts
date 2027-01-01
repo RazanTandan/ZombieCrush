@@ -3,7 +3,7 @@
 // What only one type needs (clothes, build) is in the model.ts of its folder in zombies/.
 import { inView } from "./cull";
 import { add, clamp, mul, norm, rng, type Quat, type Vec3 } from "../../shared/math";
-import { CHASE, DOWN, HOLD } from "../../shared/zombies";
+import { CHASE, DOWN, HOLD, LIFT } from "../../shared/zombies";
 import type { ZombieInfo } from "../../zombies/list";
 import type { Mat4 } from "./gl";
 import type { Prog } from "./light";
@@ -145,6 +145,7 @@ function act(a: Actor, s: Memory, time: number) {
     const u = k ? r1 : r4, w = k ? r5 : r2, hang = [0.14 * Math.cos(f + Math.PI) * go - 0.08 + 0.1 * sin(T + k), o * (0.08 + 0.12 * u), -0.15 - 0.6 * w * w], reach = [-1.05 - 0.45 * u + 0.16 * sin(T * 2.4 + k * 2.1), o * 0.05, -0.12 - 0.5 * w + 0.2 * sin(T * 3.1 + k * 1.3)], pump = [-0.35 + 1.0 * Math.cos(f + Math.PI), o * 0.14, -1.25 - 0.3 * Math.cos(f)];
     const far = hunt * (1 - 0.72 * run), arm = [0, 1, 2].map((i) => (hang[i] * (1 - run) + pump[i] * run) * (1 - far) + reach[i] * far); set(ARM[k], arm[0], -o * 0.14 * far, arm[1] + (big ? o * 0.22 * (1 - far) : 0)); set(FORE[k], arm[2]);
   }
+  if (a.st === LIFT) { set(BELLY, -0.22, 0.2); set(CHEST, -0.25, 0.3); set(ARM[1], -2.95, 0, 0.1); set(FORE[1], -0.35); } // about to punch: one arm high above the head
   if (weak) { A[BELLY * 3] += 0.32 * weak; A[BELLY * 3 + 2] += (lame ? -0.2 : 0.2) * weak; A[HEAD * 3 + 2] += (lame ? 0.35 : -0.35) * weak; }
   if (a.jolt) thrown(A, a.jolt, 1 - 0.6 * a.fall);
   if (a.fall > 0) { // on the ground: limbs spread and twitching. On the way: arms thrown up, knees bent

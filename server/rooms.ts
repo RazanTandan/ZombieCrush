@@ -7,22 +7,23 @@ import { COLORS, LENGTHS, MAX_PLAYERS, NAME_MAX, type Player, type Round, type T
 import { World } from "../shared/world";
 import type { Gun } from "../shared/gun";
 import type { Crate } from "./crates";
+import type { Body } from "./damage";
 import type { CarView, Horde } from "./horde";
 
 export const world = new World();
 const MOST = 50; // rooms at the same time
 
-/** One player with their connection. state: the newest position. aim: where their gun points, to the left or right and up, in radians. budget, lastReset, freeReset, steps: only for checks.ts. */
-export interface Conn extends Player, CarView { ws: WebSocket; key: string; state?: Wire; seen: number; budget: number; lastReset: number; freeReset: boolean; steps: number[]; gun?: Gun; aim?: [number, number] }
-/** kept: the kills, assists and guns of players who dropped out, and the id they had, by the key of their browser tab. last, hunted: when the room and its zombies last moved on. */
-export interface Room { code: string; conns: Map<number, Conn>; emptySince: number; round: Round; horde?: Horde; kept: Map<string, { id: number; kills: number; assists: number; gun?: Gun }>; crates: Crate[]; tick: number; last: number; hunted: number }
+/** One player with their connection. state: the newest position. aim: where their gun points, to the left or right and up, in radians. body: the health of their car, see damage.ts. budget, lastReset, freeReset, steps: only for checks.ts. */
+export interface Conn extends Player, CarView { ws: WebSocket; key: string; state?: Wire; seen: number; budget: number; lastReset: number; freeReset: boolean; steps: number[]; gun?: Gun; aim?: [number, number]; body?: Body }
+/** kept: the kills, assists, deaths, guns and cars of players who dropped out, and the id they had, by the key of their browser tab. last, hunted: when the room and its zombies last moved on. */
+export interface Room { code: string; conns: Map<number, Conn>; emptySince: number; round: Round; horde?: Horde; kept: Map<string, { id: number; kills: number; assists: number; deaths: number; gun?: Gun; body?: Body }>; crates: Crate[]; tick: number; last: number; hunted: number }
 export const rooms = new Map<string, Room>();
 let nextId = 1;
 
 // ---------- talking to the players ----------
 export const send = (ws: WebSocket, m: ToClient) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
 export const all = (r: Room, m: ToClient) => { for (const c of r.conns.values()) send(c.ws, m); };
-export const list = (r: Room): Player[] => [...r.conns.values()].map(({ id, name, color, car, slot, kills, assists }) => ({ id, name, color, car, slot, kills, assists }));
+export const list = (r: Room): Player[] => [...r.conns.values()].map(({ id, name, color, car, slot, kills, assists, deaths }) => ({ id, name, color, car, slot, kills, assists, deaths }));
 export const tellRound = (r: Room) => all(r, { t: "round", at: Date.now(), round: r.round });
 
 // ---------- opening and closing ----------
@@ -69,19 +70,19 @@ function enter(ws: WebSocket, room: Room, m: any): Conn {
   let color = Number.isInteger(m.color) && m.color >= 0 && m.color < COLORS.length ? m.color : 0;
   while (colors.has(color)) color = (color + 1) % COLORS.length; // everyone gets their own colour
   const name = String(m.name ?? "").replace(/[\p{C}<>]/gu, "").trim().slice(0, NAME_MAX) || `Driver ${slot + 1}`, had = room.kept.get(key);
-  const c: Conn = { id: nextId++, name, color, car: carInfo(m.car).id, slot, kills: had?.kills ?? 0, assists: had?.assists ?? 0, gun: had?.gun, ws, key, seen: Date.now(), budget: 60, lastReset: 0, freeReset: room.round.phase === "countdown", steps: [],
-    p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], speed: 0, swerve: 0, safeUntil: Date.now() + 4000 };
+  const c: Conn = { id: nextId++, name, color, car: carInfo(m.car).id, slot, kills: had?.kills ?? 0, assists: had?.assists ?? 0, deaths: had?.deaths ?? 0, gun: had?.gun, body: had?.body, ws, key, seen: Date.now(), budget: 60, lastReset: 0, freeReset: room.round.phase === "countdown", steps: [],
+    p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], speed: 0, swerve: 0, safeUntil: Date.now() + 4000, shield: had ? 0 : Date.now() + 4000 };
   room.kept.delete(key); room.conns.set(c.id, c); if (had) room.horde?.rename(had.id, c.id);
   if (!room.conns.has(room.round.host)) room.round.host = c.id;
   send(ws, { t: "welcome", id: c.id, code: room.code, players: list(room) });
   for (const o of room.conns.values()) if (o !== c) send(o.ws, { t: "players", players: list(room) });
-  tellRound(room);
+  tellRound(room); if (c.body?.back) send(ws, { t: "wreck", id: c.id, deaths: c.deaths, back: c.body.back }); // leaving doesn't make the wait shorter
   return c;
 }
 /** Takes a player out of the room, but remembers their kills until the round is over. */
 export function drop(room: Room, c: Conn) {
   if (!room.conns.delete(c.id)) return;
-  if (c.key && (room.round.phase === "play" || room.round.phase === "over")) room.kept.set(c.key, { id: c.id, kills: c.kills, assists: c.assists, gun: c.gun });
+  if (c.key && (room.round.phase === "play" || room.round.phase === "over")) room.kept.set(c.key, { id: c.id, kills: c.kills, assists: c.assists, deaths: c.deaths, gun: c.gun, body: c.body && { ...c.body, to: undefined } });
   room.horde?.release(c.id, Date.now());
   if (!room.conns.size) room.emptySince = Date.now();
   if (room.round.host === c.id && room.conns.size) { room.round.host = [...room.conns.keys()][0]; tellRound(room); }

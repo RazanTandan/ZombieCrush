@@ -34,7 +34,9 @@ export class MyGun {
   get weapon(): WeaponInfo | null { const { gun } = modeInfo(this.net.round.mode); return gun ? weaponInfo(gun.weapon) : null; }
   /** The player can aim: in the countdown and while playing. */
   get armed() { const { phase } = this.net.round; return !!this.weapon && (phase === "countdown" || phase === "play"); }
-  private get live() { return !!this.gun && this.net.round.phase === "play"; }
+  /** My car is destroyed, and the gun with it. */
+  get dead() { return this.net.left === 0; }
+  private get live() { return !!this.gun && this.net.round.phase === "play" && !this.dead; }
   /** The mouse moves the camera. Until the player clicks, and after Esc, the camera follows the car as in Normal. */
   get aiming() { return this.armed && this.mouse.locked; }
   get loaded() { return this.gun?.loaded ?? this.weapon?.magazine ?? 0; }
@@ -44,6 +46,8 @@ export class MyGun {
 
   /** A round begins: a full gun that looks ahead. */
   fresh(yaw: number) { const w = this.weapon; this.gun = w ? new Gun(w) : undefined; this.steps = []; this.was = undefined; this.wants = false; this.yaw = yaw; this.pitch = -0.05; }
+  /** A new car: what I did before counts for nothing any more. */
+  reborn(yaw: number) { this.gun?.fill(); this.steps = []; this.was = undefined; this.wants = this.mouse.pressed = false; this.yaw = yaw; this.pitch = -0.05; }
   /** R. */
   askReload() { this.wants = true; }
   /** The server knows better, or a crate has filled up the spare bullets. at: the last message it had seen. What I did since then happens again. */
@@ -60,7 +64,7 @@ export class MyGun {
 
   /** Finds what the middle of the screen shows, and turns the gun there. p, q: my car. */
   aim(view: View, p: Vec3, q: Quat, car: string, zombies: Seen[], pose: Pose, now: number, dt: number) {
-    const w = this.weapon; if (!w) return;
+    const w = this.weapon; if (!w || this.dead) return;
     const { roof } = carInfo(car), o = add(p, rotate(q, [roof[0], roof[1] + w.height, roof[2]]));
     if (this.armed) {
       const d = norm(sub(view.look, view.eye)), past = Math.max(0, dot(sub(o, view.eye), d)), from = along(view.eye, d, past), end = stop(this.world, from, d, w.range), hit = this.shots.first(this.shots.marks(zombies, pose, this.net.id, now), from, d, end); // what is between the camera and the car doesn't count

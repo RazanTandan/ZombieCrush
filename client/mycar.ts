@@ -1,6 +1,6 @@
 // My own car: driving, the start line, getting back to the road, and hitting zombies.
 // This browser drives it, so that steering reacts at once, and tells the server where it is. The server checks that (server/checks.ts) and decides about every kill.
-import { newCar, STEP, stepCar, type Car, type Input, type Other } from "../shared/car";
+import { forwardSpeed, newCar, STEP, stepCar, type Car, type Input, type Other } from "../shared/car";
 import { lerp, nlerp, rotate, type Quat, type Vec3 } from "../shared/math";
 import { pack, SEND_HZ, unpack, type Wire } from "../shared/protocol";
 import type { World } from "../shared/world";
@@ -32,6 +32,9 @@ export class MyCar {
     this.car = newCar(start.p, start.yaw); this.prevP = [...this.car.p]; this.prevQ = this.car.q;
   }
 
+  /** My car is destroyed: it only rolls to a stop. */
+  get dead() { return this.net.left === 0; }
+
   // ---------- where it stands ----------
   private place(p: Vec3, yaw: number) {
     this.car = newCar(p, yaw); this.prevP = [...p]; this.prevQ = this.car.q; this.camera.jump(yaw); this.jumped = true; this.falling = 0;
@@ -45,9 +48,13 @@ export class MyCar {
     const { car, world } = this, r = world.nearestRoad(car.p[0], car.p[2]), f = rotate(car.q, [0, 0, 1]), s = f[0] * r.dx + f[2] * r.dz < 0 ? -1 : 1;
     this.place([r.x, world.ground(r.x, r.z).h + 1.2, r.z], Math.atan2(r.dx * s, r.dz * s));
   }
+  /** A new car, where the server wants it. */
+  born(p: Vec3, yaw: number) { this.place(p, yaw); this.escapeAt = 0; }
+  /** Something heavy ran into my car. */
+  shove([x, z]: [number, number]) { const { car } = this; car.v = [car.v[0] + x, car.v[1] + 1, car.v[2] + z]; }
   /** R, or T in modes with a gun: at once when free, but slow while zombies hold the car, so it is no easy way out. */
   askRespawn() {
-    if (this.net.round.phase === "countdown") return;
+    if (this.net.round.phase === "countdown" || this.dead) return;
     if (!this.net.crowd.load(this.net.id)) this.respawn(); else if (!this.escapeAt) this.escapeAt = performance.now() + 4000;
   }
   /** The server says where the car really is. */
@@ -59,7 +66,7 @@ export class MyCar {
   // ---------- driving ----------
   /** Drives on for dt seconds. load: the weight of the zombies on the car. others: friends' cars. */
   drive(now: number, dt: number, pedals: Input, load: number, others: Other[], zombies: Seen[]) {
-    const { ears } = this, { phase } = this.net.round, inp: Input = phase === "countdown" ? { throttle: 0, steer: 0, handbrake: true } : { ...pedals, load };
+    const { ears, dead } = this, { phase } = this.net.round, v = forwardSpeed(this.car), inp: Input = phase === "countdown" ? { throttle: 0, steer: 0, handbrake: true } : dead ? { throttle: Math.abs(v) > 1.5 ? -Math.sign(v) : 0, steer: 0, handbrake: Math.abs(v) <= 1.5 } : { ...pedals, load };
     this.acc += dt;
     while (this.acc >= STEP) {
       const { car } = this; this.prevP = [...car.p]; this.prevQ = car.q;
@@ -67,6 +74,7 @@ export class MyCar {
       if (!car.grounded) this.falling = Math.min(this.falling, car.v[1]); else if (this.falling) this.land();
     }
     ears.me = this.net.id; ears.pedal = inp.throttle;
+    if (dead) { this.escapeAt = 0; return; }
     if (phase === "play") this.hitZombies(zombies, now);
     if (this.escapeAt) { if (!load) this.escapeAt = 0; else if (now >= this.escapeAt) { this.escapeAt = 0; this.respawn(); } }
     if (this.car.flipped > 1.6 || this.car.p[1] < -1.6) { this.lastReset = Math.min(this.lastReset, now - 2000); this.respawn(); }

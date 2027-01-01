@@ -34,6 +34,10 @@ export interface ZombieInfo {
   health: number;
   /** In modes with health: a tough one feels only a part of a car's damage (ram: 0.25 is a quarter), falls over only at its crush speed, and a hit in the head or leg is like any other. Below half of its health it gets slower, below a quarter angry and fast: slow and angry say how fast compared with speed. */
   tough?: { ram: number; slow: number; angry: number };
+  /** In modes in which cars have health: how much it takes from a car each second while it hangs on, or stands next to a slow one and hits it. */
+  hurts?: number;
+  /** Instead of hurts, for heavy ones: it never hangs on. It stands next to a slow car, lifts its arm, and hits whoever is still there when the arm comes down. */
+  punch?: Punch;
   /** How many kills it counts as. */
   worth: number;
   /** How much it drags on a car. All zombies on one car together can weigh 4. */
@@ -43,6 +47,15 @@ export interface ZombieInfo {
 
   /** What it sounds like: while it lives, and when it is crushed. */
   voice: { call: Voice; death: Voice };
+}
+/** Times are in seconds. */
+export interface Punch {
+  /** How much health a punch takes, how long it lifts its arm before, and how long it takes from one punch to the next one at least. */
+  damage: number; lift: number; every: number;
+  /** When an angry one (see tough) runs into a car: how much that takes, and how fast the car flies to the side, in m/s. */
+  charge: number; shove: number;
+  /** What it costs a car to ram it at its crush speed or faster. */
+  rammed: number;
 }
 /** A voice from VOICES in client/sound/files.ts, how much louder it is in decibels (below 0 is quieter), and how much higher (below 1 is lower). */
 export type Voice = [sound: VoiceName, louder?: number, higher?: number];

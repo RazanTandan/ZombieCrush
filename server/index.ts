@@ -2,6 +2,7 @@
 import { WebSocketServer, type WebSocket } from "ws";
 import { packSnap, SEND_HZ, type GunView, type Wire } from "../shared/protocol";
 import { move } from "./checks";
+import { health, mend } from "./damage";
 import { arm, crates, restock, shoot, shown } from "./guns";
 import { drop, join, rooms, send, sweep, tellRound } from "./rooms";
 import { advance, choose, hunt, score, start } from "./rounds";
@@ -40,13 +41,13 @@ setInterval(() => {
     restock(room, at);
     const dt = Math.min(0.2, (at - room.last) / 1000), drivers = [...room.conns.values()].filter((c) => c.state);
     room.last = at; room.tick++;
-    hunt(room, drivers, at, dt);
-    const cars = drivers.map((c): [number, Wire, GunView?] => { const gun = shown(room, c); return gun ? [c.id, c.state!, gun] : [c.id, c.state!]; });
+    mend(room, at, dt); hunt(room, drivers, at, dt);
+    const cars = drivers.map((c): [number, Wire, GunView?, number?] => [c.id, c.state!, shown(room, c), health(room, c)]);
     // Skip anyone whose connection is backed up, instead of queueing old positions.
     for (const c of room.conns.values()) {
       if (c.ws.readyState !== c.ws.OPEN || c.ws.bufferedAmount > 20000) continue;
       const z = room.tick % 2 || !c.state ? undefined : room.horde?.wire(c.p) ?? [];
-      c.ws.send(packSnap({ t: "snap", at, cars: cars.filter(([id]) => id !== c.id), z })); // everyone knows their own car
+      c.ws.send(packSnap({ t: "snap", at, cars: cars.filter(([id]) => id !== c.id), z, mine: health(room, c) })); // everyone knows their own car
     }
   }
 }, 1000 / SEND_HZ);

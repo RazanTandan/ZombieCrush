@@ -7,6 +7,7 @@ import type { World } from "../shared/world";
 import { modeInfo } from "../modes/list";
 import { ZOMBIE_DELAY } from "../shared/zombies";
 import type { Camera } from "./camera";
+import type { CarHealth } from "./carhealth";
 import type { Controls } from "./controls";
 import type { CarDrawer } from "./drawcar";
 import type { Crates } from "./crates";
@@ -32,12 +33,12 @@ import type { Ears } from "./sound/ears";
 /** All parts of the game. main.ts makes them. ground and props: the island and everything that stands on it. */
 export interface Game {
   world: World; net: Net; menu: Menu; ui: RoundUi; controls: Controls; my: MyCar; camera: Camera; map: Minimap; tags: NameTags; bars: HealthBars;
-  R: Renderer; quality: Quality; ground: Draw; props: Draw; cars: CarDrawer; dust: Dust; ears: Ears; gun: MyGun; guns: GunDrawer; friendGuns: FriendGuns; aimHud: GunHud; crates: Crates;
+  R: Renderer; quality: Quality; ground: Draw; props: Draw; cars: CarDrawer; dust: Dust; ears: Ears; gun: MyGun; guns: GunDrawer; friendGuns: FriendGuns; aimHud: GunHud; crates: Crates; body: CarHealth;
 }
 
-const PAINTS = COLORS.map(hex);
+const PAINTS = COLORS.map(hex), BURNT: Vec3 = [0.035, 0.033, 0.032];
 
-export function run({ world, net, menu, ui, controls, my, camera, map, tags, bars, R, quality, ground, props, cars, dust, ears, gun, guns, friendGuns, aimHud, crates }: Game) {
+export function run({ world, net, menu, ui, controls, my, camera, map, tags, bars, R, quality, ground, props, cars, dust, ears, gun, guns, friendGuns, aimHud, crates, body }: Game) {
   const { crowd } = net; let last = performance.now(), hud = 0; // hud: when the numbers on the screen are due again
 
   function frame(now: number) {
@@ -46,21 +47,21 @@ export function run({ world, net, menu, ui, controls, my, camera, map, tags, bar
     quality.sharpness(now, raw);
 
     // Friends and zombies, a moment in the past, and my own car.
-    const friends: (Other & { id: number; steer: number; slide: number })[] = [];
+    const friends: (Other & { id: number; steer: number; slide: number; left: number | null })[] = [];
     if (playing) for (const [id, r] of net.remotes) { const s = r.sample(net.now()); if (s) friends.push({ id, ...s }); }
     const load = playing ? crowd.load(net.id) : 0, zombies = playing ? crowd.sample(net.now() - ZOMBIE_DELAY) : [];
-    if (playing) my.drive(now, dt, controls.input(), load, friends, zombies);
+    if (playing) my.drive(now, dt, controls.input(), load, my.dead ? [] : friends.filter((o) => o.left !== 0), zombies); // nobody crashes into a wreck
 
     // Everything into the picture.
     const { car, parked } = my, { p, q } = my.pose(), me = net.players.find((x) => x.id === net.id), color = me?.color ?? menu.color, list: Draw[] = [props]; cars.armed = playing && !!gun.weapon;
     if (playing) {
       const inp = controls.input(), v = forwardSpeed(car), stop = inp.handbrake || (inp.throttle < 0 && v > 0.5) || (inp.throttle > 0 && v < -0.5) || phase === "countdown";
-      cars.draw(list, { id: net.id, type: me?.car ?? menu.car, p, q, v: car.v, steer: car.steer, roll: car.roll, slide: car.slide, paint: PAINTS[color] }, now, dt, stop);
+      cars.draw(list, { id: net.id, type: me?.car ?? menu.car, p, q, v: car.v, steer: car.steer, roll: car.roll, slide: car.slide, paint: my.dead ? BURNT : PAINTS[color] }, now, dt, stop);
     } else cars.draw(list, { id: -1, type: menu.car, p: parked.p, q: parked.q, v: [0, 0, 0], steer: 0.35, roll: 0, slide: 0, paint: PAINTS[menu.color] }, now, dt);
     for (const o of friends) {
       const pl = net.players.find((x) => x.id === o.id), r = net.remotes.get(o.id)!;
       r.roll += (forwardSpeed(o) / WHEEL_R) * dt;
-      if (pl) cars.draw(list, { ...o, type: pl.car, roll: r.roll, paint: PAINTS[pl.color] }, now, dt);
+      if (pl) cars.draw(list, { ...o, type: pl.car, roll: r.roll, paint: o.left === 0 ? BURNT : PAINTS[pl.color] }, now, dt);
     }
     const pose: Pose = (id) => (id === net.id ? { p, q } : friends.find((o) => o.id === id) ?? null);
     crowd.animate(zombies, now, dt, world, pose);
@@ -89,7 +90,8 @@ export function run({ world, net, menu, ui, controls, my, camera, map, tags, bar
 
     // What is written on the screen. Names move with every picture, the rest changes 15 times a second.
     if (!playing) return;
-    for (const o of friends) { const pl = net.players.find((x) => x.id === o.id); if (pl) tags.draw(pl, o.p); }
+    for (const o of friends) { const pl = net.players.find((x) => x.id === o.id); if (pl) tags.draw(pl, o.p, o.left); }
+    body.draw(now, dt);
     const aimed = gun.aimed(now); bars.draw(modeInfo(net.round.mode).health ? zombies.filter((z) => (z.kind.tough || z.id === aimed) && !crowd.hidden(z.id, now)) : [], eye);
     aimHud.draw(now, net.now() - ZOMBIE_DELAY, fov);
     if (now <= hud) return; hud = now + 66;

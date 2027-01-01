@@ -10,7 +10,7 @@ const CHROME = process.env.CHROME ?? "C:/Program Files/Google/Chrome/Application
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The page from dist/, and a server that sends the given scene 10 times a second to whoever creates a room. left: seconds until the round ends. mode: without it, Normal. */
-export async function stage(o: { players: { name: string; color: number; car: string; kills: number }[]; left: number; mode?: string; scene: () => { cars: [number, number[], GunView?][]; z: number[] } }) {
+export async function stage(o: { players: { name: string; color: number; car: string; kills: number }[]; left: number; mode?: string; scene: () => { cars: [number, number[], GunView?, number?][]; z: number[]; mine?: number } }) {
   let socket: any;
   const http = createServer((q, res) => {
     const js = q.url!.startsWith("/game.js"), sound = /^\/sounds\/\w+\.mp3/.exec(q.url!); if (sound) return void res.writeHead(200, { "content-type": "audio/mpeg" }).end(readFileSync("dist/public" + sound[0]));
@@ -22,7 +22,7 @@ export async function stage(o: { players: { name: string; color: number; car: st
     const send = (m: object) => ws.send(JSON.stringify(m));
     ws.on("message", (raw: Buffer) => {
       if (JSON.parse(raw.toString()).t !== "create") return;
-      send({ t: "welcome", id: 1, code: "SHOT", players: o.players.map((p, i) => ({ id: i + 1, slot: i, assists: 0, ...p })) });
+      send({ t: "welcome", id: 1, code: "SHOT", players: o.players.map((p, i) => ({ id: i + 1, slot: i, assists: 0, deaths: 0, ...p })) });
       send({ t: "round", at: Date.now(), round: { phase: "play", until: Date.now() + o.left * 1000, mode: o.mode ?? "normal", mins: 5, frenzy: 6e4, host: 1 } });
     });
     const timer = setInterval(() => send({ t: "snap", at: Date.now(), ...o.scene() }), 100);

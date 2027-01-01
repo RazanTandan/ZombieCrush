@@ -2,7 +2,7 @@
 import type { Part } from "../shared/bullets";
 import { add, clamp, lerp, norm, rotate, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
-import { CHASE, DOWN, HOLD, mood, SPOTS } from "../shared/zombies";
+import { CHASE, DOWN, HOLD, LIFT, mood, SPOTS } from "../shared/zombies";
 import { ZOMBIES, type ZombieInfo } from "../zombies/list";
 import { ZOMBIE_MODELS } from "./graphics/models";
 import type { Actor, Stain } from "./graphics/undead";
@@ -108,7 +108,7 @@ export class Crowd {
         continue;
       }
       l.phase += (s.speed / k.scale) * dt * 2.6 + dt * 0.8;
-      this.put([s.x, world.ground(s.x, s.z).h - 0.03, s.z], s.yaw, l.phase, l.fall ? 0.25 : Math.min(0.95, 0.12 + s.speed * 0.13), Math.max(l.fall, left * 0.16), angry ? 2.1 : s.st === CHASE ? 1.45 : 0.35, s.id, s.kind, hurt);
+      this.put([s.x, world.ground(s.x, s.z).h - 0.03, s.z], s.yaw, l.phase, l.fall ? 0.25 : Math.min(0.95, 0.12 + s.speed * 0.13), Math.max(l.fall, left * 0.16), s.st === LIFT ? 2.9 : angry ? 2.1 : s.st === CHASE ? 1.45 : 0.35, s.id, s.kind, hurt);
       this.actors.push({ id: s.id, kind: s.kind, st: s.st, p: [s.x, world.ground(s.x, s.z).h - 0.02, s.z], yaw: s.yaw, speed: s.speed, fall: l.fall, age: -1, rest: 0, q: null, hurt, jolt, limp: s.limp, angry, slope: l.fall ? this.slope(world, s, 1.7 * k.scale) : undefined });
     }
     this.bodies = this.bodies.filter((b) => {

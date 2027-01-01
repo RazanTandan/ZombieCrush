@@ -48,7 +48,7 @@ export class Attacks {
    */
   place(list: Zombie[], cars: CarView[]): { at: [number, number]; prey: number } | undefined {
     const { near, far } = this.rules, free = this.spots.filter(([x, z]) => cars.every((c) => away(c.p, x, z) > near));
-    if (this.on) {
+    if (this.on && cars.length) {
       const after = (c: CarView) => list.filter((z) => z.prey === c.id), c = cars.map((c) => ({ c, n: after(c).length + this.rand() * 0.5 })).sort((a, b) => a.n - b.n)[0].c;
       const many = Array.from({ length: SIDES }, () => this.rand() * 0.5); for (const z of after(c)) many[side(c.p, z.x, z.z)]++;
       const round = free.filter(([x, z]) => away(c.p, x, z) < far);

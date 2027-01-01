@@ -44,6 +44,9 @@ The game picks the best level for your computer by itself. You can choose Low, M
 - You have 100 bullets in the gun and 400 more. Five ammo crates stand in dangerous places, the yellow boxes on the map. A crate you take is back after 45 seconds.
 - You can't shoot zombies that hang on your own car. Swerve, drive fast, or let a friend shoot them.
 - Friends can't be hurt by bullets. Hills, houses, trees and rocks stop them.
+- Your car has health: the bar below the bullets. Zombies that hang on it or stand next to it take it away, and a stopped car in a crowd lasts about 25 seconds. A giant lifts its arm before it punches: drive away in time.
+- After 10 seconds without damage the car repairs itself, but only up to half. An ammo crate also gives back 300 of its 1000 health.
+- When your car is destroyed, you get a new one on a road after 5 seconds. You lose only time, never kills. For 4 seconds nothing can hurt the new one.
 - Quiet moments and big attacks take turns. The final minute is one big attack.
 
 ## Option 1: put it online with Render

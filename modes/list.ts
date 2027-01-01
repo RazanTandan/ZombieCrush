@@ -26,6 +26,8 @@ export interface ModeInfo {
   assists?: boolean;
   /** Every car has a gun on its roof. The mouse aims it, R reloads, and T brings the car back to the road instead of R. Only in modes with health. */
   gun?: GunRules;
+  /** Every car has health, and zombies take it away. At 0 it is a wreck, and its player gets a new one. Without this line nothing can happen to a car. How much each type of zombie does is in its info.ts. Only in modes with health. */
+  car?: CarRules;
   /** For hundreds of zombies: the server moves them 10 times a second instead of 20, as often as players hear about them. That takes half the work. */
   huge?: boolean;
 }
@@ -43,6 +45,20 @@ export interface AttackRules {
 
 /** weapon: the id of one from weapons/list.ts. crates: how many ammo crates stand on the island. back: seconds until one that was taken is there again. */
 export interface GunRules { weapon: string; crates: number; back: number }
+
+/** The same for every car. Times are in seconds. */
+export interface CarRules {
+  /** The health of a new car. */
+  health: number;
+  /** The most that all zombies with `hurts` together do to one car in a second, however many there are. Those with a punch come on top. */
+  most: number;
+  /** After `wait` without damage it repairs itself: this much health a second, but only up to this part of it (0.5 is half). */
+  repair: { wait: number; speed: number; to: number };
+  /** How much health an ammo crate gives back. */
+  crate: number;
+  /** After a wreck: how long it takes until the new car comes, and how long nothing can hurt that one. */
+  back: { wait: number; safe: number };
+}
 
 /** Speeds are in m/s, times in seconds. */
 export interface HealthRules {

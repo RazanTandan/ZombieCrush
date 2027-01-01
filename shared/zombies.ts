@@ -4,8 +4,8 @@ import type { ZombieInfo } from "../zombies/list";
 import { clamp, lerp, unrotate, type Quat, type Vec3 } from "./math";
 import { HX, HZ } from "./car";
 
-/** What a zombie is doing. */
-export const WANDER = 0, CHASE = 1, DOWN = 2, HOLD = 3;
+/** What a zombie is doing. LIFT: a heavy one stands next to a car and lifts its arm. Only in modes in which cars have health. */
+export const WANDER = 0, CHASE = 1, DOWN = 2, HOLD = 3, LIFT = 4;
 
 export const MAX_HOLD = 4;      // total weight that can hang on one car
 export const GRAB_SPEED = 5.5;  // m/s (20 km/h): slower than this and they can grab you

@@ -1,6 +1,7 @@
 // Connection to the server.
 import { modeInfo, MODES } from "../modes/list";
 import { unpackSnap, VERSION, type GunState, type Player, type Round, type ToClient, type ToServer, type Wire } from "../shared/protocol";
+import type { Vec3 } from "../shared/math";
 import { Crowd } from "./crowd";
 import { Remote } from "./remote";
 
@@ -20,6 +21,9 @@ export class Net {
   onRound = (_was: Round["phase"]) => {}; onHit = (_: Extract<ToClient, { t: "hit" }>) => {}; onGun = (_: GunState) => {}; onCrates = (_: [number, number, 0 | 1][]) => {}; onRare = (_kind: string) => {};
   ws?: WebSocket; id = 0; code = ""; players: Player[] = []; remotes = new Map<number, Remote>();
   ping = 0; private offset: number | null = null; private who = { name: "", color: 0, car: "" }; private tries = 0;
+  onWreck = (_: Extract<ToClient, { t: "wreck" }>) => {}; onBorn = (_p: Vec3, _yaw: number) => {}; onShove = (_: [number, number]) => {};
+  /** How much health my car has, from 0 for a wreck to 1, from the newest message. Nothing in modes without it, and between rounds. */
+  left: number | null = null;
   onJoin = () => {}; onError = (_: string) => {}; onPlayers = () => {}; onLink = (_: boolean) => {}; onFix = (_: Wire) => {};
 
   constructor() { setInterval(() => this.send({ t: "ping", at: performance.now() }), 2000); }
@@ -58,11 +62,11 @@ export class Net {
       if (first) this.onJoin();
     } else if (m.t === "players") this.setPlayers(m.players);
     else if (m.t === "snap") {
-      this.sync(m.at);
+      this.sync(m.at); this.left = m.mine === undefined ? null : m.mine / 255;
       if (m.z) this.crowd.push(m.at, m.z);
-      for (const [id, s, gun] of m.cars) if (id !== this.id) {
+      for (const [id, s, gun, health] of m.cars) if (id !== this.id) {
         if (!this.remotes.has(id)) this.remotes.set(id, new Remote());
-        this.remotes.get(id)!.push(m.at, s, gun);
+        this.remotes.get(id)!.push(m.at, s, gun, health);
       }
     } else if (m.t === "round") {
       this.sync(m.at); const was = this.round.phase; this.round = m.round; this.crowd.wounds = !!modeInfo(m.round.mode).health; this.onRound(was);
@@ -70,6 +74,7 @@ export class Net {
       const who = (id: number) => this.players.find((x) => x.id === id), p = who(m.by); if (p) p.kills = m.kills; for (const [id, n] of m.help ?? []) { const h = who(id); if (h) h.assists = n; }
       this.onHit(m);
     } else if (m.t === "rare") this.onRare(m.kind);
+    else if (m.t === "wreck") { const p = this.players.find((x) => x.id === m.id); if (p) p.deaths = m.deaths; this.onWreck(m); } else if (m.t === "born") this.onBorn(m.p, m.yaw); else if (m.t === "shove") this.onShove(m.v);
     else if (m.t === "gun") this.onGun(m); else if (m.t === "crates") this.onCrates(m.list);
     else if (m.t === "pong") this.ping = Math.round(performance.now() - m.at);
     else if (m.t === "fix") this.onFix(m.s);

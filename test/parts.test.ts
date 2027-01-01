@@ -84,6 +84,10 @@ test("every type of zombie is complete, and no two share an id", async () => {
     if (f !== first && !info.share && !info.rare) wrong.push(`${at}/info.ts: this type never appears. Give it a share or rare.`);
     if (f === first && (info.share || info.rare)) wrong.push(`${at}/info.ts: the first type in zombies/list.ts is all the rest, so it can't have share or rare`);
     if (info.tough && !(["ram", "slow", "angry"] as const).every((n) => info.tough![n] > 0)) wrong.push(`${at}/info.ts: tough needs ram, slow and angry. All of them have to be above 0.`);
+    if (!info.punch && !(info.hurts! > 0)) wrong.push(`${at}/info.ts has no hurts. It is how much health it takes from a car each second. A walker has 10.`);
+    if (info.punch && info.hurts) wrong.push(`${at}/info.ts has hurts and punch. A type has only one of them.`);
+    if (info.punch && !(["damage", "lift", "every", "charge", "shove", "rammed"] as const).every((n) => info.punch![n] > 0)) wrong.push(`${at}/info.ts: punch needs damage, lift, every, charge, shove and rammed. All of them have to be above 0.`);
+    if (info.punch && !(info.punch.lift < info.punch.every)) wrong.push(`${at}/info.ts: in punch, lift has to be shorter than every`);
     if (info.knock > info.crush) wrong.push(`${at}/info.ts: knock has to be lower than crush`);
     return wrong;
   }));
@@ -134,6 +138,11 @@ test("every mode is complete and in the list", async () => {
     ...MODES.flatMap((m) => (["name", "text", "keys", "tip"] as const).filter((n) => !m[n]).map((n) => `modes/${m.id}.ts has no ${n}`)),
     ...MODES.filter((m) => !(["score", "go", "none"] as const).every((n) => m.words?.[n])).map((m) => `modes/${m.id}.ts: words needs score, go and none`),
     ...MODES.filter((m) => m.assists && !m.health).map((m) => `modes/${m.id}.ts has assists but no health. Without health nobody can help.`),
+    ...MODES.flatMap(({ id, car, health }) => (!car ? [] : [
+      ...(health ? [] : [`modes/${id}.ts has car but no health. Cars can only be destroyed in modes in which zombies have health, too.`]),
+      ...(car.health > 0 && car.most > 0 && car.crate >= 0 ? [] : [`modes/${id}.ts: car needs health, most and crate`]), ...(car.repair?.wait >= 0 && car.repair.speed >= 0 && car.repair.to >= 0 && car.repair.to <= 1 ? [] : [`modes/${id}.ts: in car, repair needs wait, speed, and to between 0 and 1`]),
+      ...(car.back?.wait > 0 && car.back.safe >= 0 ? [] : [`modes/${id}.ts: in car, back needs wait and safe`]),
+    ])),
     ...MODES.filter((m) => Array.from({ length: MAX_PLAYERS }, (_, i) => [m.zombies(i + 1, false), m.zombies(i + 1, true)]).flat().some((n) => !(n > 0))).map((m) => `modes/${m.id}.ts: zombies has to give a number above 0 for 1 to ${MAX_PLAYERS} players`),
     ...MODES.flatMap((m) => (!m.gun ? [] : [
       ...(WEAPONS.some((w) => w.id === m.gun!.weapon) ? [] : [`modes/${m.id}.ts: there is no weapon "${m.gun.weapon}". Choose one of ${WEAPONS.map((w) => w.id).join(", ")}.`]),
