@@ -8,7 +8,7 @@ import { SURF_GLSL } from "./surfaces";
 /** One particle: place, size, colour, strength, a number of its own, what it is, and its age in seconds. */
 export const SPECK = 11, CLOUD = 0, CLOD = 1, SMOKE = 2, FIRE = 3; // a cloud of dust, a solid bit of dirt, smoke that turns while it grows, a flame
 /** Long thin things, for guns: an empty shell, a spark, a splinter of wood, the flame in front of a barrel, and the star around it. Instead of a colour they have the way they lie: half their length in metres. Their size is half their width. */
-export const SHELL = 4, SPARK = 5, CHIP = 6, TONGUE = 7, STAR = 8;
+export const SHELL = 4, SPARK = 5, ZAP = 5.25, CHIP = 6, TONGUE = 7, STAR = 8, FLARE = 8.25; // ZAP: a blue spark, from a broken electric car. FLARE: the glow with it
 
 /** A flat piece of cloud that always faces the camera. The sun is looked up once per cloud, which is enough for something this soft. */
 export const CLOUD_VS = SCENE + `
@@ -37,9 +37,10 @@ void main(){
   if (vA.z > 3.5) { // the small things around a gun
     float x = abs(vP.x), up = vP.y * .5 + .5, bulge = sqrt(max(1. - x * x, 0.)), noise = texture(uSurf, vec3(vP * .13 + seed, float(CLOUDS))).r; vec3 c; float a = 1.;
     if (vA.z < 4.5) { float face = max(vP.x * vSun.x + bulge * vSun.y, 0.); c = vLit * (face + 6. * pow(face, 14.)) + vShade * (.5 + .7 * bulge); } // a shiny little cylinder
-    else if (vA.z < 5.5) { a = (1. - x * x) * smoothstep(0., .7, up); c = vec3(1.,.50,.16) * (3. + 22. * a * up); }
+    else if (vA.z < 5.5) { a = (1. - x * x) * smoothstep(0., .7, up); c = (vA.z > 5.1 ? vec3(.10,.34,1.) : vec3(1.,.50,.16)) * (3. + 22. * a * up); }
     else if (vA.z < 6.5) { if (x > .35 + noise * .9 * (1. - abs(vP.y) * .6)) discard; c = vLit * (.45 + .5 * vP.x * sign(vSun.x)) + vShade; }
     else if (vA.z < 7.5) { float wide = 2.4 * sqrt(up) * (1. - up) * (.65 + .7 * noise); a = smoothstep(1., .15, x / max(wide, .02)) * smoothstep(1., .6, up); c = mix(vec3(1.,.36,.07) * 7., vec3(1.,.82,.45) * 26., a * a * (1. - up)); }
+    else if (vA.z > 8.1) { a = pow(max(1. - r, 0.), 2.); c = vec3(.10,.34,1.) * (1. + 16. * a * a); }
     else { float ang = atan(vP.y, vP.x), ray = .26 + .74 * pow(abs(cos(ang * 2.5 + vA.y * 6.28)), 7.) * (.35 + .9 * fract(sin(floor((ang * 2.5 + vA.y * 6.28) / 3.1416 + .5) * 12.9 + vA.y * 78.) * 437.)), q = sqrt(r); a = smoothstep(ray, ray * .1, q); c = mix(vec3(1.,.38,.08) * 6., vec3(1.,.85,.52) * 30., a * a * smoothstep(.55, .0, q)); }
     if (a < .01) discard; o = vec4(squeeze(c * vA.w + vHaze), vA.x * a); return;
   }

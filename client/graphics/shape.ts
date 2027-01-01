@@ -8,6 +8,8 @@ const STRIDE = 28; // bytes: position 12, normal and extra 4, texture place 8, c
 export class Shape {
   private f = new Float32Array(7 * 4096); private b = new Uint8Array(this.f.buffer); private s = new Int8Array(this.f.buffer); private idx = new Uint32Array(8192);
   verts = 0; count = 0;
+  /** The first point of every part (a box, a tube, a skin), in the order they were made. harm.ts finds the bumpers with it. */
+  parts: number[] = [];
   /** Where the next points go, their material (see the shaders), their colour, and the size of one metre in the model. */
   xf: Xf = (v) => v; mat = 0; tint: Vec3 = [1, 1, 1]; unit = 1;
   /** For models with joints: gives two free numbers and the extra for a point, instead of its texture place. */
@@ -33,11 +35,13 @@ export class Shape {
   }
   /** Flat four-sided face. Texture: metres along a-b and a-d, starting at (u0, v0). */
   quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, u0 = 0, v0 = 0, extra = 0) {
+    this.parts.push(this.verts);
     const n = norm(cross(sub(b, a), sub(d, a))), x = norm(sub(b, a)), y = cross(n, x), at = (p: Vec3) => this.vert(p, n, u0 + dot(sub(p, a), x), v0 + dot(sub(p, a), y), extra);
     const [i, j, k, l] = [at(a), at(b), at(c), at(d)]; this.tri(i, j, k); this.tri(i, k, l);
   }
   /** Smooth tube through a line of points. */
   tube(points: Vec3[], radii: number[], sides: number, extra: (i: number) => number = () => 0, close = false) {
+    this.parts.push(this.verts);
     let along = 0, side: Vec3 = Math.abs(norm(sub(points[1], points[0]))[1]) > 0.8 ? [1, 0, 0] : [0, 1, 0]; const first = this.verts;
     points.forEach((p, i) => {
       const d = norm(sub(points[Math.min(i + 1, points.length - 1)], points[Math.max(i - 1, 0)])), x = norm(sub(side, mul(d, dot(side, d)))), y = cross(d, x); side = x;
@@ -61,6 +65,7 @@ export class Shape {
    * inside: a point behind the skin, so it knows which side is out. Narrow strips on a bend are edges, where paint wears off first.
    */
   skin(g: Vec3[][], inside: Vec3 | ((p: Vec3) => Vec3) = [0, 0, 0], crease = 0.78) {
+    this.parts.push(this.verts);
     const R = g.length - 1, C = g[0].length - 1, N: Vec3[][] = [], core = typeof inside === "function" ? inside : () => inside; let sign = 0;
     for (let i = 0; i < R; i++) { N.push([]); for (let j = 0; j < C; j++) { const n = cross(sub(g[i + 1][j + 1], g[i][j]), sub(g[i + 1][j], g[i][j + 1])), mid = mul(add(add(g[i][j], g[i + 1][j + 1]), add(g[i + 1][j], g[i][j + 1])), 0.25); N[i].push(n); sign += dot(n, sub(mid, core(mid))); } }
     const loop = len(sub(g[0][0], g[R][0])) < 1e-5 && len(sub(g[0][C], g[R][C])) < 1e-5; // the rows close into a ring
@@ -81,7 +86,7 @@ export class Shape {
   }
   /** Box with rounded edges. top = [half x, half z, z shift] as in Mesh.box. extra is 1 on the edges, for worn paint. */
   box(x: number, y: number, z: number, hx: number, hy: number, hz: number, round = 0.03, top?: [number, number, number]) {
-    const [tx, tz, sh] = top ?? [hx, hz, 0], b = y - hy, t = y + hy;
+    const [tx, tz, sh] = top ?? [hx, hz, 0], b = y - hy, t = y + hy; this.parts.push(this.verts);
     const P: Vec3[] = [[x - hx, b, z - hz], [x + hx, b, z - hz], [x + hx, b, z + hz], [x - hx, b, z + hz], [x - tx, t, z - tz + sh], [x + tx, t, z - tz + sh], [x + tx, t, z + tz + sh], [x - tx, t, z + tz + sh]];
     const F = [[4, 7, 6, 5], [0, 1, 2, 3], [0, 4, 5, 1], [2, 6, 7, 3], [1, 5, 6, 2], [3, 7, 4, 0]];
     let least = Infinity; for (const f of F) for (let i = 0; i < 4; i++) { const l = len(sub(P[f[i]], P[f[(i + 1) % 4]])); if (l > 1e-4) least = Math.min(least, l); }
@@ -96,8 +101,34 @@ export class Shape {
     for (let f = 0; f < 6; f++) for (let g = f + 1; g < 6; g++) { const both = F[f].filter((i) => F[g].includes(i)); if (both.length === 2) { const [a, c] = both, q = [ev(f, a), ev(f, c), ev(g, c), ev(g, a)]; this.tri(q[0], q[1], q[2]); this.tri(q[0], q[2], q[3]); } }
     for (let i = 0; i < 8; i++) { const q = F.map((f, n) => (f.includes(i) ? n : -1)).filter((n) => n >= 0).map((n) => ev(n, i)); this.tri(q[0], q[1], q[2]); }
   }
-  upload(gl: WebGL2RenderingContext): Fine {
-    const vao = gl.createVertexArray()!; gl.bindVertexArray(vao);
+  /** Every part with its material, and the corners of the box it fits into. */
+  *boxes(): Generator<{ from: number; to: number; mat: number; low: Vec3; high: Vec3 }> {
+    for (const [n, from] of this.parts.entries()) {
+      const to = this.parts[n + 1] ?? this.verts, low: Vec3 = [1e9, 1e9, 1e9], high: Vec3 = [-1e9, -1e9, -1e9];
+      for (let i = from; i < to; i++) for (let c = 0; c < 3; c++) { const v = this.f[i * 7 + c]; low[c] = Math.min(low[c], v); high[c] = Math.max(high[c], v); } if (to > from) yield { from, to, mat: this.b[from * 28 + 27], low, high };
+    }
+  }
+  /** Cuts triangles with long edges into smaller ones, so that a dent can bend a big flat panel too. It looks the same as before. Long edges are always cut in the middle, also in the neighbour, so there are no gaps. Returns for every point the one it was made from. */
+  refine(most: number): Uint32Array {
+    const from: number[] = Array.from({ length: this.verts }, (_, i) => i); let all = Array.from(this.idx.subarray(0, this.count));
+    for (let round = 0; round < 4; round++) {
+      const next: number[] = [], cut = new Map<number, number>(), f = () => this.f, long = (a: number, b: number) => Math.hypot(f()[a * 7] - f()[b * 7], f()[a * 7 + 1] - f()[b * 7 + 1], f()[a * 7 + 2] - f()[b * 7 + 2]) > most;
+      const half = (a: number, b: number) => {
+        const key = Math.min(a, b) * 1048576 + Math.max(a, b), old = cut.get(key); if (old !== undefined) return old; const A = a * 7, B = b * 7, [p, n] = [0, 3].map((o) => (o ? [0, 1, 2].map((c) => this.s[a * 28 + 12 + c] + this.s[b * 28 + 12 + c]) : [0, 1, 2].map((c) => (this.f[A + c] + this.f[B + c]) / 2)) as Vec3);
+        const u = (this.f[A + 4] + this.f[B + 4]) / 2, v = (this.f[A + 5] + this.f[B + 5]) / 2, edge = (this.s[a * 28 + 15] + this.s[b * 28 + 15]) / 254, color = this.f[A + 6], i = this.raw(p, n, u, v); this.f[i * 7 + 6] = color; this.s[i * 28 + 15] = Math.round(edge * 127); from.push(from[a]); cut.set(key, i); return i;
+      };
+      for (let t = 0; t < all.length; t += 3) {
+        const [a, b, c] = [all[t], all[t + 1], all[t + 2]], x = long(a, b), y = long(b, c), z = long(c, a); if (!x && !y && !z) { next.push(a, b, c); continue; }
+        const ab = x ? half(a, b) : -1, bc = y ? half(b, c) : -1, ca = z ? half(c, a) : -1;
+        if (x && y && z) next.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca); else if (x && y) next.push(ab, b, bc, a, ab, bc, a, bc, c); else if (y && z) next.push(bc, c, ca, b, bc, ca, b, ca, a); else if (z && x) next.push(ca, a, ab, c, ca, ab, c, ab, b); else if (x) next.push(a, ab, c, ab, b, c); else if (y) next.push(b, bc, a, bc, c, a); else next.push(c, ca, b, ca, a, b);
+      }
+      if (next.length === all.length) break; all = next;
+    }
+    this.idx = new Uint32Array(all); this.count = all.length; return new Uint32Array(from);
+  }
+  /** extra: one more small number for every point, for the cars. */
+  upload(gl: WebGL2RenderingContext, extra?: Uint8Array): Fine {
+    const vao = gl.createVertexArray()!; gl.bindVertexArray(vao); if (extra) { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, extra as BufferSource, gl.STATIC_DRAW); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.UNSIGNED_BYTE, false, 0, 0); }
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, this.f.subarray(0, this.verts * 7), gl.STATIC_DRAW);
     for (const [loc, n, t, nz, o] of [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.UNSIGNED_BYTE, true, 24], [2, 4, gl.BYTE, true, 12], [3, 2, gl.FLOAT, false, 16]] as const) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, t, nz, STRIDE, o); }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.idx.subarray(0, this.count), gl.STATIC_DRAW);

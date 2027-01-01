@@ -86,7 +86,7 @@
   #ring { width:48px; height:48px; margin:-24px 0 0 -24px; transform:rotate(-90deg); } #ring circle { fill:none; stroke:rgba(28,21,17,.55); stroke-width:4; } #ring #done { stroke:#fff; stroke-dasharray:131.95; }
   #ammo { position:absolute; right:26px; bottom:104px; font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; } #ammo b { font:400 44px/1 Impact,"Arial Narrow Bold",sans-serif; } #ammo.low b { color:#ff8a5c; }
   #carbar { right:26px; bottom:93px; width:150px; height:8px; padding:1px; background:rgba(28,21,17,.72); border-radius:2px; } #carbar i { display:block; height:100%; background:#e9dcc3; border-radius:1px; transition:width .15s; } #carbar.low i { background:#ff5a2e; } #carbar.safe i { background:#8fd3ff; }
-  #sting { inset:0; pointer-events:none; background:radial-gradient(ellipse at center,transparent 52%,rgba(186,20,8,.62) 108%); }
+  #sting { inset:0; pointer-events:none; opacity:0; will-change:opacity; background:radial-gradient(ellipse at center,transparent 52%,rgba(186,20,8,.62) 108%); }
   #wreck { left:50%; top:34%; transform:translateX(-50%); text-align:center; font-size:19px; font-weight:700; pointer-events:none; } #wreck b { display:block; font:400 84px/1 Impact,"Arial Narrow Bold",sans-serif; }
   #empty,#lock { position:absolute; left:50%; top:58%; transform:translateX(-50%); padding:7px 14px; background:rgba(28,21,17,.78); border-radius:3px; font-weight:700; white-space:nowrap; } #empty { top:64%; }
   #tags { inset:0; pointer-events:none; overflow:hidden; }
@@ -115,7 +115,7 @@
 <div id="hud">
   <div id="tags"></div>
   <div id="room"><small>Room code</small><b id="roomcode"></b><small id="mode"></small><button class="btn" id="invite" type="button">Copy invite link</button> <button class="btn" id="mixer" type="button" aria-expanded="false" aria-controls="mixbox">Sound</button><div id="mixbox" hidden></div><ul id="players"></ul></div>
-  <div id="sting" hidden></div><canvas id="map"></canvas>
+  <div id="sting"></div><canvas id="map"></canvas>
   <div id="clock" role="timer" hidden></div>
   <div id="score" hidden><b id="mykills">0</b> <span id="scoreword">crushed</span><small id="myassists" hidden></small></div>
   <div id="pops"></div><div id="count" hidden></div><div id="note" role="status" hidden></div><div id="grab" hidden></div>

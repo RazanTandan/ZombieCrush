@@ -152,6 +152,7 @@ Before you send it:
 - Every car is solid in the same size: 1.9 m wide and 4.1 m long. Stay close to that, or your car will reach into walls.
 - Stay below about y = 1.3, or you can't see the zombies in front of you.
 - Play a round of Battlefield too. The gun stands on the roof, not above it, and turns all the way round without going through anything.
+- Your car gets scratches, dents, cracked windows and a broken headlight by itself when zombies damage it in Battlefield, and it turns black when it is destroyed. Use `GLASS` for the windows and `LAMP` for the headlights, then it works. A bumper, a plough or a step below the doors comes loose, if your car has one. To see it all, stop in the middle of a crowd.
 - The player's colour is easy to see.
 - Exhaust pipes are under the rear bumper, never on top.
 

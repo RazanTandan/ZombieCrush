@@ -71,7 +71,7 @@ export class Net {
         this.remotes.get(id)!.push(m.at, s, gun, health);
       }
     } else if (m.t === "round") {
-      this.sync(m.at); const was = this.round.phase; this.round = m.round; this.crowd.wounds = !!modeInfo(m.round.mode).health; this.onRound(was);
+      this.sync(m.at); const was = this.round.phase; this.round = m.round; this.crowd.wounds = !!modeInfo(m.round.mode).health; this.crowd.fierce = !!modeInfo(m.round.mode).car; this.onRound(was);
     } else if (m.t === "hit") {
       const who = (id: number) => this.players.find((x) => x.id === id), p = who(m.by); if (p) p.kills = m.kills; for (const [id, n] of m.help ?? []) { const h = who(id); if (h) h.assists = n; }
       this.onHit(m);

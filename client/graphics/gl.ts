@@ -123,7 +123,7 @@ void main(){ vec3 d = normalize(uF + uR*p.x + uU*p.y); vec3 c = sky(d); c += vec
 const DUST_VS = COMMON + `layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; layout(location=2) in vec3 aS; uniform mat4 uVP; uniform float uH; out vec4 a; flat out float glow;
 void main(){ gl_Position = uVP * vec4(aP.xyz, 1.); gl_PointSize = min(aP.w * uH / gl_Position.w, 220.); a = aC; glow = aS.y < 1.5 ? 1. : 0.;
   if (aS.y > 3.5) { // the small things around a gun, see trail.ts: here they are only dots
-    a.rgb = aS.y < 4.5 ? vec3(.86,.64,.28) : aS.y < 5.5 ? vec3(1.,.82,.45) : aS.y < 6.5 ? vec3(.55,.42,.28) : vec3(1.,.55,.16); glow = aS.y > 6.5 ? 2. : 0.; gl_PointSize = clamp(aP.w * (aS.y > 6.5 ? 2.2 : 4.) * uH / gl_Position.w, 1.5, 120.);
+    a.rgb = aS.y < 4.5 ? vec3(.86,.64,.28) : aS.y < 5.1 ? vec3(1.,.82,.45) : aS.y < 5.5 ? vec3(.35,.66,1.) : aS.y < 6.5 ? vec3(.55,.42,.28) : aS.y < 8.1 ? vec3(1.,.55,.16) : vec3(.35,.66,1.); glow = aS.y > 6.5 && aS.y < 8.1 ? 2. : 0.; gl_PointSize = clamp(aP.w * (aS.y > 6.5 ? 2.2 : 4.) * uH / gl_Position.w, 1.5, 120.);
   } }`;
 // glow: the first dust let the orange page behind the picture shine through. That is how Low looks, so dust keeps that colour. Smoke must not have it: black smoke would turn orange.
 const DUST_FS = COMMON + `in vec4 a; flat in float glow; out vec4 o; void main(){ float r = length(gl_PointCoord - .5) * 2., k = a.a * smoothstep(1., .25, r); if (glow > 1.5) { o = vec4(mix(a.rgb, vec3(1.,.95,.72), smoothstep(.75, .2, r)) * k, k); return; } o = vec4((a.rgb + glow * (1. - k) * vec3(.69,.463,.302)) * k, k); }`;
@@ -166,6 +166,8 @@ export class Renderer {
   }
   /** True on Medium and High. */
   get detailed() { return !!this.level.light; }
+  /** The cars as Medium and High draw them. */
+  get garage() { return this.light?.garage; }
   /** False on the rare computer that can't show Medium and High. */
   get hdr() { return Light.works(this.gl); }
   /** Tyre marks. Only Medium and High have them. */

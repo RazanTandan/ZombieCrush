@@ -1,11 +1,13 @@
 // The zombies this player can see: smooth playback, animation and the bodies left after a hit.
 import type { Part } from "../shared/bullets";
-import { add, clamp, lerp, norm, rotate, type Quat, type Vec3 } from "../shared/math";
+import { add, clamp, lerp, norm, rotate, unrotate, type Quat, type Vec3 } from "../shared/math";
 import type { World } from "../shared/world";
 import { CHASE, DOWN, HOLD, LIFT, mood, SPOTS } from "../shared/zombies";
 import { ZOMBIES, type ZombieInfo } from "../zombies/list";
 import { ZOMBIE_MODELS } from "./graphics/models";
 import type { Actor, Stain } from "./graphics/undead";
+import { HX, HZ } from "../shared/car";
+import { blow, lands, SMASH } from "./pound";
 import { calm, crushed, dropped, push, settle, shove, tumble, type Doll, type Jolt } from "./hits";
 
 /** health: what is left of it, from 0 to 1. limp: it was hit in the leg a moment ago. In modes without health always 1 and false. */
@@ -15,6 +17,9 @@ interface Body { p: Vec3; v: Vec3; yaw: number; roll: number; spin: number; age:
 /** hit: when a bullet last hit it on this screen, or it lost health. part: where. health: how much it had left then. jolt: how it is thrown about, see hits.ts. */
 interface Look { phase: number; fall: number; held: number; bumped: number; down: boolean; hit: number; part: Part; health: number; jolt: Jolt }
 export const STRIDE = 13, MAX_CROWD = 400, FLINCH = 380; // numbers per drawn zombie, see the shader in gl.ts; how many; for how long it is clear why somebody lost health, in ms
+const BESIDE = 0.75, STILL = 1.6; // whoever stands so close to a car, in metres, and hardly moves, in m/s, goes for it
+/** A car that zombies can go for. */
+export interface Target { id: number; p: Vec3; q: Quat }
 const near = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 
 export class Crowd {
@@ -23,6 +28,8 @@ export class Crowd {
   actors: Actor[] = []; stains: Stain[] = []; /** Places where a body just hit the ground: loop.ts makes dust there. */ puffs: { p: Vec3; v: Vec3; size: number }[] = []; private dolls: Doll[] = [];
   /** This mode has health: bodies get dark stains. net.ts sets it. */
   wounds = false;
+  /** In this mode zombies damage cars: they pound on them, and every blow is in knocks, so that the car shakes. car: whose, p: where, way: into the car. */
+  fierce = false; knocks: { car: number; p: Vec3; way: Vec3; glass: boolean; big?: boolean }[] = [];
   private snaps: { at: number; z: Map<number, Seen> }[] = [];
   private looks = new Map<number, Look>();
   private gone = new Map<number, number>(); // crushed on this screen: hidden until this time
@@ -89,9 +96,23 @@ export class Crowd {
     this.data.set([p[0], p[1], p[2], yaw, phase, stride, fall, arms, ...cloth, size, hurt], this.count++ * STRIDE);
   }
 
-  /** Fills the draw list. pose: where a car is on this screen, for the zombies hanging on it. */
-  animate(seen: Seen[], now: number, dt: number, world: World, pose: (car: number) => { p: Vec3; q: Quat } | null) {
-    this.count = 0; this.actors = []; this.puffs = [];
+  /** The car that somebody stands next to, and where on it: in its own axes. */
+  private beside(s: Seen, cars: Target[]) {
+    for (const c of cars) {
+      const dx = s.x - c.p[0], dz = s.z - c.p[2]; if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
+      const l = unrotate(c.q, [dx, 0, dz]), reach = s.kind.r + BESIDE; if (Math.abs(l[0]) < HX + reach && Math.abs(l[2]) < HZ + reach) return { car: c, l };
+    }
+    return null;
+  }
+  /** Notes a blow that lands right now. l: where the zombie is, seen from the car. */
+  private knock({ id, p, q }: Target, l: Vec3, s: Seen, rear: boolean, now: number, dt: number) {
+    if (!lands(s.id, s.kind.big, rear, now - dt * 1000, now)) return;
+    const x = clamp(l[0], -HX, HX), z = clamp(l[2], -HZ, HZ), glass = blow(s.id, s.kind.big, rear, now).style === SMASH && Math.abs(z) < 1; // windows are only in the middle
+    this.knocks.push({ car: id, p: add(p, rotate(q, [x * (glass ? 0.85 : 1), glass ? 0.6 : 0.25, z])), way: norm(rotate(q, [x - l[0], 0, z - l[2]])), glass, big: s.kind.big });
+  }
+  /** Fills the draw list. pose: where a car is on this screen, for the zombies hanging on it. cars: those that zombies can go for. */
+  animate(seen: Seen[], now: number, dt: number, world: World, pose: (car: number) => { p: Vec3; q: Quat } | null, cars: Target[] = []) {
+    this.count = 0; this.actors = []; this.puffs = []; this.knocks = []; if (!this.fierce) cars = [];
     const dead = this.wounds ? 1 : 0;
     for (const s of seen) {
       if (this.hidden(s.id, now)) continue;
@@ -102,14 +123,15 @@ export class Crowd {
       if (s.st === DOWN && !l.down) this.puffs.push({ p: [s.x, world.ground(s.x, s.z).h, s.z], v: [0, 0, 0], size: k.scale }); l.down = s.st === DOWN;
       if (car) {
         const [sx, sz] = SPOTS[s.spot], o = rotate(car.q, [sx, -0.55 - (k.big ? 0.3 : 0), sz]);
-        l.phase += dt * 14;
-        this.put(add(car.p, o), Math.atan2(-o[0], -o[2]), l.phase, 0.45, 0, 1.35, s.id, s.kind, hurt);
-        this.actors.push({ id: s.id, kind: s.kind, st: HOLD, p: add(car.p, o), yaw: Math.atan2(-o[0], -o[2]), speed: 0, fall: 0, age: -1, rest: 0, q: null, hurt, jolt, limp: s.limp, angry });
+        l.phase += dt * 14; const rear = s.spot > 1, b = this.fierce ? blow(s.id, k.big, rear, now) : null; if (b) this.knock({ id: s.car, ...car }, [sx, 0, sz], s, rear, now, dt);
+        this.put(add(car.p, o), Math.atan2(-o[0], -o[2]), l.phase, 0.45, 0, b ? 1.25 + 1.3 * b.up : 1.35, s.id, s.kind, hurt);
+        this.actors.push({ id: s.id, kind: s.kind, st: HOLD, p: add(car.p, o), yaw: Math.atan2(-o[0], -o[2]), speed: 0, fall: 0, age: -1, rest: 0, q: null, hurt, jolt, limp: s.limp, angry, blow: b });
         continue;
       }
       l.phase += (s.speed / k.scale) * dt * 2.6 + dt * 0.8;
-      this.put([s.x, world.ground(s.x, s.z).h - 0.03, s.z], s.yaw, l.phase, l.fall ? 0.25 : Math.min(0.95, 0.12 + s.speed * 0.13), Math.max(l.fall, left * 0.16), s.st === LIFT ? 2.9 : angry ? 2.1 : s.st === CHASE ? 1.45 : 0.35, s.id, s.kind, hurt);
-      this.actors.push({ id: s.id, kind: s.kind, st: s.st, p: [s.x, world.ground(s.x, s.z).h - 0.02, s.z], yaw: s.yaw, speed: s.speed, fall: l.fall, age: -1, rest: 0, q: null, hurt, jolt, limp: s.limp, angry, slope: l.fall ? this.slope(world, s, 1.7 * k.scale) : undefined });
+      const at = s.st === CHASE && s.speed < STILL && !l.fall && !k.tough ? this.beside(s, cars) : null, rear = !!at && Math.abs(at.l[2]) > HZ, b = at && blow(s.id, k.big, rear, now); if (at) this.knock(at.car, at.l, s, rear, now, dt); // a tough one has its own punch
+      this.put([s.x, world.ground(s.x, s.z).h - 0.03, s.z], s.yaw, l.phase, l.fall ? 0.25 : Math.min(0.95, 0.12 + s.speed * 0.13), Math.max(l.fall, left * 0.16), s.st === LIFT ? 2.9 : angry ? 2.1 : b ? 1.25 + 1.3 * b.up : s.st === CHASE ? 1.45 : 0.35, s.id, s.kind, hurt);
+      this.actors.push({ id: s.id, kind: s.kind, st: s.st, p: [s.x, world.ground(s.x, s.z).h - 0.02, s.z], yaw: s.yaw, speed: s.speed, fall: l.fall, age: -1, rest: 0, q: null, hurt, jolt, limp: s.limp, angry, blow: b, slope: l.fall ? this.slope(world, s, 1.7 * k.scale) : undefined });
     }
     this.bodies = this.bodies.filter((b) => {
       b.age += dt; const life = b.kind.big ? 4 : 2.2;

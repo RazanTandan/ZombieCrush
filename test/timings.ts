@@ -6,7 +6,7 @@
 // PROFILE=1 shows only where our own code on the processor spends its time: milliseconds for each picture, by function.
 // SLIDE=1 lets all 6 cars slide sideways in a ring the whole time: the most smoke there can be.
 // FIRE=1 with HORDE=316: all six guns fire all the time.
-// HURT=1 with HORDE=316: all six cars are badly damaged and lose health all the time.
+// HURT=1 with HORDE=316: all six cars are badly damaged and lose health all the time. WRECKS=1 with it: five burning wrecks as well.
 // WEAK=4 makes the processor look 4 times slower to the game. Only that: the graphics chip stays as fast as it is, so with "slow" and Low this is a guess at a weak laptop, not a measurement of one.
 // The graphics chip's own clock is read for every part of the picture. "slow" uses the laptop's built-in graphics chip.
 import { mkdirSync } from "node:fs";
@@ -43,7 +43,7 @@ const server = await stage({
     return {
       ...(process.env.HURT ? { mine: 30 + Math.round((1 - (t / 6) % 1) * 40) } : {}), cars: players.slice(1).map((_, i): [number, number[], GunView?, number?] => {
         const car = SLIDE ? slid(t, i + 1) : at(t + [0.75, 1.3, 1.9, -0.9, 3][i]);
-        return [i + 2, car, process.env.FIRE ? [Math.round(Math.sin(t / 3 + i) * 3100), -30, Math.floor(t * 10), 0] : undefined, process.env.HURT ? 20 + i * 12 : undefined];
+        return [i + 2, car, process.env.FIRE ? [Math.round(Math.sin(t / 3 + i) * 3100), -30, Math.floor(t * 10), 0] : undefined, process.env.HURT ? (process.env.WRECKS && t % 15 < 0.5 ? 0 : 20 + i * 12) : undefined];
       }),
       z: horde.flatMap(({ a, r, kind }, i) => { // they walk in circles around the cars
         const speed = i < NEAR ? 4 : 1.2, b = a + (((i & 1) * 2 - 1) * t * speed) / r, x = mid.x + Math.sin(b) * r, z = mid.z + Math.cos(b) * r;

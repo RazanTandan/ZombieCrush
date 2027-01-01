@@ -120,7 +120,7 @@ export class Light {
   private w = 0; private h = 0; private free: (() => void)[] = []; private samples: number;
   private ms!: WebGLFramebuffer; private hdr!: Target; private depthHalf!: Target; private aoA!: Target; private aoB!: Target; private bloom: Target[] = [];
   tracks: Tracks; private dustVao: WebGLVertexArrayObject;
-  private axes: [Vec3, Vec3, Vec3]; private nature: Nature; private garage: Garage; private undead: Undead; private sea: Sea;
+  private axes: [Vec3, Vec3, Vec3]; private nature: Nature; readonly garage: Garage; private undead: Undead; private sea: Sea;
 
   constructor(private gl: WebGL2RenderingContext, private scene: Scene, baked: GroundLight) {
     const P = scene.program, V = scene.vs;
@@ -202,7 +202,7 @@ export class Light {
   /** far: how far the detailed trees and houses are drawn, 0 = plain ones instead, and plain cars. */
   private depths(vp: Mat4, f: Frame, ground: boolean, far: number) {
     const gl = this.gl;
-    gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, vp); if (far) this.garage.depth(this.depth.u, f.cars, vp); else this.scene.solids(this.depth.u, vp); if (ground) this.scene.ground(this.depth.u);
+    gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.uVP, false, vp); if (far) this.garage.depth(this.depth, f.cars, vp); else this.scene.solids(this.depth.u, vp); if (ground) this.scene.ground(this.depth.u);
     this.undead.depth(vp, ground ? "eye" : far ? "near" : "all");
     if (far) this.nature.depth(vp, f.eye, far, f.time);
   }
@@ -234,10 +234,11 @@ export class Light {
     part("zombies"); gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms); gl.viewport(0, 0, f.w, f.h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.bind(0, this.shadowTex, gl.TEXTURE_2D_ARRAY); this.bind(1, this.shadowTex, gl.TEXTURE_2D_ARRAY); gl.bindSampler(1, this.raw);
     this.bind(2, this.aoB.tex); this.bind(3, this.hill); this.bind(4, this.open); this.bind(5, this.land); this.bind(6, this.roads); this.bind(7, this.surf, gl.TEXTURE_2D_ARRAY);
-    const carA = new Float32Array(24), carB = new Float32Array(24), cars = f.cars.filter((c) => !c.wheel && !c.loose).slice(0, 6);
-    cars.forEach(({ m, brake }, i) => { // where the car is, and its two flat axes
-      const s = Math.hypot(m[0], m[2]) || 1, l = Math.hypot(m[8], m[10]) || 1;
-      carA.set([m[12], m[13], m[14], brake], i * 4); carB.set([m[0] / s, m[2] / s, m[8] / l, m[10] / l], i * 4);
+    const carA = new Float32Array(24), carB = new Float32Array(24), carC = new Float32Array(12), all = f.cars.filter((c) => !c.wheel && !c.loose), far = ({ m }: CarPart) => Math.hypot(m[12] - f.eye[0], m[14] - f.eye[2]);
+    const cars = all.length > 6 ? all.sort((a, b) => far(a) - far(b)).slice(0, 6) : all; // more than 6 only with wrecks: then the nearest
+    cars.forEach(({ m, brake, hurt }, i) => { // where the car is, its two flat axes, and its lamps
+      const s = Math.hypot(m[0], m[2]) || 1, l = Math.hypot(m[8], m[10]) || 1, [left, right, tail] = hurt?.lamps ?? [1, 1, 1]; carC.set([left, right], i * 2);
+      carA.set([m[12], m[13], m[14], brake * tail], i * 4); carB.set([m[0] / s, m[2] / s, m[8] / l, m[10] / l], i * 4);
     });
     const use = ({ p, u }: Prog) => {
       gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, f.vp); gl.uniform3fv(u.uEye, f.eye); gl.uniform1f(u.uTime, f.time); gl.uniform1f(u.uBoost, 1);
@@ -245,7 +246,7 @@ export class Light {
       const [X, Y, Z] = this.axes; gl.uniformMatrix3fv(u.uSunAxes, false, [...X, ...Y, ...Z]);
       ["uShadow", "uDepths", "uAO", "uHill", "uOpen", "uLand", "uRoads", "uSurf"].forEach((n, i) => { if (u[n]) gl.uniform1i(u[n], i); });
       gl.uniform1i(u.uTaps, q.taps); gl.uniform1i(u.uSearch, q.search);
-      gl.uniform4fv(u.uCarA, carA); gl.uniform4fv(u.uCarB, carB); gl.uniform1i(u.uCars, cars.length); gl.uniform1i(u.uFlashes, f.flashes.length / 4); if (f.flashes.length) gl.uniform4fv(u.uFlash, f.flashes);
+      gl.uniform4fv(u.uCarA, carA); gl.uniform4fv(u.uCarB, carB); gl.uniform2fv(u.uCarC, carC); gl.uniform1i(u.uCars, cars.length); gl.uniform1i(u.uFlashes, f.flashes.length / 4); if (f.flashes.length) gl.uniform4fv(u.uFlash, f.flashes);
       return u;
     };
     this.undead.draw(use); part("cars"); this.garage.draw(use, f.cars, f.vp); part("trees, rocks and houses"); this.nature.props(use, f.vp, f.eye);

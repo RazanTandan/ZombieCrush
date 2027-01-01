@@ -24,10 +24,11 @@ export class CarHealth {
   private put<T>(what: string, value: T, write: (v: T) => void) { if (this.last[what] !== value) { this.last[what] = value; write(value); } }
   draw(now: number, dt: number) {
     const { left } = this.net, lost = left === null || this.was === null ? 0 : this.was - left; this.was = left;
+    if (left !== null && this.last.on === false) this.pain = 0.05; // hardly to be seen, once at the beginning: showing the red edges for the first time stops the picture for a moment, and that would be in the first fight
     if (lost > 0 && left) { this.pain = Math.min(1, this.pain + lost * PAIN); if (lost > HEAVY) this.camera.jolt(0.75); } this.pain *= Math.exp(-CALM * dt);
     this.put("on", left !== null, (v) => { $("carbar").hidden = !v; }); this.put("left", Math.round((left ?? 1) * 100), (v) => { $("left").style.width = `${v}%`; });
     this.put("low", left !== null && left < LOW, (v) => $("carbar").classList.toggle("low", v)); this.put("safe", !!left && now < this.safeUntil, (v) => $("carbar").classList.toggle("safe", v));
-    this.put("sting", Math.round(clamp(this.pain, 0, 1) * 25) / 25, (v) => { $("sting").hidden = !v; $("sting").style.opacity = String(v); });
+    this.put("sting", Math.round(clamp(this.pain, 0, 1) * 25) / 25, (v) => ($("sting").style.opacity = String(v)));
     const wait = left === 0 ? Math.max(1, Math.ceil((this.back - this.net.now()) / 1000)) : 0; this.put("wait", wait, (v) => { $("wreck").hidden = !v; $("backin").textContent = String(v); });
   }
 }
