@@ -117,12 +117,12 @@ A second mode: a gun on every car against a huge horde. Most kills wins. The gam
 - **A real 5-minute round** with six who drive: 7.5 KB a second for each player, 15 in the final minute, 22 at most: 2.7 MB each. Normal with six players: 3.5 KB a second, 4.5 in the final minute (12.2 and 14.4 as text), and the same work for the server.
 - **Pictures** with 316 zombies and all six guns firing, 1920x1080: RTX 4050 High 218 a second and Low 736. Built-in Radeon 760M Low 523 and Medium 76. The same chip with a processor made 4 times slower (`WEAK=4`), Low: 132. That is only a guess at a weak laptop: none was measured.
 
-### Car health (asked for by the owner on 1 January 2027, branch `car-health`)
+### Car health (asked for by the owner on 1 January 2027, all 4 parts built and approved the same day, online since then)
 Only in Battlefield: the rules are `car` in `modes/battlefield.ts`, and how much each zombie does is `hurts` or `punch` in its `info.ts`. A mode without `car` has none of it. Same way of working as before: one part, show it, wait for the OK.
 1. **Built and approved (1 January 2027):** health, damage, repair, wrecks, new cars, deaths, simple bars
 2. **Built and approved (1 January 2027):** weaker driving when damaged
 3. **Built and approved (1 January 2027):** damage on the car, zombies pounding on it, smoke, fire, wrecks that stay for 20 seconds
-4. Balance: bots play 5 full rounds. Aim: 1 to 3 deaths for each player in 5 minutes, 2 to 3 minutes for a car that moves and fights well
+4. **Built and approved (1 January 2027):** balance: bots play 5 full rounds. Aim: 1 to 3 deaths for each player in 5 minutes, 2 to 3 minutes for a car that moves and fights well
 
 **What the owner wants:** 1000 health. Walker 10 and runner 8 a second, all of them together at most 40, so a stopped car in a crowd lasts 25 seconds. Giant: punch 120, at most every 2.5 seconds, arm up for 0.8 seconds before; charge 150 and a shove. Ramming a giant costs 60, walkers and runners nothing. Crashes, jumps and friends do no damage. After 10 seconds without damage repair up to 50%, a crate 300. At 0 a wreck, and after 5 seconds a new car on a road, full magazine, 4 seconds of protection. Kills and assists stay, deaths are only counted. No new sounds.
 **Approved with the plan:** the giant no longer hangs on in this mode, its damage comes on top of the 40, ramming it costs 60 from its crush speed (61 km/h), repair gives 10 a second, spare bullets stay as they were, T does nothing for a wreck, and leaving doesn't make the wait shorter.
@@ -155,6 +155,18 @@ Only in Battlefield: the rules are `car` in `modes/battlefield.ts`, and how much
 - **Wrecks:** `client/wrecks.ts`. Each browser keeps its own list. A wreck burns for about 12 seconds, smokes for about 18, sinks into the ground and is gone after 20, also when its player has long had the new car. Nobody can crash into one. It makes no engine sound.
 - `test/harm.test.ts` tests all this without a browser. `HURT=1` with `test/timings.ts` measures it, `WRECKS=1` adds five burning wrecks.
 - **Measured (1 January 2027)**, part 2 and part 3 right after each other, 316 zombies, six guns firing and all six cars badly damaged, pictures a second: RTX 4050 High 210 and 193 (168 with five burning wrecks as well), Low 638 and 643 (597). Built-in Radeon 760M Medium 73 and 75, Low 401 and 384. The server and the data didn't change.
+
+**Balance of car health (part 4, 1 January 2027).** No number was changed: the first ones already fit. `npx tsx test/balance.ts` after `npm run build` plays the five rounds again, all at the same time (5 minutes, see the top of the file). Simulated players in full 5-minute rounds:
+
+| | Players | Deaths each | With 1 to 3 deaths | Driven for each death |
+|---|---|---|---|---|
+| Five rounds with six: five drive and shoot, one only rams | 30 | 1.8 | 24 (4 had none, 2 had 4) | 156 s |
+| Drive and shoot, in groups of 2, 4 and 6 with others | 15 | 1.7 | 15 | 163 s |
+| Careless: stop near zombies and shoot from there | 7 | 4.7 | 0 | 57 s |
+
+- Smaller groups die as often as six players. Giants hardly matter for these players: one punch in two rounds for each. **Real people have not judged it yet.**
+- If it has to change: `most` in `modes/battlefield.ts` (40 a second) changes everything at once, `repair` and `crate` only help those who get away.
+- **Server, before car health and now**, at the same time, all six standing still, a tenth of a processor in Linux, wild part: 4.9 and 4.8 ms per tick, 7.6% and 7.2% of a processor, 14.1 and 14.2 KB a second for each player. The PC was slower than in the tables above, so compare only these numbers with each other.
 
 **Measured for the gun (31 December 2026).** Picture with 316 zombies at 1920x1080 on the RTX 4050, old and new version one after the other, firing all the time on High: High 214 pictures a second before, 211 after. Low 737 before, 730 after. The PC was slower that day than for the table below, so compare only these numbers with each other. One shot costs the server 0.05 ms, six players who fire all the time 0.14 ms per tick. With a tenth of a processor in Linux, everyone standing still in the wild part: 1.6 to 3.4 ms per tick on average in different runs, 6 to 7% of the 10% used, and about 1 tick in 100 comes 40 to 150 ms late. Without shooting it was hardly better (2.9 ms), so that is the horde and not the gun. At most 31 KB a second for each player, 25 on average: less than before, because zombies die.
 
@@ -346,7 +358,7 @@ Split into small parts on 31 December 2026, because the owner wants friends to a
 
 **`client/sound/`**: see "Sounds" above.
 
-**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts, and in Battlefield aims, shoots, reloads and gets crates. `battle.test.ts` plays a full round of Battlefield with four of them. `gun.test.ts` tests the gun and tries to cheat. `damage.test.ts` tests the health of the cars, `weak.test.ts` how a damaged one drives, `harm.test.ts` how it looks, `wreck.test.ts` a wreck and the new car on the built server. `friends.test.ts` tests who gets the kill, assists, and what is seen of friends' guns. `look.test.ts` tests how zombies jerk and fall, what bullets throw up, and the reloading. `load.ts` measures the server and the data in a real round with 6 simulated players: `npx tsx test/load.ts battlefield 45`, `STILL=1` is the worst case, `QUIET=1` without shooting, `AT=` an address measures a server that is already running, from outside. `meter.mjs` belongs to it. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
+**`test/`**: `stage.ts` is the pretend server and hidden Chrome behind `shots.ts`, `timings.ts` and `sounds.ts`. `bot.ts` is a simulated player that drives and hunts, and in Battlefield aims, shoots, reloads and gets crates. `battle.test.ts` plays a full round of Battlefield with four of them. `gun.test.ts` tests the gun and tries to cheat. `damage.test.ts` tests the health of the cars, `weak.test.ts` how a damaged one drives, `harm.test.ts` how it looks, `wreck.test.ts` a wreck and the new car on the built server. `friends.test.ts` tests who gets the kill, assists, and what is seen of friends' guns. `look.test.ts` tests how zombies jerk and fall, what bullets throw up, and the reloading. `load.ts` measures the server and the data in a real round with 6 simulated players: `npx tsx test/load.ts battlefield 45`, `STILL=1` is the worst case, `QUIET=1` without shooting, `AT=` an address measures a server that is already running, from outside. `meter.mjs` belongs to it. `balance.ts` plays full rounds and shows how long cars last. `ZC_ROUND_SECONDS=25` makes rounds short and `ZC_ZOMBIES=3` makes them crowded, for tests only.
 
 ## Decisions to know about
 - **Each browser simulates its own car** and the server checks that it is plausible. This keeps steering instant and the free server light. Zombies and scores are decided by the server, so nobody can fake kills. Damage should be too.
